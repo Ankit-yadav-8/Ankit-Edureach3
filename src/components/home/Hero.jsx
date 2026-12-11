@@ -35,8 +35,8 @@ function HeroShowcase() {
             src="/images/home_hero_mentorship_students.jpg"
             alt="1-on-1 JEE Mentorship with Top IITians - CampusPoint"
             className="mj-hero-showcase-img"
-            width="1012"
-            height="706"
+            width="1024"
+            height="768"
             fetchPriority="high"
             loading="eager"
             decoding="async"
@@ -452,7 +452,7 @@ export default function Hero({ onSearch }) {
           display: block;
           width: 100%;
           height: auto;
-          aspect-ratio: 1012 / 706;
+          aspect-ratio: 1024 / 768;
           object-fit: cover;
           vertical-align: middle;
         }
