@@ -15,6 +15,7 @@ import reviewRoutes from "./routes/reviews.js";
 import adminRoutes from "./routes/admin.js";
 import adminMentorRoutes from "./routes/adminMentors.js";
 import adminAnalyticsRoutes from "./routes/adminAnalytics.js";
+import adminTrackerRoutes from "./routes/adminTracker.js";
 import mentorRoutes from "./routes/mentor.js";
 import aiRoutes from "./routes/ai.js";
 import testRoutes from "./routes/tests.js";
@@ -88,6 +89,9 @@ app.use("/api/tests", parseJson("2mb"));
 // The mentorship dashboard sync stores a whole study-data blob (logs, tests,
 // backlog, tasks), which can exceed 16kb — parse it with a roomier limit first.
 app.use("/api/mentorship", parseJson("512kb"));
+
+// Payment tracker scratchpad notes can grow larger than 16kb.
+app.use("/api/admin/tracker", parseJson("256kb"));
 
 // Reject oversized payloads early — these endpoints only ever take small JSON.
 // Captures rawBody on payment routes for webhook signature verification.
@@ -259,6 +263,7 @@ app.use("/api/otp", apiLimiter, otpRoutes);
 // management (ordinary data traffic) to the strict login rate limit.
 app.use("/api/admin/mentors", apiLimiter, adminMentorRoutes);
 app.use("/api/admin/analytics", apiLimiter, adminAnalyticsRoutes);
+app.use("/api/admin/tracker", apiLimiter, adminTrackerRoutes);
 app.use("/api/admin", adminGateLimiter, adminRoutes);
 
 // Mentor portal routes take apiLimiter (300/min) so mentors are never blocked during normal workflow

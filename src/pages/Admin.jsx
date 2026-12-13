@@ -5,7 +5,7 @@ import {
   ChevronRight, ChevronDown, CreditCard, IndianRupee, CheckCircle2, MessagesSquare, FileText,
   GraduationCap, Tag, Send, Eye, EyeOff, Lock, AlertTriangle, ArrowRight, ShieldAlert,
   LayoutDashboard, LineChart, Menu, X, Search, Sparkles, Building2, UserCheck, Layers, ExternalLink,
-  PanelLeftClose, PanelLeftOpen,
+  PanelLeftClose, PanelLeftOpen, NotebookPen,
 } from "lucide-react";
 import { API_BASE } from "../auth/api.js";
 import CommunityModeration from "../components/admin/CommunityModeration.jsx";
@@ -14,12 +14,13 @@ import Mentors from "../components/admin/Mentors.jsx";
 import CouponManager from "../components/admin/CouponManager.jsx";
 import AdminOverview from "../components/admin/AdminOverview.jsx";
 import MentorTracking from "../components/admin/MentorTracking.jsx";
+import PaymentTracker from "../components/admin/PaymentTracker.jsx";
 
 const TOKEN_STORAGE = "edureach:adminToken";
 const ORANGE = "#FF693D";
 
 // Tabs that render one self-contained component and own their whole surface:
-const SELF_CONTAINED_TABS = new Set(["overview", "mentor-tracking", "community", "tests", "mentors", "coupons"]);
+const SELF_CONTAINED_TABS = new Set(["overview", "mentor-tracking", "payment-tracker", "community", "tests", "mentors", "coupons"]);
 
 const fmtDate = (iso) => {
   if (!iso) return "-";
@@ -787,6 +788,7 @@ export default function Admin() {
         { k: "mentors", label: "Mentors", icon: GraduationCap },
         { k: "users", label: "Students", icon: Users, count: total },
         { k: "payments", label: "Payments", icon: CreditCard, count: payTotal },
+        { k: "payment-tracker", label: "Payment Tracker", icon: NotebookPen, badge: "Notes" },
       ],
     },
     {
@@ -805,6 +807,7 @@ export default function Admin() {
     "mentors": "Mentor Accounts & Students",
     "users": "Student User Directory",
     "payments": "Payments & Approvals",
+    "payment-tracker": "Payment Distribution & Expense Notepad",
     "tests": "Mock Test Questions",
     "community": "Community Moderation",
     "coupons": "Discount Coupons",
@@ -1570,6 +1573,8 @@ export default function Admin() {
               <Mentors token={token} />
             ) : tab === "coupons" ? (
               <CouponManager token={token} />
+            ) : tab === "payment-tracker" ? (
+              <PaymentTracker adminToken={token} />
             ) : tab === "users" ? (
               <>
                 {/* Users Stat Cards */}
