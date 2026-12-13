@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
-  NotebookPen, Wallet, Plus, Trash2, Edit3, Check, X,
+  NotebookPen, Wallet, Server, IndianRupee, Plus, Trash2, Edit3, Check, X,
   RefreshCw, Download, Copy, CheckCircle2, Clock,
   Search, AlertCircle,
 } from "lucide-react";
@@ -35,14 +35,21 @@ export default function PaymentTracker({ adminToken }) {
   const token = adminToken || sessionStorage.getItem("edureach:adminToken") || "";
 
   const [ledger, setLedger] = useState({
+    manualPoolAmount: 0,
     expenses: [],
   });
+  const [enrollmentRevenue, setEnrollmentRevenue] = useState(0);
+  const [enrollmentCount, setEnrollmentCount] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const [toast, setToast] = useState("");
   const [copied, setCopied] = useState(false);
+
+  // Extra pool inline editor
+  const [editingPool, setEditingPool] = useState(false);
+  const [poolDraft, setPoolDraft] = useState("0");
 
   // Add expense form
   const [eCategory, setECategory] = useState("Server");
@@ -86,7 +93,10 @@ export default function PaymentTracker({ adminToken }) {
       const data = await apiCall("/");
       if (data.ledger) {
         setLedger(data.ledger);
+        setPoolDraft(String(data.ledger.manualPoolAmount || 0));
       }
+      setEnrollmentRevenue(data.enrollmentRevenue || 0);
+      setEnrollmentCount(data.enrollmentCount || 0);
     } catch (e) {
       setErr(e.message || "Failed to load payment tracker");
     } finally {
@@ -101,10 +111,15 @@ export default function PaymentTracker({ adminToken }) {
   // Derived financial metrics
   const totals = useMemo(() => {
     const expenses = ledger.expenses || [];
+    const extraPool = Number(ledger.manualPoolAmount) || 0;
+    const totalInflow = enrollmentRevenue + extraPool;
 
     const totalExpensesAll = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
     const totalExpensesPaid = expenses.filter((e) => e.status !== "pending").reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    const totalExpensesPending = expenses.filter((e) => e.status === "pending").reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const pendingItems = expenses.filter((e) => e.status === "pending");
+    const totalExpensesPending = pendingItems.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const pendingCount = pendingItems.length;
+    const remaining = totalInflow - totalExpensesAll;
 
     const byCategory = {};
     EXPENSE_CATEGORIES.forEach((c) => { byCategory[c.id] = 0; });
@@ -116,13 +131,17 @@ export default function PaymentTracker({ adminToken }) {
     const knownNames = [...new Set(expenses.map((e) => (e.memberName || "").trim()).filter(Boolean))];
 
     return {
+      extraPool,
+      totalInflow,
       totalExpensesAll,
       totalExpensesPaid,
       totalExpensesPending,
+      pendingCount,
+      remaining,
       byCategory,
       knownNames,
     };
-  }, [ledger]);
+  }, [ledger, enrollmentRevenue]);
 
   const filteredExpenses = useMemo(() => {
     const q = expSearch.trim().toLowerCase();
@@ -137,6 +156,21 @@ export default function PaymentTracker({ adminToken }) {
       );
     });
   }, [ledger.expenses, catFilter, expSearch]);
+
+  // ── Extra Pool Update ────────────────────────────────────────────
+  const saveExtraPool = async () => {
+    const val = Math.max(0, Number(poolDraft) || 0);
+    setSaving(true); setErr("");
+    try {
+      const data = await apiCall("/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ manualPoolAmount: val }),
+      });
+      setLedger(data.ledger);
+      setEditingPool(false);
+      showToast("Extra pool updated");
+    } catch (e) { setErr(e.message); } finally { setSaving(false); }
+  };
 
   // ── Expense Handlers ─────────────────────────────────────────────
   const handleAddExpense = async (ev) => {
@@ -214,7 +248,9 @@ export default function PaymentTracker({ adminToken }) {
     const lines = [
       `📒 CAMPUSPOINT PAYMENT TRACKER (${new Date().toLocaleDateString("en-IN")})`,
       `────────────────────────`,
-      `• Total Expenses & Payouts: ${fmtINR(totals.totalExpensesAll)} (Paid: ${fmtINR(totals.totalExpensesPaid)}, Pending: ${fmtINR(totals.totalExpensesPending)})`,
+      `• Total Inflow: ${fmtINR(totals.totalInflow)} (Site: ${fmtINR(enrollmentRevenue)}${totals.extraPool > 0 ? `, Extra: ${fmtINR(totals.extraPool)}` : ""})`,
+      `• Total Spent: ${fmtINR(totals.totalExpensesAll)} (Paid: ${fmtINR(totals.totalExpensesPaid)}, Pending: ${fmtINR(totals.totalExpensesPending)})`,
+      `• Remaining Balance: ${fmtINR(totals.remaining)}`,
       ``,
       `🧾 CATEGORY BREAKDOWN:`,
       ...EXPENSE_CATEGORIES.filter((c) => totals.byCategory[c.id] > 0).map(
@@ -383,6 +419,119 @@ export default function PaymentTracker({ adminToken }) {
           <CheckCircle2 size={15} color="#16a34a" /> {toast}
         </div>
       )}
+
+      {/* ── 4 Financial Summary Cards ── */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 12 }}>
+        {/* Card 1: Total Inflow */}
+        <div style={{ background: "#ffffff", borderRadius: 14, padding: "14px 16px", border: "1px solid #e2e8f0", boxShadow: "0 1px 4px rgba(15,23,42,0.02)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: 0.4 }}>
+              Total Inflow
+            </span>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: "#0284c7", background: "#e0f2fe", padding: "2px 7px", borderRadius: 20 }}>
+              {enrollmentCount} Paid
+            </span>
+          </div>
+          <div style={{ fontFamily: "Sora, sans-serif", fontWeight: 800, fontSize: 21, color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>
+            {fmtINR(totals.totalInflow)}
+          </div>
+          <div style={{ fontSize: 11, color: "#64748b", marginTop: 6, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span>Site: {fmtINR(enrollmentRevenue)}</span>
+            <span>·</span>
+            {editingPool ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <input
+                  type="number"
+                  min="0"
+                  value={poolDraft}
+                  onChange={(e) => setPoolDraft(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") saveExtraPool(); }}
+                  style={{ width: 72, height: 22, padding: "0 5px", fontSize: 11, borderRadius: 5, border: "1px solid #cbd5e1" }}
+                  autoFocus
+                />
+                <button type="button" onClick={saveExtraPool} disabled={saving} style={{ border: "none", background: "#16a34a", color: "#fff", borderRadius: 4, padding: "2px 6px", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
+                  Save
+                </button>
+                <button type="button" onClick={() => setEditingPool(false)} style={{ border: "none", background: "#e2e8f0", color: "#475569", borderRadius: 4, padding: "2px 5px", fontSize: 10, cursor: "pointer" }}>
+                  ×
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { setPoolDraft(String(totals.extraPool)); setEditingPool(true); }}
+                style={{ background: "none", border: "none", padding: 0, color: ORANGE, fontSize: 11, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}
+              >
+                +Extra: {fmtINR(totals.extraPool)}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Card 2: Total Spent (Paid + Pending) */}
+        <div style={{ background: "#ffffff", borderRadius: 14, padding: "14px 16px", border: "1px solid #e2e8f0", boxShadow: "0 1px 4px rgba(15,23,42,0.02)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: 0.4 }}>
+              Total Spent (Paid + Pending)
+            </span>
+            <Server size={14} color="#6366f1" />
+          </div>
+          <div style={{ fontFamily: "Sora, sans-serif", fontWeight: 800, fontSize: 21, color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>
+            {fmtINR(totals.totalExpensesAll)}
+          </div>
+          <div style={{ fontSize: 11, color: "#64748b", marginTop: 6 }}>
+            Paid: <strong style={{ color: "#15803d" }}>{fmtINR(totals.totalExpensesPaid)}</strong>
+            {" · "}Pending: <strong style={{ color: "#d97706" }}>{fmtINR(totals.totalExpensesPending)}</strong>
+          </div>
+        </div>
+
+        {/* Card 3: Pending Payouts */}
+        <div
+          style={{
+            background: totals.totalExpensesPending > 0 ? "#fffbeb" : "#ffffff",
+            borderRadius: 14,
+            padding: "14px 16px",
+            border: totals.totalExpensesPending > 0 ? "1px solid #fde68a" : "1px solid #e2e8f0",
+            boxShadow: "0 1px 4px rgba(15,23,42,0.02)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: totals.totalExpensesPending > 0 ? "#92400e" : "#64748b", textTransform: "uppercase", letterSpacing: 0.4 }}>
+              Pending Payouts
+            </span>
+            <Clock size={14} color={totals.totalExpensesPending > 0 ? "#d97706" : "#64748b"} />
+          </div>
+          <div style={{ fontFamily: "Sora, sans-serif", fontWeight: 800, fontSize: 21, color: totals.totalExpensesPending > 0 ? "#b45309" : "#0f172a", fontVariantNumeric: "tabular-nums" }}>
+            {fmtINR(totals.totalExpensesPending)}
+          </div>
+          <div style={{ fontSize: 11, color: totals.totalExpensesPending > 0 ? "#92400e" : "#64748b", marginTop: 6 }}>
+            {totals.pendingCount > 0 ? `${totals.pendingCount} pending entr${totals.pendingCount === 1 ? "y" : "ies"}` : "All payouts settled"}
+          </div>
+        </div>
+
+        {/* Card 4: Remaining Balance (Inflow - Spent) */}
+        <div
+          style={{
+            background: totals.remaining >= 0 ? "#f0fdf4" : "#fef2f2",
+            borderRadius: 14,
+            padding: "14px 16px",
+            border: totals.remaining >= 0 ? "1px solid #bbf7d0" : "1px solid #fecaca",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: totals.remaining >= 0 ? "#166534" : "#991b1b", textTransform: "uppercase", letterSpacing: 0.4 }}>
+              Remaining Balance
+            </span>
+            <IndianRupee size={14} color={totals.remaining >= 0 ? "#16a34a" : "#dc2626"} />
+          </div>
+          <div style={{ fontFamily: "Sora, sans-serif", fontWeight: 800, fontSize: 21, color: totals.remaining >= 0 ? "#15803d" : "#dc2626", fontVariantNumeric: "tabular-nums" }}>
+            {fmtINR(totals.remaining)}
+          </div>
+          <div style={{ fontSize: 11, color: totals.remaining >= 0 ? "#166534" : "#991b1b", marginTop: 6 }}>
+            {totals.remaining >= 0 ? "Inflow − Spent" : "Expenses exceed inflow"}
+          </div>
+        </div>
+      </div>
 
       {/* ════════════════════════════════════════════════════════════════
           EXPENSES & PAYOUTS LOG (Server, Mentor, Team Member, Other)
