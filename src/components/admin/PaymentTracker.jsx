@@ -620,9 +620,10 @@ export default function PaymentTracker({ adminToken }) {
             className="pt-exp-grid"
           >
             <select
+              className="pt-select-clean"
               value={eCategory}
               onChange={(e) => setECategory(e.target.value)}
-              style={{ height: 34, padding: "0 8px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12, fontWeight: 600 }}
+              style={{ height: 34, padding: "0 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12, fontWeight: 600 }}
             >
               {EXPENSE_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
@@ -633,6 +634,7 @@ export default function PaymentTracker({ adminToken }) {
               style={{ height: 34, padding: "0 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12 }}
             />
             <input
+              className="pt-datalist-clean"
               list="pt-member-names"
               placeholder="Member / Person"
               value={eMember}
@@ -648,9 +650,10 @@ export default function PaymentTracker({ adminToken }) {
               style={{ height: 34, padding: "0 9px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12 }}
             />
             <select
+              className="pt-select-clean"
               value={eStatus}
               onChange={(e) => setEStatus(e.target.value)}
-              style={{ height: 34, padding: "0 8px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12 }}
+              style={{ height: 34, padding: "0 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 12 }}
             >
               <option value="paid">Paid</option>
               <option value="pending">Pending</option>
@@ -707,7 +710,7 @@ export default function PaymentTracker({ adminToken }) {
                       return (
                         <tr key={e._id} style={{ background: "#fff7ed", borderBottom: "1px solid #fed7aa" }}>
                           <td style={{ padding: "8px 10px" }}>
-                            <select value={editExpForm.category} onChange={(ev) => setEditExpForm((f) => ({ ...f, category: ev.target.value }))} style={{ height: 30, borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 11.5 }}>
+                            <select className="pt-select-clean" value={editExpForm.category} onChange={(ev) => setEditExpForm((f) => ({ ...f, category: ev.target.value }))} style={{ height: 30, padding: "0 8px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 11.5 }}>
                               {EXPENSE_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                             </select>
                           </td>
@@ -715,13 +718,13 @@ export default function PaymentTracker({ adminToken }) {
                             <input value={editExpForm.title} onChange={(ev) => setEditExpForm((f) => ({ ...f, title: ev.target.value }))} style={{ height: 30, width: "100%", padding: "0 8px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 11.5 }} />
                           </td>
                           <td style={{ padding: "8px 10px" }}>
-                            <input list="pt-member-names" value={editExpForm.memberName} onChange={(ev) => setEditExpForm((f) => ({ ...f, memberName: ev.target.value }))} style={{ height: 30, width: "100%", padding: "0 8px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 11.5 }} />
+                            <input className="pt-datalist-clean" list="pt-member-names" value={editExpForm.memberName} onChange={(ev) => setEditExpForm((f) => ({ ...f, memberName: ev.target.value }))} style={{ height: 30, width: "100%", padding: "0 8px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 11.5 }} />
                           </td>
                           <td style={{ padding: "8px 10px" }}>
                             <input type="number" min="0" value={editExpForm.amount} onChange={(ev) => setEditExpForm((f) => ({ ...f, amount: ev.target.value }))} style={{ height: 30, width: 90, padding: "0 8px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 11.5 }} />
                           </td>
                           <td style={{ padding: "8px 10px" }}>
-                            <select value={editExpForm.status} onChange={(ev) => setEditExpForm((f) => ({ ...f, status: ev.target.value }))} style={{ height: 30, borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 11.5 }}>
+                            <select className="pt-select-clean" value={editExpForm.status} onChange={(ev) => setEditExpForm((f) => ({ ...f, status: ev.target.value }))} style={{ height: 30, padding: "0 8px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 11.5 }}>
                               <option value="paid">Paid</option>
                               <option value="pending">Pending</option>
                             </select>
@@ -812,8 +815,22 @@ export default function PaymentTracker({ adminToken }) {
           )}
         </div>
 
-      {/* Responsive form grid */}
+      {/* Responsive form grid & clean arrowless select controls */}
       <style>{`
+        .pt-select-clean {
+          appearance: none;
+          -webkit-appearance: none;
+          -moz-appearance: none;
+          background-image: none !important;
+          cursor: pointer;
+        }
+        .pt-select-clean::-ms-expand {
+          display: none;
+        }
+        .pt-datalist-clean::-webkit-calendar-picker-indicator {
+          display: none !important;
+          opacity: 0 !important;
+        }
         @media (max-width: 1120px) {
           .pt-exp-grid {
             grid-template-columns: repeat(2, 1fr) !important;
