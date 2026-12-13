@@ -1638,7 +1638,7 @@ function Pricing({ plan, exam, openEnrol }) {
     {
       key: keys.indian,
       label: "INDIAN STUDENTS",
-      sublabel: isJee2027 ? "Till JEE Mains 2027" : (pInd?.duration || "6 Months"),
+      sublabel: isJee2027 ? "Till JEE Mains 2027" : "",
       flag: "🇮🇳",
       amount: pInd?.amount || 3499,
       old: pInd?.old || 5999,
@@ -1650,7 +1650,7 @@ function Pricing({ plan, exam, openEnrol }) {
     {
       key: keys.intl,
       label: "INTERNATIONAL STUDENTS",
-      sublabel: "1 Year",
+      sublabel: "",
       flag: "🌍",
       amount: pi?.amount || 13999,
       old: pi?.old || 24999,
@@ -1682,7 +1682,7 @@ function Pricing({ plan, exam, openEnrol }) {
               <div className="mj-tier-left" style={{ background: c.bg }}>
                 <span className="mj-tier-flag">{c.flag}</span>
                 <span className="mj-tier-kicker">{c.label}</span>
-                <span className="mj-tier-sub">{c.sublabel}</span>
+                {c.sublabel && <span className="mj-tier-sub">{c.sublabel}</span>}
                 <span className="mj-tier-plan">{exam}</span>
                 <div className="mj-tier-amt">₹{c.amount.toLocaleString("en-IN")}</div>
                 <div className="mj-tier-old">₹{c.old.toLocaleString("en-IN")}</div>

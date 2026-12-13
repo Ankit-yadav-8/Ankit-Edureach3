@@ -36,59 +36,59 @@ const PLAN_META = {
   },
   "mentor-neet-2027-6m": {
     amount: 3499, old: 5999, kind: "mentorship", targetExam: "NEET 2027",
-    title: "NEET 2027 Mentorship (6 Months)",
-    band: "Indian Students · 6 Months · 1-on-1 doctor mentor",
-    region: "indian", duration: "6 months",
+    title: "NEET 2027 Mentorship",
+    band: "Indian Students · 1-on-1 doctor mentor",
+    region: "indian", duration: "",
   },
   "mentor-jee-2028-6m": {
     amount: 3499, old: 5999, kind: "mentorship", targetExam: "JEE 2028",
-    title: "JEE 2028 Mentorship (6 Months)",
-    band: "Indian Students · 6 Months · Class 11",
-    region: "indian", duration: "6 months",
+    title: "JEE 2028 Mentorship",
+    band: "Indian Students · Class 11",
+    region: "indian", duration: "",
   },
   "mentor-neet-2028-6m": {
     amount: 3499, old: 5999, kind: "mentorship", targetExam: "NEET 2028",
-    title: "NEET 2028 Mentorship (6 Months)",
-    band: "Indian Students · 6 Months · Class 11",
-    region: "indian", duration: "6 months",
+    title: "NEET 2028 Mentorship",
+    band: "Indian Students · Class 11",
+    region: "indian", duration: "",
   },
   "mentor-foundation-6m": {
     amount: 3499, old: 5999, kind: "mentorship", targetExam: "Foundation (JEE/NEET)",
-    title: "Foundation Mentorship 6 Months (Class 9–10)",
-    band: "Indian Students · 6 Months · Class 9 & 10",
-    region: "indian", duration: "6 months",
+    title: "Foundation Mentorship (Class 9–10)",
+    band: "Indian Students · Class 9 & 10",
+    region: "indian", duration: "",
   },
 
-  // ── International Mentorship (1 Year) · ₹13,999 ──
+  // ── International Mentorship · ₹13,999 ──
   "mentor-jee-2027-intl": {
     amount: 13999, old: 24999, kind: "mentorship", targetExam: "JEE 2027",
-    title: "JEE 2027 Mentorship – International (1 Year)",
-    band: "International Students · 1 Year · 1-on-1 IITian mentor",
-    region: "international", duration: "1 year",
+    title: "JEE 2027 Mentorship – International",
+    band: "International Students · 1-on-1 IITian mentor",
+    region: "international", duration: "",
   },
   "mentor-neet-2027-intl": {
     amount: 13999, old: 24999, kind: "mentorship", targetExam: "NEET 2027",
-    title: "NEET 2027 Mentorship – International (1 Year)",
-    band: "International Students · 1 Year · 1-on-1 doctor mentor",
-    region: "international", duration: "1 year",
+    title: "NEET 2027 Mentorship – International",
+    band: "International Students · 1-on-1 doctor mentor",
+    region: "international", duration: "",
   },
   "mentor-jee-2028-intl": {
     amount: 13999, old: 24999, kind: "mentorship", targetExam: "JEE 2028",
-    title: "JEE 2028 Mentorship – International (1 Year)",
-    band: "International Students · 1 Year · Class 11",
-    region: "international", duration: "1 year",
+    title: "JEE 2028 Mentorship – International",
+    band: "International Students · Class 11",
+    region: "international", duration: "",
   },
   "mentor-neet-2028-intl": {
     amount: 13999, old: 24999, kind: "mentorship", targetExam: "NEET 2028",
-    title: "NEET 2028 Mentorship – International (1 Year)",
-    band: "International Students · 1 Year · Class 11",
-    region: "international", duration: "1 year",
+    title: "NEET 2028 Mentorship – International",
+    band: "International Students · Class 11",
+    region: "international", duration: "",
   },
   "mentor-foundation-intl": {
     amount: 13999, old: 24999, kind: "mentorship", targetExam: "Foundation (JEE/NEET)",
-    title: "Foundation Mentorship – International (1 Year)",
-    band: "International Students · 1 Year · Class 9 & 10",
-    region: "international", duration: "1 year",
+    title: "Foundation Mentorship – International",
+    band: "International Students · Class 9 & 10",
+    region: "international", duration: "",
   },
 };
 
@@ -317,7 +317,9 @@ function EnrolModal({ plan, onClose }) {
                     -₹{couponDiscount}
                   </span>
                 )}
-                <span style={{ fontSize: 13, opacity: .9 }}>one-time · {meta.duration || "all rounds"}</span>
+                <span style={{ fontSize: 13, opacity: .9 }}>
+                  one-time{!isMentorship ? ` · ${meta.duration || "all rounds"}` : meta.duration ? ` · ${meta.duration}` : ""}
+                </span>
               </div>
             </div>
 

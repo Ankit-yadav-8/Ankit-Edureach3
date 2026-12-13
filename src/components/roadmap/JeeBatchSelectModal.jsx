@@ -307,9 +307,6 @@ export default function JeeBatchSelectModal({ isOpen, onClose }) {
                   <span style={{ fontSize: "0.82rem", color: "#94A3B8", textDecoration: "line-through" }}>
                     ₹5,999
                   </span>
-                  <span style={{ fontSize: "0.76rem", color: "#64748B", fontWeight: 600 }}>
-                    · 6 months
-                  </span>
                 </div>
 
                 <ul style={{

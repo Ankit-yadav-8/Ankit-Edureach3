@@ -18,23 +18,23 @@ export const SEATS_LEFT = 37; // shown as "X of 120 seats left"
 export const MENTOR_PLANS = {
   // ── Indian · ₹3,499 ──
   "mentor-jee-2027-6m":    { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "JEE",        year: 2027, duration: "Till JEE Mains 2027", region: "indian" },
-  "mentor-neet-2027-6m":   { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "NEET",       year: 2027, duration: "6 months", region: "indian" },
-  "mentor-jee-2028-6m":    { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "JEE",        year: 2028, duration: "6 months", region: "indian" },
-  "mentor-neet-2028-6m":   { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "NEET",       year: 2028, duration: "6 months", region: "indian" },
-  "mentor-foundation-6m":  { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "Foundation", year: null, duration: "6 months", region: "indian" },
+  "mentor-neet-2027-6m":   { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "NEET",       year: 2027, duration: "", region: "indian" },
+  "mentor-jee-2028-6m":    { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "JEE",        year: 2028, duration: "", region: "indian" },
+  "mentor-neet-2028-6m":   { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "NEET",       year: 2028, duration: "", region: "indian" },
+  "mentor-foundation-6m":  { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "Foundation", year: null, duration: "", region: "indian" },
 
-  // ── International · 1 year (₹13,999) ──
-  "mentor-jee-2027-intl":      { amount: 13999, old: 24999, drops: [24999, 13999], exam: "JEE",        year: 2027, duration: "1 year", region: "international" },
-  "mentor-neet-2027-intl":     { amount: 13999, old: 24999, drops: [24999, 13999], exam: "NEET",       year: 2027, duration: "1 year", region: "international" },
-  "mentor-jee-2028-intl":      { amount: 13999, old: 24999, drops: [24999, 13999], exam: "JEE",        year: 2028, duration: "1 year", region: "international" },
-  "mentor-neet-2028-intl":     { amount: 13999, old: 24999, drops: [24999, 13999], exam: "NEET",       year: 2028, duration: "1 year", region: "international" },
-  "mentor-foundation-intl":    { amount: 13999, old: 24999, drops: [24999, 13999], exam: "Foundation", year: null, duration: "1 year", region: "international" },
+  // ── International (₹13,999) ──
+  "mentor-jee-2027-intl":      { amount: 13999, old: 24999, drops: [24999, 13999], exam: "JEE",        year: 2027, duration: "", region: "international" },
+  "mentor-neet-2027-intl":     { amount: 13999, old: 24999, drops: [24999, 13999], exam: "NEET",       year: 2027, duration: "", region: "international" },
+  "mentor-jee-2028-intl":      { amount: 13999, old: 24999, drops: [24999, 13999], exam: "JEE",        year: 2028, duration: "", region: "international" },
+  "mentor-neet-2028-intl":     { amount: 13999, old: 24999, drops: [24999, 13999], exam: "NEET",       year: 2028, duration: "", region: "international" },
+  "mentor-foundation-intl":    { amount: 13999, old: 24999, drops: [24999, 13999], exam: "Foundation", year: null, duration: "", region: "international" },
 };
 
 /* ── Quick summary used by navbar + hero card ───────────────────── */
 export const MENTOR_LINKS = [
   { slug: "jee-2027", label: "JEE 2027", to: "/mentorship/jee-2027", price: 3499, tag: "Class 12 / Droppers · Till JEE Mains 2027" },
-  { slug: "jee-2028", label: "JEE 2028", to: "/mentorship/jee-2028", price: 3499, tag: "Class 11 · 2-Year Plan · 6 Months" },
+  { slug: "jee-2028", label: "JEE 2028", to: "/mentorship/jee-2028", price: 3499, tag: "Class 11 · 2-Year Plan" },
   { slug: "neet",     label: "NEET",     to: "/mentorship/neet",     price: 3499, tag: "Medical Aspirants" },
   { slug: "foundation", label: "Foundation", to: "/mentorship/foundation", price: 3499, tag: "Class 9 & 10" },
 ];

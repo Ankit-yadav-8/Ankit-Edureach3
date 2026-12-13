@@ -211,7 +211,7 @@ export default function JeeMentorshipClass11() {
         <ClusterPricing
           planKey="mentor-jee-2028-6m"
           exam="Class 11 Foundation (JEE 2028)"
-          sublabel="2-Year Foundation · 6 Months"
+          sublabel="2-Year Foundation"
         />
 
         <ClusterFounders />

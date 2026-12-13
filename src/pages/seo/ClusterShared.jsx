@@ -314,7 +314,7 @@ export function ClusterPricing({
             <div className="mj-tier-left" style={{ background: "linear-gradient(135deg, #FF7A3C 0%, #F1531F 100%)" }}>
               <span className="mj-tier-flag">🇮🇳</span>
               <span className="mj-tier-kicker">INDIAN STUDENTS</span>
-              <span className="mj-tier-sub">{sublabel}</span>
+              {sublabel && <span className="mj-tier-sub">{sublabel}</span>}
               <div className="mj-tier-amt">₹{indianPlan.amount.toLocaleString("en-IN")}</div>
               <div className="mj-tier-old">₹{indianPlan.old.toLocaleString("en-IN")}</div>
               <div style={{ marginTop: 16, padding: "8px 12px", background: "rgba(0,0,0,0.18)", borderRadius: 8, fontSize: "0.75rem", lineHeight: 1.4, fontWeight: 600, color: "rgba(255,255,255,0.95)" }}>
@@ -356,7 +356,6 @@ export function ClusterPricing({
             <div className="mj-tier-left" style={{ background: "linear-gradient(135deg, #18181B 0%, #27272A 100%)" }}>
               <span className="mj-tier-flag">🌍</span>
               <span className="mj-tier-kicker">NRI & INTERNATIONAL</span>
-              <span className="mj-tier-sub">1 Year Full Mentorship</span>
               <div className="mj-tier-amt">₹{intlPlan.amount.toLocaleString("en-IN")}</div>
               <div className="mj-tier-old">₹{intlPlan.old.toLocaleString("en-IN")}</div>
               <div style={{ marginTop: 16, padding: "8px 12px", background: "rgba(255,255,255,0.1)", borderRadius: 8, fontSize: "0.75rem", lineHeight: 1.4, fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>

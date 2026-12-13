@@ -76,7 +76,7 @@ const RESOURCES_NAV = [
 const MENTORSHIP_NAV = [
   { label: "JEE Mentorship Hub", to: "/jee-mentorship", icon: Sparkles, tag: "All Mentorship Tracks & Features" },
   { label: "JEE 2027 Mentorship", to: "/mentorship/jee-2027", icon: Trophy, tag: "Class 12 / Droppers · Till Mains 2027" },
-  { label: "JEE 2028 Mentorship", to: "/mentorship/jee-2028", icon: Award, tag: "Class 11 · 2-Year Plan · 6 Months" },
+  { label: "JEE 2028 Mentorship", to: "/mentorship/jee-2028", icon: Award, tag: "Class 11 · 2-Year Plan" },
   { label: "NEET 2027 Mentorship", to: "/mentorship/neet", icon: Activity, tag: "Medical Aspirants · Top MBBS Mentors" },
   { label: "Foundation Mentorship", to: "/mentorship/foundation", icon: BookOpen, tag: "Class 9 & 10 · Early Edge" },
 ];
