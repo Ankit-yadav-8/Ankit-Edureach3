@@ -8,8 +8,8 @@ import { useAuth } from "./AuthContext.jsx";
 import { apiForgot, apiReset, apiSendOtp, apiVerifyOtp, apiVerifyResetOtp } from "./api.js";
 
 /* ── constants ──────────────────────────────────────────────── */
-const OR = "#E8541A";
-const CTA_ORANGE = "#CC450E";
+const OR = "#FF693D";
+const CTA_ORANGE = "#FF693D";
 
 // Email is only accepted when it ends with "@gmail.com" or with ".in"
 const isEmail = (v) => {
@@ -37,12 +37,12 @@ const CLASS_OPTIONS = [
 ];
 
 const SHOWCASE_FEATURES = [
-  "1-1 Mentorship",
-  "Guidance sessions",
-  "Rank predictor",
-  "College predictor",
-  "College comparison",
-  "College-branch trade-off tool",
+  "Personal 1-on-1 IITian mentorship",
+  "Weekly 1-on-1 guidance meetings",
+  "24×7 WhatsApp & website support",
+  "Backlog clearing sprints & roadmaps",
+  "Daily & weekly reports for parents",
+  "Mentor rank-push strategies & motivation",
 ];
 
 /* ── client-side validation ─────────────────────────────────── */
@@ -165,14 +165,14 @@ function SelectField({ error, label, options, placeholder, value, fullWidth, ...
         <select
           {...props}
           value={value}
-          style={{ color: value ? "var(--cp-text)" : "#8E8983" }}
+          style={{ color: value ? "var(--cp-text)" : "#94A3B8" }}
         >
           <option value="" disabled>{placeholder || "Select…"}</option>
           {options.map((opt) => {
             const optVal = typeof opt === "string" ? opt : opt.value;
             const optLbl = typeof opt === "string" ? opt : opt.label;
             return (
-              <option key={optVal} value={optVal} style={{ color: "#1B1917" }}>
+              <option key={optVal} value={optVal} style={{ color: "#1B1B1B" }}>
                 {optLbl}
               </option>
             );
@@ -186,7 +186,7 @@ function SelectField({ error, label, options, placeholder, value, fullWidth, ...
             top: "50%",
             transform: "translateY(-50%)",
             pointerEvents: "none",
-            color: "#78716C",
+            color: "#64748B",
           }}
         />
       </div>
@@ -264,9 +264,9 @@ function Banner({ type, text }) {
 function Divider() {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 0" }}>
-      <div style={{ flex: 1, height: 1, background: "#E5E1DA" }} />
-      <span style={{ fontSize: 11, fontWeight: 600, color: "#8E8983", letterSpacing: ".06em" }}>OR</span>
-      <div style={{ flex: 1, height: 1, background: "#E5E1DA" }} />
+      <div style={{ flex: 1, height: 1, background: "#E2E8F0" }} />
+      <span style={{ fontSize: 11, fontWeight: 600, color: "#94A3B8", letterSpacing: ".06em" }}>OR</span>
+      <div style={{ flex: 1, height: 1, background: "#E2E8F0" }} />
     </div>
   );
 }
@@ -318,10 +318,10 @@ function ResetStepIndicator({ currentStep }) {
                   width: 26,
                   height: 26,
                   borderRadius: "50%",
-                  background: isDone ? "#16A34A" : isActive ? CTA_ORANGE : "#E7E5E4",
+                  background: isDone ? "#16A34A" : isActive ? CTA_ORANGE : "#E2E8F0",
                   display: "grid",
                   placeItems: "center",
-                  color: isDone || isActive ? "#FFFFFF" : "#78716C",
+                  color: isDone || isActive ? "#FFFFFF" : "#64748B",
                   fontSize: 12,
                   fontWeight: 700,
                 }}
@@ -332,7 +332,7 @@ function ResetStepIndicator({ currentStep }) {
                 style={{
                   fontSize: 10.5,
                   fontWeight: 600,
-                  color: isDone ? "#16A34A" : isActive ? CTA_ORANGE : "#78716C",
+                  color: isDone ? "#16A34A" : isActive ? CTA_ORANGE : "#64748B",
                   whiteSpace: "nowrap",
                 }}
               >
@@ -345,7 +345,7 @@ function ResetStepIndicator({ currentStep }) {
                   width: 30,
                   height: 2,
                   borderRadius: 1,
-                  background: isDone ? "#16A34A" : "#E7E5E4",
+                  background: isDone ? "#16A34A" : "#E2E8F0",
                   margin: "0 6px 18px",
                 }}
               />
@@ -637,10 +637,11 @@ export default function AuthModal() {
         transition={{ duration: 0.18 }}
         onClick={() => { if (!mandatory) close(); }}
       >
-        {/* Top brand bar matching CampusPoint header */}
+        {/* Top brand bar matching CampusPoint navbar & Hero */}
         <header className="cp-auth-topbar" onClick={(e) => e.stopPropagation()}>
           <div className="cp-auth-brand">
-            Campus<span>Point</span>
+            <span className="cp-auth-brand-mark" aria-hidden="true">CP</span>
+            <span>Campus <b>Point</b></span>
           </div>
           <div className="cp-auth-topbar-right">
             <span className="cp-auth-tag">Built by IITians</span>
@@ -1059,10 +1060,10 @@ export default function AuthModal() {
                         >
                           <Mail size={18} color={OR} style={{ flexShrink: 0, marginTop: 2 }} />
                           <div>
-                            <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#1B1917" }}>
+                            <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#1B1B1B" }}>
                               Check your email
                             </p>
-                            <p style={{ margin: "3px 0 0", fontSize: 12, color: "#57534E", lineHeight: 1.45 }}>
+                            <p style={{ margin: "3px 0 0", fontSize: 12, color: "#475569", lineHeight: 1.45 }}>
                               We&apos;ve sent a verification token to your registered email. Copy it and paste it below.
                             </p>
                           </div>
@@ -1165,7 +1166,7 @@ export default function AuthModal() {
                         background: "none",
                         border: "none",
                         cursor: "pointer",
-                        color: "#78716C",
+                        color: "#64748B",
                         fontSize: 12,
                         fontWeight: 500,
                         textDecoration: "underline",
