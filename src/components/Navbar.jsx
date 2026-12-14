@@ -363,10 +363,9 @@ export default function Navbar({ onSearch }) {
                         onMouseLeave={scheduleClose}
                         style={{
                           position: "absolute", top: "100%",
-                          paddingTop: 10,
+                          paddingTop: 8,
                           left: item.label === "Tools" ? "50%" : 0,
-                          maxWidth: "calc(100vw - 24px)",
-                          width: "max-content",
+                          maxWidth: "96vw",
                           zIndex: 50,
                         }}
                       >
