@@ -1,6 +1,6 @@
 /* Minimal service worker — caches the app shell for offline/installable PWA.
    Paths are relative so it works under the GitHub Pages repo subpath. */
-const CACHE = "edureach-v20";
+const CACHE = "edureach-v21";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -57,8 +57,33 @@ self.addEventListener("fetch", (e) => {
   // Static assets (JS, CSS, images, fonts)
   e.respondWith(
     (async () => {
+      const url = new URL(request.url);
+      const isUnhashedMedia = url.pathname.startsWith("/images/") || url.pathname.startsWith("/assets/team/");
+
       try {
         const cached = await caches.match(request);
+
+        // For unhashed images, return cached immediately if present while refreshing
+        // in the background (Stale-While-Revalidate) so updated photos never stay stuck.
+        if (isUnhashedMedia) {
+          const networkFetch = fetch(request)
+            .then((res) => {
+              if (res && res.status === 200) {
+                const copy = res.clone();
+                caches.open(CACHE).then((c) => c.put(request, copy)).catch(() => {});
+              }
+              return res;
+            })
+            .catch(() => null);
+
+          if (cached) {
+            e.waitUntil(networkFetch);
+            return cached;
+          }
+          const res = await networkFetch;
+          return res || new Response("", { status: 404 });
+        }
+
         if (cached) return cached;
         const res = await fetch(request);
         if (res && res.status === 200) {

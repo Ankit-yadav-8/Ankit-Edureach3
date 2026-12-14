@@ -29,10 +29,10 @@ function HeroShowcase() {
     <div className="mj-hero-showcase-wrap">
       <div className="mj-hero-image-card">
         <picture>
-          <source media="(max-width: 640px)" srcSet="/images/home_hero_mentorship_students-mobile.webp" type="image/webp" />
-          <source srcSet="/images/home_hero_mentorship_students.webp" type="image/webp" />
+          <source media="(max-width: 640px)" srcSet="/images/home_hero_mentorship_students-mobile.webp?v=20261214" type="image/webp" />
+          <source srcSet="/images/home_hero_mentorship_students.webp?v=20261214" type="image/webp" />
           <img
-            src="/images/home_hero_mentorship_students.jpg"
+            src="/images/home_hero_mentorship_students.jpg?v=20261214"
             alt="1-on-1 JEE Mentorship with Top IITians - CampusPoint"
             className="mj-hero-showcase-img"
             width="1024"
