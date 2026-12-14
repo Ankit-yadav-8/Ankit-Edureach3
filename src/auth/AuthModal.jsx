@@ -155,40 +155,123 @@ function Field({ error, label, fullWidth, ...props }) {
 }
 
 /* ══════════════════════════════════════════════════
-   CLEAN FLAT SELECT FIELD
+   CLEAN BOUNDED SELECT FIELD (no native OS overflow)
 ══════════════════════════════════════════════════ */
-function SelectField({ error, label, options, placeholder, value, fullWidth, ...props }) {
+function SelectField({ error, label, options, placeholder, value, fullWidth, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const wrapRef = useRef(null);
+  const searchRef = useRef(null);
+
+  const normalized = options.map((opt) =>
+    typeof opt === "string" ? { value: opt, label: opt } : opt
+  );
+  const activeOpt = normalized.find((o) => o.value === value);
+  const showSearch = normalized.length > 10;
+  const filtered = query.trim()
+    ? normalized.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase()))
+    : normalized;
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    if (showSearch) setTimeout(() => searchRef.current?.focus(), 20);
+    const onDocDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, showSearch]);
+
+  const pick = (optVal) => {
+    onChange?.({ target: { value: optVal } });
+    setOpen(false);
+  };
+
   return (
-    <div className={`cp-auth-field-wrap${fullWidth ? " full-w" : ""}`}>
+    <div ref={wrapRef} className={`cp-auth-field-wrap${fullWidth ? " full-w" : ""}`}>
       {label && <label className="cp-auth-label">{label}</label>}
-      <div className={`cp-auth-input-box${error ? " error" : ""}`}>
-        <select
-          {...props}
-          value={value}
-          style={{ color: value ? "var(--cp-text)" : "#94A3B8" }}
+      <div className={`cp-auth-input-box cp-auth-select-wrap${error ? " error" : ""}`}>
+        <button
+          type="button"
+          className={`cp-auth-select-btn${open ? " open" : ""}`}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          style={{ color: activeOpt ? "var(--cp-text)" : "#94A3B8" }}
         >
-          <option value="" disabled>{placeholder || "Select…"}</option>
-          {options.map((opt) => {
-            const optVal = typeof opt === "string" ? opt : opt.value;
-            const optLbl = typeof opt === "string" ? opt : opt.label;
-            return (
-              <option key={optVal} value={optVal} style={{ color: "#1B1B1B" }}>
-                {optLbl}
-              </option>
-            );
-          })}
-        </select>
+          <span className="cp-auth-select-btn-text">
+            {activeOpt ? activeOpt.label : (placeholder || "Select…")}
+          </span>
+        </button>
         <ChevronDown
           size={16}
           style={{
             position: "absolute",
             right: 11,
             top: "50%",
-            transform: "translateY(-50%)",
+            transform: open ? "translateY(-50%) rotate(180deg)" : "translateY(-50%)",
+            transition: "transform .15s ease",
             pointerEvents: "none",
-            color: "#64748B",
+            color: open ? "#FF693D" : "#64748B",
           }}
         />
+        {open && (
+          <div className="cp-auth-select-menu" role="listbox" aria-label={label || placeholder}>
+            {showSearch && (
+              <div className="cp-auth-select-search">
+                <input
+                  ref={searchRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search state…"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && filtered.length > 0) {
+                      e.preventDefault();
+                      pick(filtered[0].value);
+                    }
+                  }}
+                />
+              </div>
+            )}
+            <div className="cp-auth-select-list">
+              {filtered.length === 0 ? (
+                <div style={{ padding: "10px", fontSize: 12.5, color: "#94A3B8", textAlign: "center" }}>
+                  No match found
+                </div>
+              ) : (
+                filtered.map((opt) => {
+                  const isSel = opt.value === value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSel}
+                      data-value={opt.value}
+                      className={`cp-auth-select-item${isSel ? " selected" : ""}`}
+                      onClick={() => pick(opt.value)}
+                    >
+                      <span>{opt.label}</span>
+                      {isSel && <Check size={14} color="#FF5A36" />}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
       </div>
       <AnimatePresence>
         {error && (
@@ -426,6 +509,7 @@ export default function AuthModal() {
   useEffect(() => {
     if (!loginOpen || mandatory) return;
     const onKey = (e) => {
+      if (e.defaultPrevented) return;
       if (e.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
@@ -639,23 +723,25 @@ export default function AuthModal() {
       >
         {/* Top brand bar matching CampusPoint navbar & Hero */}
         <header className="cp-auth-topbar" onClick={(e) => e.stopPropagation()}>
-          <div className="cp-auth-brand">
-            <span className="cp-auth-brand-mark" aria-hidden="true">CP</span>
-            <span>Campus <b>Point</b></span>
-          </div>
-          <div className="cp-auth-topbar-right">
-            <span className="cp-auth-tag">Built by IITians</span>
-            {!mandatory && (
-              <button
-                type="button"
-                className="cp-auth-close"
-                onClick={close}
-                aria-label="Close"
-                title="Close"
-              >
-                <X size={16} />
-              </button>
-            )}
+          <div className="cp-auth-topbar-inner">
+            <div className="cp-auth-brand">
+              <span className="cp-auth-brand-mark" aria-hidden="true">CP</span>
+              <span>Campus <b>Point</b></span>
+            </div>
+            <div className="cp-auth-topbar-right">
+              <span className="cp-auth-tag">Built by IITians</span>
+              {!mandatory && (
+                <button
+                  type="button"
+                  className="cp-auth-close"
+                  onClick={close}
+                  aria-label="Close"
+                  title="Close"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
           </div>
         </header>
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import {
@@ -141,8 +141,40 @@ export default function Navbar({ onSearch }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expandedSection, setExpandedSection] = useState(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const closeTimerRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+
+  const cancelClose = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openMenu = (label) => {
+    cancelClose();
+    setOpen(label);
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = setTimeout(() => {
+      setOpen(null);
+      closeTimerRef.current = null;
+    }, 240);
+  };
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      cancelClose();
+    };
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 30);
@@ -189,6 +221,7 @@ export default function Navbar({ onSearch }) {
 
   const goHash = (to) => {
     if (GATE_TABS && !isLoggedIn) { openLogin(); return; }
+    cancelClose();
     setOpen(null);
     setMobileOpen(false);
     const [path, hash] = to.split("#");
@@ -297,15 +330,26 @@ export default function Navbar({ onSearch }) {
               key={item.label}
               style={{ position: item.mega && item.label === "Tools" ? "static" : "relative" }}
               onMouseEnter={() => {
-                if (item.drop || item.mega) setOpen(item.label);
+                if (item.drop || item.mega) openMenu(item.label);
+                else {
+                  cancelClose();
+                  setOpen(null);
+                }
                 preloadChunk(item.to || item.base);
               }}
-              onMouseLeave={() => setOpen(null)}
+              onMouseLeave={() => {
+                if (item.drop || item.mega) scheduleClose();
+              }}
             >
               {item.mega ? (
                 <>
                   <button
-                    onClick={(e) => { e.preventDefault(); if (GATE_TABS && !isLoggedIn) openLogin(); }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (GATE_TABS && !isLoggedIn) { openLogin(); return; }
+                      cancelClose();
+                      setOpen((prev) => (prev === item.label ? null : item.label));
+                    }}
                     className={item.highlight ? "nav-highlight-btn" : "nav-link-btn"}
                     style={item.highlight ? navHighlightStyle(open === item.label || isActive(item)) : navLinkStyle(open === item.label || isActive(item))}
                   >
@@ -315,16 +359,26 @@ export default function Navbar({ onSearch }) {
                   {open === item.label && (
                       <div
                         className={item.label === "Tools" ? "cp-nav-drop--center" : "cp-nav-drop"}
+                        onMouseEnter={cancelClose}
+                        onMouseLeave={scheduleClose}
                         style={{
-                          position: "absolute", top: "calc(100% + 8px)",
+                          position: "absolute", top: "100%",
+                          paddingTop: 10,
                           left: item.label === "Tools" ? "50%" : 0,
-                          background: "var(--page-bg)", borderRadius: 18,
-                          boxShadow: "0 24px 60px -18px rgba(13,27,62,.32)",
-                          padding: "16px 16px 14px", border: "1px solid var(--border)",
-                          display: "flex", flexDirection: "column",
-                          maxWidth: "96vw", overflowX: "auto"
+                          maxWidth: "calc(100vw - 24px)",
+                          width: "max-content",
+                          zIndex: 50,
                         }}
                       >
+                        <div
+                          style={{
+                            background: "var(--page-bg)", borderRadius: 18,
+                            boxShadow: "0 24px 60px -18px rgba(13,27,62,.32)",
+                            padding: "16px 16px 14px", border: "1px solid var(--border)",
+                            display: "flex", flexDirection: "column",
+                            maxWidth: "100%", overflowX: "auto"
+                          }}
+                        >
                         <div style={eyebrowStyle}>Explore {item.label}</div>
                         <div style={{ display: "flex", gap: 26 }}>
                         {item.mega.map((col) => {
@@ -371,13 +425,19 @@ export default function Navbar({ onSearch }) {
                           );
                         })}
                         </div>
+                        </div>
                       </div>
                     )}
                 </>
               ) : item.drop ? (
                 <>
                   <button
-                    onClick={(e) => { e.preventDefault(); if (GATE_TABS && !isLoggedIn) openLogin(); }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (GATE_TABS && !isLoggedIn) { openLogin(); return; }
+                      cancelClose();
+                      setOpen((prev) => (prev === item.label ? null : item.label));
+                    }}
                     className={item.highlight ? "nav-highlight-btn" : "nav-link-btn"}
                     style={item.highlight ? navHighlightStyle(open === item.label || isActive(item)) : navLinkStyle(open === item.label || isActive(item))}
                   >
@@ -386,12 +446,16 @@ export default function Navbar({ onSearch }) {
                   {open === item.label && (
                       <div
                         className="cp-nav-drop"
+                        onMouseEnter={cancelClose}
+                        onMouseLeave={scheduleClose}
                         style={{
                           position: "absolute", top: "calc(100% + 6px)", left: 0,
                           background: "var(--page-bg)", borderRadius: 18, boxShadow: "0 24px 60px -18px rgba(13,27,62,.32)",
                           minWidth: 300, padding: "16px 14px 12px", border: "1px solid var(--border)",
+                          zIndex: 50,
                         }}
                       >
+                        <div aria-hidden="true" style={{ position: "absolute", left: -12, right: -12, top: -14, height: 16 }} />
                         <div style={eyebrowStyle}>Explore {item.label}</div>
                         {item.drop.map((d, i) => {
                           const Ic = d.icon;
