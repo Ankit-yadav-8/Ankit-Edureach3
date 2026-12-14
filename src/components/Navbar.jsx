@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   ChevronDown, Search, Target, Menu, X,
   BadgeCheck, CalendarDays, FileText, BarChart3, Landmark, Crosshair, Gauge, Heart, GitCompare, Award,
@@ -313,13 +312,9 @@ export default function Navbar({ onSearch }) {
                     {item.highlight && <BookOpen size={13} />}
                     {item.label}
                   </button>
-                  <AnimatePresence>
-                    {open === item.label && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -8, ...(item.label === "Tools" ? { x: "-50%" } : {}) }}
-                        animate={{ opacity: 1, y: 0, ...(item.label === "Tools" ? { x: "-50%" } : {}) }}
-                        exit={{ opacity: 0, y: -8, ...(item.label === "Tools" ? { x: "-50%" } : {}) }}
-                        transition={{ duration: 0.18 }}
+                  {open === item.label && (
+                      <div
+                        className={item.label === "Tools" ? "cp-nav-drop--center" : "cp-nav-drop"}
                         style={{
                           position: "absolute", top: "calc(100% + 8px)",
                           left: item.label === "Tools" ? "50%" : 0,
@@ -376,9 +371,8 @@ export default function Navbar({ onSearch }) {
                           );
                         })}
                         </div>
-                      </motion.div>
+                      </div>
                     )}
-                  </AnimatePresence>
                 </>
               ) : item.drop ? (
                 <>
@@ -389,13 +383,9 @@ export default function Navbar({ onSearch }) {
                   >
                     {item.label}
                   </button>
-                  <AnimatePresence>
-                    {open === item.label && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -8 }}
-                        transition={{ duration: 0.18 }}
+                  {open === item.label && (
+                      <div
+                        className="cp-nav-drop"
                         style={{
                           position: "absolute", top: "calc(100% + 6px)", left: 0,
                           background: "var(--page-bg)", borderRadius: 18, boxShadow: "0 24px 60px -18px rgba(13,27,62,.32)",
@@ -421,9 +411,8 @@ export default function Navbar({ onSearch }) {
                             </button>
                           );
                         })}
-                      </motion.div>
+                      </div>
                     )}
-                  </AnimatePresence>
                 </>
               ) : item.feature ? (
                 <button
@@ -476,17 +465,15 @@ export default function Navbar({ onSearch }) {
       </nav>
 
       {/* Mobile drawer */}
-      <AnimatePresence>
-        {mobileOpen && (
+      {mobileOpen && (
           <>
-            <motion.div
-              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            <div
+              className="cp-nav-fade"
               onClick={() => setMobileOpen(false)}
               style={{ position: "fixed", inset: 0, background: "rgba(13,27,62,.4)", zIndex: 1100 }}
             />
-            <motion.aside
-              initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }}
-              transition={{ type: "spring", stiffness: 320, damping: 32 }}
+            <aside
+              className="cp-nav-drawer"
               style={{
                 position: "fixed", top: 0, right: 0, bottom: 0,
                 width: "min(320px,86vw)", background: "var(--page-bg)", zIndex: 1200,
@@ -511,7 +498,7 @@ export default function Navbar({ onSearch }) {
                     </span>
                   </span>
                   <span style={{ fontFamily: "Sora", fontWeight: 800, fontSize: "1.05rem", whiteSpace: "nowrap", color: "#1a1a2e" }}>
-                    College <span style={{ color: "#1a1a2e" }}>Parichay</span>
+                    Campus <span style={{ color: "#FF693D" }}>Point</span>
                   </span>
                 </div>
                 <button onClick={() => setMobileOpen(false)}><X size={22} /></button>
@@ -605,13 +592,9 @@ export default function Navbar({ onSearch }) {
                       )}
                     </button>
 
-                    <AnimatePresence initial={false}>
-                      {hasChildren && expanded && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.22, ease: "easeInOut" }}
+                    {hasChildren && expanded && (
+                        <div
+                          className="cp-nav-fade"
                           style={{ overflow: "hidden" }}
                         >
                           {item.drop && (
@@ -651,9 +634,8 @@ export default function Navbar({ onSearch }) {
                               ))}
                             </div>
                           )}
-                        </motion.div>
+                        </div>
                       )}
-                    </AnimatePresence>
                   </div>
                 );
               })}
@@ -724,20 +706,14 @@ export default function Navbar({ onSearch }) {
                   </button>
                 </>
               )}
-            </motion.aside>
+            </aside>
           </>
-        )}
-      </AnimatePresence>
+      )}
 
       {/* ── Logout confirmation ── */}
       {confirmLogout && typeof document !== "undefined" && createPortal(
-        <AnimatePresence>
-          <motion.div
-            key="nav-logout-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
+          <div
+            className="cp-nav-fade"
             onClick={() => setConfirmLogout(false)}
             style={{
               position: "fixed",
@@ -759,12 +735,8 @@ export default function Navbar({ onSearch }) {
               boxSizing: "border-box",
             }}
           >
-            <motion.div
-              key="nav-logout-card"
-              initial={{ opacity: 0, scale: 0.94 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.94 }}
-              transition={{ type: "spring", stiffness: 420, damping: 30 }}
+            <div
+              className="cp-nav-drop"
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: "min(380px, 94vw)",
@@ -833,9 +805,8 @@ export default function Navbar({ onSearch }) {
                   Yes, log out
                 </button>
               </div>
-            </motion.div>
-          </motion.div>
-        </AnimatePresence>,
+            </div>
+          </div>,
         document.body
       )}
     </>

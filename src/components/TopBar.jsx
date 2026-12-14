@@ -32,12 +32,7 @@ export default function TopBar() {
         whiteSpace: "nowrap", overflow: "hidden",
       }}
     >
-      <style>{`
-        .cp-topbar .cp-topbar__glow {
-          display: inline-flex; align-items: center; gap: 6px;
-        }
-      `}</style>
-      <span className="cp-topbar__glow">
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
         <span
           style={{
             width: 17, height: 17, borderRadius: "50%", background: "var(--page-bg)",
@@ -51,7 +46,7 @@ export default function TopBar() {
         Built by <strong style={{ fontWeight: 800 }}>IITians</strong>
       </span>
       <span aria-hidden="true" style={{ width: 4, height: 4, borderRadius: "50%", background: "rgba(255,255,255,.7)", flexShrink: 0 }} />
-      <span className="cp-topbar__glow">
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
         <BadgeCheck size={14} strokeWidth={2.4} />
         Trusted by <strong style={{ fontWeight: 800 }}>Aspirants</strong>
       </span>

@@ -6,9 +6,9 @@ import TopBar from "./components/TopBar.jsx";
 import Footer from "./components/Footer.jsx";
 import RouteErrorBoundary from "./components/RouteErrorBoundary.jsx";
 import { useAuth } from "./auth/AuthContext.jsx";
+import { useShortlist } from "./context/Shortlist.jsx";
 import { lazyRetry, clearChunkReloadFlag } from "./utils/lazyRetry.js";
 import { ScrollProgress, BackToTop } from "./components/ScrollUtils.jsx";
-const ScrollProgressBar = lazyRetry(() => import("./components/Animations.jsx").then(m => ({ default: m.ScrollProgressBar })));
 
 // Home (the landing page + hero) ships in the entry bundle so it paints the
 // instant the main JS runs - no extra lazy-chunk round-trip on first load. Its
@@ -87,10 +87,10 @@ const JeePrepBacklog = lazyRetry(() => import("./pages/seo/JeePrepBacklog.jsx"))
 const JeePrepStrategy = lazyRetry(() => import("./pages/seo/JeePrepStrategy.jsx"));
 const JeePrepHub = lazyRetry(() => import("./pages/seo/JeePrepHub.jsx"));
 // const AiTutor = lazyRetry(() => import("./pages/AiTutor.jsx"));
-import CompareTray from "./components/CompareTray.jsx";
+const CompareTray = lazyRetry(() => import("./components/CompareTray.jsx"));
 import WhatsAppButton from "./components/WhatsAppButton.jsx";
-import AuthModal from "./auth/AuthModal.jsx";
-import ReviewPopup from "./components/ReviewPopup.jsx";
+const AuthModal = lazyRetry(() => import("./auth/AuthModal.jsx"));
+const ReviewPopup = lazyRetry(() => import("./components/ReviewPopup.jsx"));
 
 /* Placeholder shown while a lazily-loaded page chunk is in flight. Holds a
    viewport-height box so swapping it for the real page shifts nothing (CLS). */
@@ -117,8 +117,10 @@ function ScrollManager() {
 
 export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
+  const [mountPopups, setMountPopups] = useState(false);
   const { pathname } = useLocation();
-  const { openReset } = useAuth();
+  const { openReset, loginOpen } = useAuth();
+  const { compare } = useShortlist();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -146,12 +148,17 @@ export default function App() {
   // thread parsing megabytes of JS and causing scroll jank on the homepage.
   useEffect(() => {
     clearChunkReloadFlag();
-    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 2000));
-    const cancel = window.cancelIdleCallback || clearTimeout;
-    const id = idle(() => {
-      [JeeMain, Colleges, ForYou].forEach((c) => c.preload?.());
-    });
-    return () => cancel(id);
+    const tPop = setTimeout(() => setMountPopups(true), 8000);
+    const preloadTimer = setTimeout(() => {
+      const idle = window.requestIdleCallback || ((cb) => cb());
+      idle(() => {
+        [JeeMain, Colleges, ForYou].forEach((c) => c.preload?.());
+      });
+    }, 3500);
+    return () => {
+      clearTimeout(tPop);
+      clearTimeout(preloadTimer);
+    };
   }, []);
 
   const pathLower = (pathname || "").toLowerCase();
@@ -192,7 +199,7 @@ export default function App() {
             </Routes>
           </Suspense>
         </RouteErrorBoundary>
-        <AuthModal />
+        {loginOpen && <Suspense fallback={null}><AuthModal /></Suspense>}
       </>
     );
   }
@@ -211,16 +218,13 @@ export default function App() {
             </Routes>
           </Suspense>
         </RouteErrorBoundary>
-        <AuthModal />
+        {loginOpen && <Suspense fallback={null}><AuthModal /></Suspense>}
       </>
     );
   }
 
   return (
     <>
-      <Suspense fallback={null}>
-        <ScrollProgressBar />
-      </Suspense>
       <div id="progress-bar" />
       <ScrollProgress />
       <ScrollManager />
@@ -315,11 +319,11 @@ export default function App() {
 
       <Footer />
       <BackToTop />
-      <CompareTray />
+      {compare.length > 0 && <Suspense fallback={null}><CompareTray /></Suspense>}
       {!isMentorRoute && !isAdminRoute && <Suspense fallback={null}><Chatbot /></Suspense>}
       {!isMentorRoute && !isAdminRoute && <WhatsAppButton />}
-      <AuthModal />
-      <ReviewPopup />
+      {loginOpen && <Suspense fallback={null}><AuthModal /></Suspense>}
+      {mountPopups && <Suspense fallback={null}><ReviewPopup /></Suspense>}
       {searchOpen && (
         <Suspense fallback={null}>
           <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)} />

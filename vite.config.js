@@ -14,25 +14,18 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes("node_modules")) {
-            if (id.includes("framer-motion")) return "motion";
-
-            // Charting and maths rendering are heavy and only a handful of lazy
-            // routes use them. They MUST NOT share a chunk with anything the
-            // entry touches: a chunk is preloaded if *any* module in it is
-            // reachable eagerly, so when these sat in the catch-all "libs" bucket
-            // one tiny eager dependency dragged all ~690KB of recharts + katex
-            // onto every page, /admin included.
+            // Keep React core, scheduler, react-dom and router together so Vite/Rolldown
+            // never leaks async-only chunks (like recharts, framer-motion, or katex)
+            // into the initial entry preload.
             if (
-              id.includes("recharts") || id.includes("/d3-") || id.includes("\\d3-") ||
-              id.includes("victory-vendor") || id.includes("internmap") ||
-              id.includes("decimal.js") || id.includes("fast-equals") || id.includes("eventemitter3")
-            ) return "charts";
-            if (id.includes("katex")) return "katex";
+              id.includes("react-dom") ||
+              id.includes("react-router") ||
+              id.includes("scheduler") ||
+              id.includes("react-is") ||
+              /[\\/]node_modules[\\/]react[\\/]/.test(id)
+            ) return "vendor";
 
-            if (id.includes("react-dom") || id.includes("react-router")) return "vendor";
-            if (id.includes("lucide-react")) return "libs";
-            if (id.includes("react")) return "vendor";
-            return "libs";
+            return undefined;
           }
           // Split large data files into separate async chunks
           if (id.includes("/data/neetBlogs")) return "data-neet";

@@ -1,5 +1,4 @@
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
 import {
   GraduationCap, Github, Linkedin, Dribbble, Mail, Phone,
   Instagram, Heart, Sparkles, Youtube,
@@ -136,13 +135,7 @@ function DevCard({ t, index = 0 }) {
     .filter(Boolean);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 26 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-40px" }}
-      transition={{ duration: 0.5, delay: index * 0.12, ease: [0.22, 0.68, 0, 1.1] }}
-      whileHover={{ y: -4 }}
-    >
+    <div>
       <Link
         className="fdev-card"
         to={`/team/${t.id}`}
@@ -210,28 +203,28 @@ function DevCard({ t, index = 0 }) {
         </span>
         <ArrowUpRight className="fdev-arrow" size={16} color="rgba(255,255,255,.55)" />
       </Link>
-    </motion.div>
+    </div>
   );
 }
 
 /* ── Footer ─────────────────────────────────────────────────────── */
 export default function Footer() {
   return (
-    <footer style={{ background: "#0a0a0a", color: "#fff", paddingTop: "3.5rem", position: "relative", overflow: "hidden" }}>
+    <footer className="cp-site-footer" style={{ background: "#0a0a0a", color: "#fff", paddingTop: "3.5rem", position: "relative", overflow: "hidden" }}>
       <style>{`
         .fdev-card {
           display: flex; align-items: flex-start; gap: 14px;
           padding: 14px 18px; border-radius: 16px;
-          background: rgba(255,255,255,0.05);
+          background: rgba(255,255,255,0.06);
           border: 1px solid rgba(249,115,22,0.25);
           color: #fff; text-decoration: none;
           position: relative; overflow: hidden;
-          backdrop-filter: blur(8px);
-          transition: background .25s, border-color .25s, box-shadow .25s;
+          transition: background .25s, border-color .25s, transform .2s ease;
         }
         .fdev-card:hover {
-          background: rgba(255,255,255,0.08);
+          background: rgba(255,255,255,0.09);
           border-color: rgba(249,115,22,0.5);
+          transform: translateY(-4px);
         }
         .fdev-initials { transition: transform .3s cubic-bezier(.22,.68,0,1.3); }
         .fdev-card:hover .fdev-initials { transform: rotate(-5deg) scale(1.07); }
@@ -378,11 +371,7 @@ export default function Footer() {
           </div>
 
           {/* Sub-heading */}
-          <motion.p
-            initial={{ opacity: 0, y: 12 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.1 }}
+          <p
             style={{
               textAlign: "center",
               color: "var(--gold)",
@@ -406,7 +395,7 @@ export default function Footer() {
               style={{ margin: "0 2px" }}
             />{" "}
             by the CampusPoint Team
-          </motion.p>
+          </p>
 
           {/* Team cards grid */}
           <div className="fteam-grid">

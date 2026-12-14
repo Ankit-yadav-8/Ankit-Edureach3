@@ -1,17 +1,16 @@
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  X, Mail, ArrowLeft, Lock, User, KeyRound,
-  Phone, GraduationCap, CheckCircle2, AlertCircle, MapPin,
-  Loader2, Eye, EyeOff, Sparkles, ChevronDown,
-  Shield, Zap, BookOpen, Award, Trophy, Stethoscope, Check,
+  X, Mail, ArrowLeft, AlertCircle, CheckCircle2,
+  Loader2, Eye, EyeOff, ChevronDown, Shield, Check,
 } from "lucide-react";
 import { useAuth } from "./AuthContext.jsx";
 import { apiForgot, apiReset, apiSendOtp, apiVerifyOtp, apiVerifyResetOtp } from "./api.js";
 
 /* ── constants ──────────────────────────────────────────────── */
-const OR  = "#FF693D";
-const ORD = "#E0421F";
+const OR = "#E8541A";
+const CTA_ORANGE = "#CC450E";
+
 // Email is only accepted when it ends with "@gmail.com" or with ".in"
 const isEmail = (v) => {
   const s = String(v || "").trim().toLowerCase();
@@ -19,10 +18,9 @@ const isEmail = (v) => {
   return s.endsWith("@gmail.com") || s.endsWith(".in");
 };
 const isPhone = (v) => /^\d{10}$/.test(v);
-const isRank  = (v) => !v || (!isNaN(Number(v)) && Number(v) > 0);
 const EMAIL_ERR = "Use a @gmail.com or .in email address";
 
-/* Indian states & union territories - for the Home state dropdown */
+/* Indian states & union territories - for the State dropdown */
 const INDIAN_STATES = [
   "Andhra Pradesh","Arunachal Pradesh","Assam","Bihar","Chhattisgarh","Goa","Gujarat",
   "Haryana","Himachal Pradesh","Jharkhand","Karnataka","Kerala","Madhya Pradesh",
@@ -30,6 +28,21 @@ const INDIAN_STATES = [
   "Sikkim","Tamil Nadu","Telangana","Tripura","Uttar Pradesh","Uttarakhand","West Bengal",
   "Andaman & Nicobar","Chandigarh","Dadra & Nagar Haveli and Daman & Diu","Delhi",
   "Jammu & Kashmir","Ladakh","Lakshadweep","Puducherry",
+];
+
+const CLASS_OPTIONS = [
+  { value: "11", label: "Class 11" },
+  { value: "12", label: "Class 12" },
+  { value: "12+", label: "12th pass / dropper" },
+];
+
+const SHOWCASE_FEATURES = [
+  "1-1 Mentorship",
+  "Guidance sessions",
+  "Rank predictor",
+  "College predictor",
+  "College comparison",
+  "College-branch trade-off tool",
 ];
 
 /* ── client-side validation ─────────────────────────────────── */
@@ -44,13 +57,14 @@ function validate(mode, f) {
     if (!f.name.trim())              e.name         = "Full name is required";
     if (!f.email.trim())             e.email        = "Email is required";
     else if (!isEmail(f.email))      e.email        = EMAIL_ERR;
-    if (!f.phone)                    e.phone        = "Mobile number is required";
+    if (!f.phone)                    e.phone        = "Phone number is required";
     else if (!isPhone(f.phone))      e.phone        = "Enter a valid 10-digit number";
-    if (!f.coaching.trim())          e.coaching     = "Coaching is required";
-    if (!f.homeState.trim())         e.homeState    = "Home state is required";
+    if (!f.coaching.trim())          e.coaching     = "Coaching institute is required";
+    if (!f.homeState.trim())         e.homeState    = "State is required";
     if (!f.studentClass)             e.studentClass = "Class is required";
-    if (!f.password)             e.password = "Password is required";
-    else if (f.password.length < 6) e.password = "Minimum 6 characters";
+    if (!f.password)                 e.password     = "Password is required";
+    else if (f.password.length < 6)  e.password     = "Minimum 6 characters";
+    if (!f.agreedTerms)              e.agreedTerms  = "Please accept Terms and Privacy Policy";
   }
   if (mode === "otpEmail") {
     if (!f.email.trim())         e.email = "Email is required";
@@ -76,22 +90,47 @@ function validate(mode, f) {
   return e;
 }
 
+/* ── password strength helper ───────────────────────────────── */
+function getPasswordStrength(pw) {
+  if (!pw) return { score: 0, pct: 0, color: "#E5E7EB", label: "" };
+  let score = 1;
+  if (pw.length >= 6) score = 2;
+  if (pw.length >= 8 && (/[A-Z]/.test(pw) || /\d/.test(pw))) score = 3;
+  if (pw.length >= 10 && /[A-Z]/.test(pw) && /\d/.test(pw)) score = 4;
+
+  const map = {
+    1: { pct: 25, color: "#DC2626", label: "Weak password" },
+    2: { pct: 50, color: "#D97706", label: "Fair password" },
+    3: { pct: 75, color: "#65A30D", label: "Good password" },
+    4: { pct: 100, color: "#15803D", label: "Strong password" },
+  };
+  return { score, ...map[score] };
+}
+
 /* ══════════════════════════════════════════════════
-   FIELD - with focus glow, icon, eye-toggle, error
+   CLEAN FLAT FIELD (no glow, crisp border)
 ══════════════════════════════════════════════════ */
-function Field({ icon: Icon, error, label, ...props }) {
-  const [showPw,  setShowPw]  = useState(false);
+function Field({ error, label, fullWidth, ...props }) {
+  const [showPw, setShowPw] = useState(false);
   const isPass = props.type === "password";
-  const type   = isPass ? (showPw ? "text" : "password") : (props.type || "text");
+  const type = isPass ? (showPw ? "text" : "password") : (props.type || "text");
 
   return (
-    <div style={{ marginBottom: error ? 6 : 0 }}>
-      {label && <label style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 5, display: "block" }}>{label}</label>}
-      <div className={`field ${error ? 'error' : ''}`}>
-        <Icon className="icon" />
-        <input {...props} type={type} />
+    <div className={`cp-auth-field-wrap${fullWidth ? " full-w" : ""}`}>
+      {label && <label className="cp-auth-label">{label}</label>}
+      <div className={`cp-auth-input-box${error ? " error" : ""}`}>
+        <input
+          {...props}
+          type={type}
+          className={isPass ? "has-eye" : undefined}
+        />
         {isPass && (
-          <button type="button" className="toggle-eye" onClick={() => setShowPw(v => !v)}>
+          <button
+            type="button"
+            className="cp-auth-eye"
+            onClick={() => setShowPw((v) => !v)}
+            aria-label={showPw ? "Hide password" : "Show password"}
+          >
             {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
           </button>
         )}
@@ -100,14 +139,14 @@ function Field({ icon: Icon, error, label, ...props }) {
         {error && (
           <motion.div
             key="err"
-            initial={{ opacity: 0, height: 0, y: -4 }}
+            initial={{ opacity: 0, height: 0, y: -3 }}
             animate={{ opacity: 1, height: "auto", y: 0 }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.15 }}
-            style={{ display: "flex", alignItems: "center", gap: 4, paddingTop: 5, paddingLeft: 4 }}
+            transition={{ duration: 0.14 }}
+            style={{ display: "flex", alignItems: "center", gap: 4, paddingTop: 4 }}
           >
-            <AlertCircle size={11} color="#ef4444" />
-            <span style={{ fontSize: 11.5, color: "#ef4444", fontWeight: 500 }}>{error}</span>
+            <AlertCircle size={11} color="#DC2626" />
+            <span style={{ fontSize: 11.5, color: "#DC2626", fontWeight: 500 }}>{error}</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -116,34 +155,53 @@ function Field({ icon: Icon, error, label, ...props }) {
 }
 
 /* ══════════════════════════════════════════════════
-   SELECT FIELD - same styling as Field, native dropdown
+   CLEAN FLAT SELECT FIELD
 ══════════════════════════════════════════════════ */
-function SelectField({ icon: Icon, error, label, options, placeholder, value, ...props }) {
+function SelectField({ error, label, options, placeholder, value, fullWidth, ...props }) {
   return (
-    <div style={{ marginBottom: error ? 6 : 0 }}>
-      {label && <label style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 5, display: "block" }}>{label}</label>}
-      <div className={`field ${error ? 'error' : ''}`}>
-        <Icon className="icon" />
-        <select {...props} value={value}>
+    <div className={`cp-auth-field-wrap${fullWidth ? " full-w" : ""}`}>
+      {label && <label className="cp-auth-label">{label}</label>}
+      <div className={`cp-auth-input-box${error ? " error" : ""}`}>
+        <select
+          {...props}
+          value={value}
+          style={{ color: value ? "var(--cp-text)" : "#8E8983" }}
+        >
           <option value="" disabled>{placeholder || "Select…"}</option>
-          {options.map((o) => (
-            <option key={o} value={o}>{o}</option>
-          ))}
+          {options.map((opt) => {
+            const optVal = typeof opt === "string" ? opt : opt.value;
+            const optLbl = typeof opt === "string" ? opt : opt.label;
+            return (
+              <option key={optVal} value={optVal} style={{ color: "#1B1917" }}>
+                {optLbl}
+              </option>
+            );
+          })}
         </select>
-        <ChevronDown size={16} style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "var(--text-soft)" }} />
+        <ChevronDown
+          size={16}
+          style={{
+            position: "absolute",
+            right: 11,
+            top: "50%",
+            transform: "translateY(-50%)",
+            pointerEvents: "none",
+            color: "#78716C",
+          }}
+        />
       </div>
       <AnimatePresence>
         {error && (
           <motion.div
             key="err"
-            initial={{ opacity: 0, height: 0, y: -4 }}
+            initial={{ opacity: 0, height: 0, y: -3 }}
             animate={{ opacity: 1, height: "auto", y: 0 }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.15 }}
-            style={{ display: "flex", alignItems: "center", gap: 4, paddingTop: 5, paddingLeft: 4 }}
+            transition={{ duration: 0.14 }}
+            style={{ display: "flex", alignItems: "center", gap: 4, paddingTop: 4 }}
           >
-            <AlertCircle size={11} color="#ef4444" />
-            <span style={{ fontSize: 11.5, color: "#ef4444", fontWeight: 500 }}>{error}</span>
+            <AlertCircle size={11} color="#DC2626" />
+            <span style={{ fontSize: 11.5, color: "#DC2626", fontWeight: 500 }}>{error}</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -152,17 +210,17 @@ function SelectField({ icon: Icon, error, label, options, placeholder, value, ..
 }
 
 /* ════════════════════════
-   ACTION BUTTON
+   ACTION BUTTON (flat CTA, zero glow)
 ════════════════════════ */
-function ActionBtn({ busy, disabled, label, busyLabel, onClick, shake }) {
+function ActionBtn({ busy, disabled, label, busyLabel, onClick, shake, type }) {
   return (
     <motion.button
-      animate={shake ? { x: [0, -10, 10, -7, 7, -4, 4, 0] } : {}}
-      transition={{ duration: 0.38, type: "tween" }}
+      type={type || (onClick ? "button" : "submit")}
+      animate={shake ? { x: [0, -8, 8, -6, 6, -3, 3, 0] } : {}}
+      transition={{ duration: 0.36, type: "tween" }}
       onClick={onClick}
       disabled={busy || disabled}
-      className="submit"
-      style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+      className="cp-auth-submit"
     >
       {busy ? <Loader2 size={16} style={{ animation: "spin .75s linear infinite" }} /> : null}
       {busy ? busyLabel || "Please wait…" : label}
@@ -171,28 +229,31 @@ function ActionBtn({ busy, disabled, label, busyLabel, onClick, shake }) {
 }
 
 /* ════════════════════════
-   STATUS BANNER
+   STATUS BANNER (flat)
 ════════════════════════ */
 function Banner({ type, text }) {
   if (!text) return null;
-  const ok     = type === "ok";
-  const color  = ok ? "#166534" : "#991b1b";
-  const bg     = ok ? "linear-gradient(135deg,#f0fdf4,#dcfce7)" : "linear-gradient(135deg,#fff1f2,#fde8e8)";
-  const border = ok ? "#86efac" : "#fca5a5";
-  const Icon   = ok ? CheckCircle2 : AlertCircle;
+  const ok = type === "ok";
+  const Icon = ok ? CheckCircle2 : AlertCircle;
   return (
     <motion.div
-      initial={{ opacity: 0, y: -6, scale: .97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, scale: .96 }}
+      initial={{ opacity: 0, y: -5 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
       style={{
-        display: "flex", gap: 10, alignItems: "flex-start",
-        background: bg, border: `1.5px solid ${border}`, borderRadius: 12,
-        padding: "11px 14px", marginTop: 14, color,
+        display: "flex",
+        gap: 9,
+        alignItems: "flex-start",
+        background: ok ? "#F0FDF4" : "#FEF2F2",
+        border: `1px solid ${ok ? "#86EFAC" : "#FCA5A5"}`,
+        borderRadius: 9,
+        padding: "10px 12px",
+        marginTop: 14,
+        color: ok ? "#166534" : "#991B1B",
       }}
     >
-      <Icon size={17} style={{ flexShrink: 0, marginTop: 1 }} />
-      <span style={{ fontSize: 13.5, lineHeight: 1.55, fontWeight: 700 }}>{text}</span>
+      <Icon size={16} style={{ flexShrink: 0, marginTop: 1 }} color={ok ? "#16A34A" : "#DC2626"} />
+      <span style={{ fontSize: 12.5, lineHeight: 1.5, fontWeight: 600 }}>{text}</span>
     </motion.div>
   );
 }
@@ -202,125 +263,41 @@ function Banner({ type, text }) {
 ════════════════════════ */
 function Divider() {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "18px 0" }}>
-      <div style={{ flex: 1, height: 1, background: "linear-gradient(to right, transparent, #e2e8f0)" }} />
-      <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", letterSpacing: ".08em" }}>OR</span>
-      <div style={{ flex: 1, height: 1, background: "linear-gradient(to left, transparent, #e2e8f0)" }} />
-    </div>
-  );
-}
-
-/* ════════════════════════
-   FEATURE PILLS (login/signup mode)
-════════════════════════ */
-function FeaturePills() {
-  const items = [
-    { icon: Shield, text: "Secure & private" },
-    { icon: Zap,    text: "Instant access" },
-    { icon: BookOpen, text: "8-yr JoSAA data" },
-  ];
-  return (
-    <div style={{ display: "flex", justifyContent: "center", gap: 8, flexWrap: "wrap", marginBottom: 20 }}>
-      {items.map(({ icon: I, text }) => (
-        <span key={text} style={{
-          display: "inline-flex", alignItems: "center", gap: 5,
-          padding: "4px 12px", borderRadius: 20,
-          background: `${OR}0d`, border: `1px solid ${OR}22`,
-          fontSize: 11.5, color: "#78350f", fontWeight: 600,
-        }}>
-          <I size={11} color={OR} /> {text}
-        </span>
-      ))}
+    <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 0" }}>
+      <div style={{ flex: 1, height: 1, background: "#E5E1DA" }} />
+      <span style={{ fontSize: 11, fontWeight: 600, color: "#8E8983", letterSpacing: ".06em" }}>OR</span>
+      <div style={{ flex: 1, height: 1, background: "#E5E1DA" }} />
     </div>
   );
 }
 
 /* ════════════════════════════════════════════════════════════
-   SHOWCASE PANEL - animated left side (desktop only)
+   LEFT SHOWCASE PANEL — Editorial card (no glow)
 ════════════════════════════════════════════════════════════ */
-const SHOWCASE = {
-  login:  { title: "Welcome back to",     accent: "Campus Point" },
-  signup: { title: "Start your journey with", accent: "Campus Point" },
-};
-const SHOW_STATS = [
-  { icon: Trophy,  label: "8 years of JoSAA closing ranks" },
-  { icon: BookOpen, label: "Personalised college predictor" },
-  { icon: Award,   label: "Branch & cutoff comparisons" },
-  { icon: Shield,  label: "Free forever · privacy-first" },
-];
-// Deterministic particle field so it doesn't reshuffle on every render
-const PARTICLES = Array.from({ length: 16 }).map((_, i) => ({
-  left: (i * 53) % 100,
-  size: 3 + ((i * 7) % 6),
-  delay: (i % 8) * 0.9,
-  dur: 7 + ((i * 3) % 7),
-}));
-
-function ShowcasePanel({ mode }) {
-  const S = SHOWCASE[mode] || SHOWCASE.login;
+function ShowcasePanel() {
   return (
-    <div className="auth-showcase">
-      {/* animated colour layers */}
-      <div className="auth-aurora" />
-      <div className="auth-mesh" />
-      {PARTICLES.map((p, i) => (
-        <span key={i} className="auth-particle" style={{
-          left: `${p.left}%`, bottom: -10, width: p.size, height: p.size,
-          animationDelay: `${p.delay}s`, animationDuration: `${p.dur}s`,
-        }} />
-      ))}
-
-      {/* brand */}
-      <div style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: 10 }}>
-        <span style={{ width: 38, height: 38, borderRadius: "50%", background: `linear-gradient(135deg,${OR},${ORD})`, display: "grid", placeItems: "center", boxShadow: `0 6px 18px ${OR}66`, animation: "glowPulse 3s ease-in-out infinite" }}>
-          <span style={{ color: "#fff", fontFamily: "Sora, sans-serif", fontWeight: 800, fontSize: 15, letterSpacing: "-0.5px", lineHeight: 1 }}>CP</span>
-        </span>
-        <span style={{ fontFamily: "Sora", fontWeight: 800, fontSize: "1.05rem", color: "#1a1a2e" }}>
-          Campus <span style={{ color: OR }}>Point</span>
-        </span>
+    <div className="cp-auth-showcase">
+      <div>
+        <h1 className="cp-auth-hero-title">
+          JEE MADE
+          <span>SIMPLE</span>
+        </h1>
+        <ul className="cp-auth-bullets">
+          {SHOWCASE_FEATURES.map((item) => (
+            <li key={item}>
+              <span className="cp-auth-bullet-sq" aria-hidden="true" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
       </div>
-
-      {/* headline */}
-      <div style={{ position: "relative", zIndex: 1 }}>
-        <AnimatePresence mode="wait">
-          <motion.h2
-            key={mode}
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.3 }}
-            style={{ fontFamily: "Sora", fontWeight: 800, fontSize: "1.7rem", lineHeight: 1.25, margin: "0 0 14px", color: "#1a1a2e" }}
-          >
-            {S.title}<br />
-            <span className="auth-grad-text">{S.accent}</span>
-          </motion.h2>
-        </AnimatePresence>
-        <p style={{ color: "#6b7280", fontSize: 13.5, lineHeight: 1.6, margin: 0, maxWidth: 280 }}>
-          The data-driven companion for every JEE aspirant choosing where to study next.
-        </p>
-      </div>
-
-      {/* stat chips */}
-      <div style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", gap: 9 }}>
-        {SHOW_STATS.map(({ icon: I, label }, i) => (
-          <motion.div key={label} className="auth-stat"
-            initial={{ opacity: 0, x: -16 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.12 + i * 0.08, duration: 0.35 }}
-          >
-            <span style={{ width: 28, height: 28, borderRadius: 9, background: `${OR}1a`, border: `1px solid ${OR}3a`, display: "grid", placeItems: "center", flexShrink: 0 }}>
-              <I size={14} color={OR} />
-            </span>
-            <span style={{ fontSize: 12.5, color: "#475569", fontWeight: 600 }}>{label}</span>
-          </motion.div>
-        ))}
-      </div>
+      <div className="cp-auth-pill-badge">JEE AT ONE PLACE</div>
     </div>
   );
 }
 
 /* ════════════════════════════════════════════════════════════
-   STEP INDICATOR for password reset flow
+   STEP INDICATOR for password reset flow (flat, no glow)
 ════════════════════════════════════════════════════════════ */
 function ResetStepIndicator({ currentStep }) {
   const steps = [
@@ -329,42 +306,49 @@ function ResetStepIndicator({ currentStep }) {
     { num: 3, label: "New Password" },
   ];
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 0, marginBottom: 20 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
       {steps.map((s, i) => {
         const isActive = s.num === currentStep;
         const isDone = s.num < currentStep;
         return (
           <div key={s.num} style={{ display: "flex", alignItems: "center" }}>
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-              <motion.div
-                animate={{ scale: isActive ? 1.1 : 1 }}
+              <div
                 style={{
-                  width: 28, height: 28, borderRadius: "50%",
-                  background: isDone ? "linear-gradient(135deg,#22c55e,#16a34a)" : isActive ? `linear-gradient(135deg,${OR},${ORD})` : "#e2e8f0",
-                  display: "grid", placeItems: "center",
-                  color: isDone || isActive ? "#fff" : "#94a3b8",
-                  fontSize: 12, fontWeight: 800,
-                  boxShadow: isActive ? `0 4px 12px ${OR}44` : isDone ? "0 4px 12px #22c55e44" : "none",
-                  transition: "all .3s",
+                  width: 26,
+                  height: 26,
+                  borderRadius: "50%",
+                  background: isDone ? "#16A34A" : isActive ? CTA_ORANGE : "#E7E5E4",
+                  display: "grid",
+                  placeItems: "center",
+                  color: isDone || isActive ? "#FFFFFF" : "#78716C",
+                  fontSize: 12,
+                  fontWeight: 700,
                 }}
               >
                 {isDone ? <Check size={14} /> : s.num}
-              </motion.div>
-              <span style={{
-                fontSize: 10, fontWeight: 600,
-                color: isDone ? "#16a34a" : isActive ? OR : "#94a3b8",
-                whiteSpace: "nowrap",
-              }}>
+              </div>
+              <span
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  color: isDone ? "#16A34A" : isActive ? CTA_ORANGE : "#78716C",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 {s.label}
               </span>
             </div>
             {i < steps.length - 1 && (
-              <div style={{
-                width: 32, height: 2, borderRadius: 1,
-                background: isDone ? "#22c55e" : "#e2e8f0",
-                margin: "0 4px", marginBottom: 18,
-                transition: "background .3s",
-              }} />
+              <div
+                style={{
+                  width: 30,
+                  height: 2,
+                  borderRadius: 1,
+                  background: isDone ? "#16A34A" : "#E7E5E4",
+                  margin: "0 6px 18px",
+                }}
+              />
             )}
           </div>
         );
@@ -373,49 +357,65 @@ function ResetStepIndicator({ currentStep }) {
   );
 }
 
+const INITIAL_FORM = {
+  name: "",
+  email: "",
+  phone: "",
+  password: "",
+  confirmPassword: "",
+  code: "",
+  token: "",
+  coaching: "",
+  homeState: "",
+  studentClass: "",
+  remember: false,
+  agreedTerms: true,
+  resetOtp: "",
+  verificationToken: "",
+  serverVerificationToken: "",
+};
+
 /* ════════════════════════════════════════════════════════════
    MAIN MODAL
 ════════════════════════════════════════════════════════════ */
-const HEADS = {
-  login:         { emoji: "👋", title: "Welcome back!",        sub: "Continue your college discovery journey." },
-  signup:        { emoji: "🚀", title: "Create your account",  sub: "Join 50,000+ JEE aspirants. Free forever." },
-  otpEmail:      { emoji: "✉️", title: "Login with OTP",       sub: "No password needed - we'll email you a code." },
-  forgot:        { emoji: "🔐", title: "Forgot password?",     sub: "Enter your email and we'll send a reset link." },
-  resetOtp:      { emoji: "🔢", title: "Enter Reset Code",     sub: "Enter the 6-digit code from your email." },
-  resetVerify:   { emoji: "🔑", title: "Verify Token",         sub: "Enter the verification token to continue." },
-  resetPassword: { emoji: "🛡️", title: "Set New Password",    sub: "Choose a strong, unique password." },
-};
-
 export default function AuthModal() {
   const { loginOpen, closeLogin, login, signup, saveSession, loginMode } = useAuth();
-  // Login is optional - guests browse freely and open this modal on demand,
-  // so it is always dismissible (close X + "browse as guest" skip link).
   const mandatory = false;
-  const [mode,    setMode]   = useState("login");
-  const [f,       setF]      = useState({
-    name: "", email: "", phone: "", password: "", confirmPassword: "", code: "",
-    token: "", coaching: "", homeState: "", studentClass: "", remember: false,
-    resetOtp: "", verificationToken: "", serverVerificationToken: "",
-  });
-  const [fe,      setFe]     = useState({});
-  const [banner,  setBanner] = useState({ type: "", text: "" });
-  const [busy,    setBusy]   = useState(false);
-  const [shake,   setShake]  = useState(false);
+
+  const [mode, setMode] = useState("login");
+  const [f, setF] = useState(INITIAL_FORM);
+  const [fe, setFe] = useState({});
+  const [banner, setBanner] = useState({ type: "", text: "" });
+  const [busy, setBusy] = useState(false);
+  const [shake, setShake] = useState(false);
   const [slowNet, setSlowNet] = useState(false);
-  const [notReg,  setNotReg]  = useState(false);
-  const [copied,  setCopied]  = useState(false);
+  const [notReg, setNotReg] = useState(false);
   const prevOpen = useRef(false);
+  const navTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!loginOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [loginOpen]);
 
   useEffect(() => {
     if (loginOpen && !prevOpen.current) {
       setMode(loginMode || "login");
-      // If we are opening in resetOtp mode, grab the OTP from the URL if it's there
       if (loginMode === "resetOtp") {
         const urlParams = new URLSearchParams(window.location.search);
         const t = urlParams.get("reset");
         if (t) {
           setF((s) => ({ ...s, resetOtp: t }));
-          // Remove it from the URL so it doesn't reopen on refresh
           window.history.replaceState(null, "", window.location.pathname);
         }
       }
@@ -423,40 +423,52 @@ export default function AuthModal() {
     prevOpen.current = loginOpen;
   }, [loginOpen, loginMode]);
 
+  useEffect(() => {
+    if (!loginOpen || mandatory) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   if (!loginOpen) return null;
 
   const set = (k, v) => {
-    setF(s => ({ ...s, [k]: v }));
-    if (fe[k]) setFe(s => ({ ...s, [k]: "" }));
+    setF((s) => ({ ...s, [k]: v }));
+    if (fe[k]) setFe((s) => ({ ...s, [k]: "" }));
     if (banner.text && /too many/i.test(banner.text)) {
       setBanner({ type: "", text: "" });
       try { sessionStorage.removeItem("cp:authLoginLock"); } catch {}
     }
   };
 
-  const go = (m) => {
-    setBanner({ type: "", text: "" });
+  const clearNavTimer = () => {
+    if (navTimerRef.current) {
+      clearTimeout(navTimerRef.current);
+      navTimerRef.current = null;
+    }
+  };
+
+  const go = (m, keepBanner = false) => {
+    clearNavTimer();
+    if (!keepBanner) setBanner({ type: "", text: "" });
     setFe({});
     setSlowNet(false);
     setNotReg(false);
-    setCopied(false);
     try { sessionStorage.removeItem("cp:authLoginLock"); } catch {}
     setMode(m);
   };
 
   const close = () => {
+    clearNavTimer();
     setMode("login");
-    setF({
-      name: "", email: "", phone: "", password: "", confirmPassword: "", code: "",
-      token: "", coaching: "", homeState: "", studentClass: "", remember: false,
-      resetOtp: "", verificationToken: "", serverVerificationToken: "",
-    });
+    setF(INITIAL_FORM);
     setBanner({ type: "", text: "" });
     setFe({});
     setBusy(false);
     setSlowNet(false);
     setNotReg(false);
-    setCopied(false);
     closeLogin();
   };
 
@@ -466,7 +478,8 @@ export default function AuthModal() {
       if (Object.keys(errs).length) {
         setFe(errs);
         setBanner({ type: "err", text: "Please fix the highlighted fields." });
-        setShake(true); setTimeout(() => setShake(false), 450);
+        setShake(true);
+        setTimeout(() => setShake(false), 450);
         return;
       }
     }
@@ -474,12 +487,15 @@ export default function AuthModal() {
     if (lockUntil > Date.now()) {
       const remSec = Math.ceil((lockUntil - Date.now()) / 1000);
       setBanner({ type: "err", text: `Too many requests. Please wait ${remSec}s and try again.` });
-      setShake(true); setTimeout(() => setShake(false), 450);
+      setShake(true);
+      setTimeout(() => setShake(false), 450);
       return;
     }
 
-    setFe({}); setBanner({ type: "", text: "" });
-    setBusy(true); setSlowNet(false);
+    setFe({});
+    setBanner({ type: "", text: "" });
+    setBusy(true);
+    setSlowNet(false);
     const st = setTimeout(() => setSlowNet(true), 1500);
     try {
       await fn();
@@ -512,74 +528,81 @@ export default function AuthModal() {
         }
       }
       setBanner({ type: "err", text: friendly });
-      setShake(true); setTimeout(() => setShake(false), 450);
+      setShake(true);
+      setTimeout(() => setShake(false), 450);
     } finally {
       clearTimeout(st);
-      setBusy(false); setSlowNet(false);
+      setBusy(false);
+      setSlowNet(false);
     }
   };
 
-  const doLogin   = run(async () => { await login(f.email.trim(), f.password); close(); }, "login");
-  const doSignup  = run(async () => { await signup({ name: f.name.trim(), email: f.email.trim(), phone: f.phone, coaching: f.coaching, homeState: f.homeState.trim(), password: f.password, studentClass: f.studentClass }); close(); }, "signup");
+  const doLogin = run(async () => {
+    await login(f.email.trim(), f.password);
+    close();
+  }, "login");
+
+  const doSignup = run(async () => {
+    await signup({
+      name: f.name.trim(),
+      email: f.email.trim(),
+      phone: f.phone,
+      coaching: f.coaching.trim(),
+      homeState: f.homeState.trim(),
+      password: f.password,
+      studentClass: f.studentClass,
+    });
+    close();
+  }, "signup");
+
   const doSendOtp = run(async () => {
     setNotReg(false);
     try {
       const r = await apiSendOtp({ email: f.email.trim(), name: f.name.trim() });
-      setBanner({ type: "ok", text: r.devCode ? `Dev OTP: ${r.devCode}` : "Code sent! Check your inbox and spam folder." });
       go("otpCode");
+      setBanner({ type: "ok", text: r.devCode ? `Dev OTP: ${r.devCode}` : "Code sent! Check your inbox and spam folder." });
     } catch (e) {
       if (e?.data?.notRegistered || /not registered/i.test(e?.message || "")) setNotReg(true);
-      throw e; // let run() surface the message in the banner
+      throw e;
     }
   }, "otpEmail");
-  const doVerify  = run(async () => {
+
+  const doVerify = run(async () => {
     try {
       const r = await apiVerifyOtp({ email: f.email.trim(), code: f.code });
-      saveSession(r); close();
+      saveSession(r);
+      close();
     } catch (e) {
       if (e?.data?.notRegistered || /not registered/i.test(e?.message || "")) setNotReg(true);
       throw e;
     }
   });
 
-  // ── STEP 1: Forgot password - send OTP email ──────────────────────────────
-  const doForgot  = run(async () => {
+  const doForgot = run(async () => {
     const r = await apiForgot({ email: f.email.trim() });
     if (r.ok && r.exists) {
       setBanner({ type: "ok", text: r.message || "A reset link has been sent to your email." });
-      // If dev mode, pre-fill the OTP
-      if (r.devOtp) {
-        set("resetOtp", r.devOtp);
-      }
-      // Move to OTP entry step after a brief moment
-      setTimeout(() => go("resetOtp"), 1200);
+      if (r.devOtp) set("resetOtp", r.devOtp);
+      clearNavTimer();
+      navTimerRef.current = setTimeout(() => go("resetOtp", true), 1200);
     }
   }, "forgot");
 
-  // ── STEP 2: Verify OTP → server sends verification token to email ──────────
   const doVerifyResetOtp = run(async () => {
     const r = await apiVerifyResetOtp({ otp: f.resetOtp.trim() });
     if (r.ok) {
       setBanner({ type: "ok", text: r.message || "OTP verified! Check your email for the verification token." });
-      // Dev mode: pre-fill the token for local testing
-      if (r.devToken) {
-        set("verificationToken", r.devToken);
-      }
-      // Move to token entry step
-      setTimeout(() => go("resetVerify"), 1200);
+      if (r.devToken) set("verificationToken", r.devToken);
+      clearNavTimer();
+      navTimerRef.current = setTimeout(() => go("resetVerify", true), 1200);
     }
   }, "resetOtp");
 
-  // ── STEP 3: User enters the verification token from their email ────────────
-  // No client-side comparison - the token goes directly to /reset for server validation
   const doVerifyToken = run(async () => {
-    // Just move to the password screen, carrying the token forward.
-    // The actual validation happens server-side when they submit the new password.
     go("resetPassword");
-    setF(s => ({ ...s, verificationToken: f.verificationToken }));
+    setF((s) => ({ ...s, verificationToken: f.verificationToken }));
   }, "resetVerify");
 
-  // ── STEP 4: Set new password ───────────────────────────────────────────────
   const doResetPassword = run(async () => {
     const r = await apiReset({
       verificationToken: f.verificationToken.trim(),
@@ -589,414 +612,576 @@ export default function AuthModal() {
     close();
   }, "resetPassword");
 
-  const BACK = ["otpEmail", "otpCode", "forgot", "resetOtp", "resetVerify", "resetPassword"];
-  const H    = HEADS[mode] ?? HEADS.login;
-
   const busyLabel = slowNet ? "Server starting up - please wait…"
-    : mode === "login"    ? "Logging in…"
-    : mode === "signup"   ? "Creating account…"
-    : mode === "otpEmail" ? "Sending code…"
-    : mode === "otpCode"  ? "Verifying…"
-    : mode === "forgot"   ? "Sending link…"
-    : mode === "resetOtp" ? "Verifying OTP…"
-    : mode === "resetVerify" ? "Checking…"
+    : mode === "login"         ? "Logging in…"
+    : mode === "signup"        ? "Creating account…"
+    : mode === "otpEmail"      ? "Sending code…"
+    : mode === "otpCode"       ? "Verifying…"
+    : mode === "forgot"        ? "Sending link…"
+    : mode === "resetOtp"      ? "Verifying OTP…"
+    : mode === "resetVerify"   ? "Checking…"
     : "Saving…";
 
-  // Copy verification token to clipboard
-  const copyToken = () => {
-    if (f.serverVerificationToken) {
-      navigator.clipboard.writeText(f.serverVerificationToken).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      });
-    }
-  };
-
-  // Which reset step are we on?
+  const isPrimaryAuth = mode === "login" || mode === "signup";
   const resetStep = mode === "resetOtp" ? 1 : mode === "resetVerify" ? 2 : mode === "resetPassword" ? 3 : 0;
+  const pwStrength = getPasswordStrength(f.password);
 
   return (
     <AnimatePresence>
-      {/* ── backdrop ── clicking outside does NOT auto-close (use Skip link below) */}
       <motion.div
-        key="backdrop"
-        className="auth-backdrop neo-auth"
+        key="cp-auth-backdrop"
+        className="cp-auth-backdrop cp-auth"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.22 }}
+        transition={{ duration: 0.18 }}
+        onClick={() => { if (!mandatory) close(); }}
       >
-        {/* ── card ── split-panel: showcase (desktop) + form ── */}
-        <motion.div
-          key="card"
-          initial={{ opacity: 0, scale: 0.90, y: 30 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.92, y: 20 }}
-          transition={{ type: "spring", stiffness: 420, damping: 30 }}
-          onClick={e => e.stopPropagation()}
-          className="card-anim-wrap"
-        >
-          <div className="shell">
-            {(!mandatory || mode === "login" || mode === "signup") && (
-            <div className="visual">
-              <div className="brand">
-                <div className="brand-mark raised-sm">CP</div>
-                <div className="brand-name">Campus<b>Point</b></div>
-              </div>
-
-              <div className="dial-wrap raised">
-                <svg viewBox="0 0 190 190">
-                  <circle className="dial-track" cx="95" cy="95" r="80" fill="none" strokeWidth="10"/>
-                  <circle className="dial-progress" cx="95" cy="95" r="80" fill="none" strokeWidth="10" strokeDasharray="502" strokeDashoffset="60"/>
-                </svg>
-                <div className="dial-inner">
-                  <span className="dial-num">98.7</span>
-                  <span className="dial-label">percentile</span>
-                </div>
-              </div>
-
-              <div className="visual-copy">
-                <h1>1-on-1 IIT Mentorship.<br/>Crack your <span>dream rank.</span></h1>
-                <p>Daily personalized guidance by verified IIT Roorkee rankers — study schedules, backlog formula & 24/7 doubt solving.</p>
-              </div>
-            </div>
+        {/* Top brand bar matching CampusPoint header */}
+        <header className="cp-auth-topbar" onClick={(e) => e.stopPropagation()}>
+          <div className="cp-auth-brand">
+            Campus<span>Point</span>
+          </div>
+          <div className="cp-auth-topbar-right">
+            <span className="cp-auth-tag">Built by IITians</span>
+            {!mandatory && (
+              <button
+                type="button"
+                className="cp-auth-close"
+                onClick={close}
+                aria-label="Close"
+                title="Close"
+              >
+                <X size={16} />
+              </button>
             )}
+          </div>
+        </header>
 
-            <div className="panel" style={{ width: (mode !== "login" && mode !== "signup") ? "100%" : undefined }}>
-              <div className="form-wrap" style={{ margin: (mode !== "login" && mode !== "signup") ? "auto" : undefined }}>
-                {(mode === "login" || mode === "signup") && (
-                  <div className={`tabs ${mode === "signup" ? "signup" : ""}`}>
-                    <div className="tab-glider"></div>
-                    <button type="button" className={mode === "login" ? "active" : ""} onClick={() => go("login")}>Log in</button>
-                    <button type="button" className={mode === "signup" ? "active" : ""} onClick={() => go("signup")}>Sign up</button>
+        <div className="cp-auth-stage">
+          <motion.div
+            key="cp-auth-card"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.2 }}
+            onClick={(e) => e.stopPropagation()}
+            className={`cp-auth-wrap${!isPrimaryAuth ? " compact" : ""}`}
+          >
+            <div className={`cp-auth-grid${!isPrimaryAuth ? " single" : ""}`}>
+              {isPrimaryAuth && <ShowcasePanel />}
+
+              <div className="cp-auth-card">
+                {isPrimaryAuth && (
+                  <div className="cp-auth-tabs" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mode === "login"}
+                      className={mode === "login" ? "active" : ""}
+                      onClick={() => go("login")}
+                    >
+                      Log in
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mode === "signup"}
+                      className={mode === "signup" ? "active" : ""}
+                      onClick={() => go("signup")}
+                    >
+                      Sign up
+                    </button>
                   </div>
                 )}
-                
-                {/* ── form slide animation ── */}
+
+                {!isPrimaryAuth && (
+                  <button
+                    type="button"
+                    className="cp-auth-back"
+                    onClick={() => go(mode === "otpCode" ? "otpEmail" : "login")}
+                  >
+                    <ArrowLeft size={14} />
+                    Back to {mode === "otpCode" ? "email" : "login"}
+                  </button>
+                )}
+
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={mode}
-                    initial={{ opacity: 0, y: 8 }}
+                    initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.16 }}
                   >
-                     {/* login */}
-                     {mode === "login" && (<div className="form active">
-                        <h2 className="title">Welcome back</h2>
-                        <p className="sub">Log in to continue your college search.</p>
-                        
-                        <Field icon={Mail} type="email" placeholder="you@email.com" value={f.email}
-                          error={fe.email} onChange={e => set("email", e.target.value)}
-                          onKeyDown={e => e.key === "Enter" && doLogin()} autoComplete="email" />
-                        <Field icon={Lock} type="password" placeholder="Password" value={f.password}
-                          error={fe.password} onChange={e => set("password", e.target.value)}
-                          onKeyDown={e => e.key === "Enter" && doLogin()} autoComplete="current-password" />
-                        
-                        <div className="row-between">
-                          <label className="remember"><input type="checkbox" checked={f.remember} onChange={e => set("remember", e.target.checked)} /> Remember me</label>
-                          <button type="button" onClick={() => go("forgot")}>Forgot password?</button>
+                    {/* LOGIN */}
+                    {mode === "login" && (
+                      <form noValidate onSubmit={(e) => { e.preventDefault(); doLogin(); }}>
+                        <h2 className="cp-auth-title">Welcome back</h2>
+                        <p className="cp-auth-sub">Log in to continue your JEE mentorship & college search.</p>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                          <Field
+                            label="Email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={f.email}
+                            error={fe.email}
+                            onChange={(e) => set("email", e.target.value)}
+                            autoComplete="email"
+                          />
+                          <Field
+                            label="Password"
+                            type="password"
+                            placeholder="Enter your password"
+                            value={f.password}
+                            error={fe.password}
+                            onChange={(e) => set("password", e.target.value)}
+                            autoComplete="current-password"
+                          />
                         </div>
-                        
-                        <ActionBtn busy={busy} label="Log in" busyLabel={busyLabel} onClick={doLogin} shake={shake} />
-                        
+
+                        <div className="cp-auth-row">
+                          <label className="cp-auth-check">
+                            <input
+                              type="checkbox"
+                              checked={f.remember}
+                              onChange={(e) => set("remember", e.target.checked)}
+                            />
+                            Remember me
+                          </label>
+                          <button type="button" className="cp-auth-link-btn" onClick={() => go("forgot")}>
+                            Forgot password?
+                          </button>
+                        </div>
+
+                        <ActionBtn type="submit" busy={busy} label="Log in" busyLabel={busyLabel} shake={shake} />
+
                         <Divider />
-                        <button 
-                          type="button" 
-                          className="submit" 
-                          style={{ 
-                            background: "transparent", 
-                            color: "#475569", 
-                            border: "1.5px solid #cbd5e1", 
-                            boxShadow: "none",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "8px"
-                          }} 
+
+                        <button
+                          type="button"
+                          className="cp-auth-secondary-btn"
                           onClick={() => go("otpEmail")}
                         >
-                          <Mail size={16} />
+                          <Mail size={15} />
                           Login with Email OTP
                         </button>
-                        
-                        <p className="switch-line">New to CampusPoint? <button type="button" onClick={() => go("signup")}>Create an account</button></p>
-                     </div>)}
 
-                     {/* signup */}
-                     {mode === "signup" && (<div className="form active">
-                        <h2 className="title">Create your account</h2>
-                        <p className="sub">Start predicting your rank in seconds.</p>
+                        <p className="cp-auth-switch">
+                          New to CampusPoint?{" "}
+                          <button type="button" onClick={() => go("signup")}>Create an account</button>
+                        </p>
+                      </form>
+                    )}
 
-                        <div className="signup-grid">
-                          <div className="full-w">
-                            <Field icon={User} placeholder="Full name *" value={f.name} error={fe.name} onChange={e => set("name", e.target.value)} autoComplete="name" />
-                          </div>
-                          <Field icon={Phone} type="tel" inputMode="numeric" maxLength={10} placeholder="Mobile number *" value={f.phone} error={fe.phone} onChange={e => set("phone", e.target.value.replace(/\D/g, ""))} autoComplete="tel" />
-                          <Field icon={GraduationCap} placeholder="Coaching *" value={f.coaching} error={fe.coaching} onChange={e => set("coaching", e.target.value)} />
-                          
-                          <div className="full-w">
-                            <SelectField icon={MapPin} placeholder="Home state *" value={f.homeState} options={INDIAN_STATES} error={fe.homeState} onChange={e => set("homeState", e.target.value)} />
-                          </div>
-                          <div className="full-w">
-                            <Field icon={Mail} type="email" placeholder="Email address *" value={f.email} error={fe.email} onChange={e => set("email", e.target.value)} autoComplete="email" />
-                          </div>
-                          <div className="full-w">
-                            <SelectField icon={BookOpen} placeholder="Class *" value={f.studentClass} options={["11", "12", "12+"]} error={fe.studentClass} onChange={e => set("studentClass", e.target.value)} />
-                          </div>
+                    {/* SIGNUP */}
+                    {mode === "signup" && (
+                      <form noValidate onSubmit={(e) => { e.preventDefault(); doSignup(); }}>
+                        <h2 className="cp-auth-title" style={{ marginBottom: 16 }}>Create your account</h2>
 
-                          <div className="full-w">
-                            <Field icon={Lock} type="password" placeholder="Create password *" value={f.password} error={fe.password} onChange={e => set("password", e.target.value)} onKeyDown={e => e.key === "Enter" && doSignup()} autoComplete="new-password" />
-                          </div>
+                        <div className="cp-auth-fields-grid">
+                          <Field
+                            fullWidth
+                            label="Full name"
+                            placeholder="Your name"
+                            value={f.name}
+                            error={fe.name}
+                            onChange={(e) => set("name", e.target.value)}
+                            autoComplete="name"
+                          />
+                          <Field
+                            label="Phone number"
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={10}
+                            placeholder="98765 43210"
+                            value={f.phone}
+                            error={fe.phone}
+                            onChange={(e) => set("phone", e.target.value.replace(/\D/g, ""))}
+                            autoComplete="tel"
+                          />
+                          <Field
+                            label="Coaching institute"
+                            placeholder="No coaching"
+                            value={f.coaching}
+                            error={fe.coaching}
+                            onChange={(e) => set("coaching", e.target.value)}
+                          />
+                          <SelectField
+                            label="State"
+                            placeholder="Select state"
+                            value={f.homeState}
+                            options={INDIAN_STATES}
+                            error={fe.homeState}
+                            onChange={(e) => set("homeState", e.target.value)}
+                          />
+                          <SelectField
+                            label="Class"
+                            placeholder="Select class"
+                            value={f.studentClass}
+                            options={CLASS_OPTIONS}
+                            error={fe.studentClass}
+                            onChange={(e) => set("studentClass", e.target.value)}
+                          />
+                          <Field
+                            fullWidth
+                            label="Email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={f.email}
+                            error={fe.email}
+                            onChange={(e) => set("email", e.target.value)}
+                            autoComplete="email"
+                          />
+                          <Field
+                            fullWidth
+                            label="Password"
+                            type="password"
+                            placeholder="••••••••••••"
+                            value={f.password}
+                            error={fe.password}
+                            onChange={(e) => set("password", e.target.value)}
+                            autoComplete="new-password"
+                          />
                         </div>
 
                         {f.password.length > 0 && (
-                          <div style={{ display: "flex", gap: 4, marginTop: 12, marginBottom: 12 }}>
-                            {[1,2,3,4].map(i => {
-                              const strength = f.password.length >= 10 && /[A-Z]/.test(f.password) && /\d/.test(f.password) ? 4 : f.password.length >= 8 ? 3 : f.password.length >= 6 ? 2 : 1;
-                              const color = strength >= 4 ? "#22c55e" : strength === 3 ? "#84cc16" : strength === 2 ? "#f59e0b" : "#ef4444";
-                              return <div key={i} style={{ flex: 1, height: 3, borderRadius: 2, background: i <= strength ? color : "#e2e8f0", transition: "background .2s" }} />;
-                            })}
+                          <div style={{ marginTop: 10 }}>
+                            <div style={{ width: "100%", height: 3, borderRadius: 2, background: "#E5E7EB", overflow: "hidden" }}>
+                              <div
+                                style={{
+                                  width: `${pwStrength.pct}%`,
+                                  height: "100%",
+                                  background: pwStrength.color,
+                                  transition: "width .2s ease, background-color .2s ease",
+                                }}
+                              />
+                            </div>
+                            <span style={{ display: "block", fontSize: 11.5, color: pwStrength.color, fontWeight: 500, marginTop: 4 }}>
+                              {pwStrength.label}
+                            </span>
                           </div>
                         )}
-                        
-                        <div className="row-between" style={{ justifyContent: "flex-start", gap: 6 }}>
-                          <label className="remember" style={{ fontSize: 11 }}><input type="checkbox" required /> I agree to the Terms and Privacy Policy</label>
+
+                        <div style={{ margin: "14px 0 16px" }}>
+                          <label className="cp-auth-check" style={{ fontSize: 12.5 }}>
+                            <input
+                              type="checkbox"
+                              checked={f.agreedTerms}
+                              onChange={(e) => set("agreedTerms", e.target.checked)}
+                            />
+                            <span>
+                              I agree to the{" "}
+                              <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a>
+                              {" "}and{" "}
+                              <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+                            </span>
+                          </label>
+                          {fe.agreedTerms && (
+                            <span style={{ display: "block", fontSize: 11.5, color: "#DC2626", fontWeight: 500, marginTop: 4 }}>
+                              {fe.agreedTerms}
+                            </span>
+                          )}
                         </div>
-                        
-                        <ActionBtn busy={busy} label="Create account" busyLabel={busyLabel} onClick={doSignup} shake={shake} />
-                        
-                        <p className="switch-line">Already have an account? <button type="button" onClick={() => go("login")}>Log in</button></p>
-                     </div>)}
 
-                     {/* otpEmail */}
-                     {mode === "otpEmail" && (<div className="form active">
-                        <h2 className="title">Email Verification</h2>
-                        <p className="sub">Enter your email to receive an OTP.</p>
-                        
-                        <Field icon={User} placeholder="Your name (optional)" value={f.name} onChange={e => set("name", e.target.value)} />
-                        <Field icon={Mail} type="email" placeholder="Email address *" value={f.email} error={fe.email} onChange={e => { set("email", e.target.value); if (notReg) setNotReg(false); }} onKeyDown={e => e.key === "Enter" && doSendOtp()} autoComplete="email" />
-                        
-                        <ActionBtn busy={busy} label="Send OTP" busyLabel={busyLabel} onClick={doSendOtp} shake={shake} />
-                        <p className="switch-line"><button type="button" onClick={() => go("login")}>Back to login</button></p>
-                     </div>)}
+                        <ActionBtn type="submit" busy={busy} label="Create account" busyLabel={busyLabel} shake={shake} />
 
-                     {/* otpCode */}
-                     {mode === "otpCode" && (<div className="form active">
-                        <h2 className="title">Enter Code</h2>
-                        <p className="sub">Code sent to {f.email || "your email"}</p>
-                        
-                        <div style={{ textAlign: "center", marginBottom: 20 }}>
+                        <p className="cp-auth-switch">
+                          Already have an account?{" "}
+                          <button type="button" onClick={() => go("login")}>Log in</button>
+                        </p>
+                      </form>
+                    )}
+
+                    {/* OTP EMAIL */}
+                    {mode === "otpEmail" && (
+                      <form noValidate onSubmit={(e) => { e.preventDefault(); doSendOtp(); }}>
+                        <h2 className="cp-auth-title">Email Verification</h2>
+                        <p className="cp-auth-sub">Enter your email to receive a one-time login code.</p>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 16 }}>
+                          <Field
+                            label="Name (optional)"
+                            placeholder="Your name"
+                            value={f.name}
+                            onChange={(e) => set("name", e.target.value)}
+                          />
+                          <Field
+                            label="Email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={f.email}
+                            error={fe.email}
+                            onChange={(e) => {
+                              set("email", e.target.value);
+                              if (notReg) setNotReg(false);
+                            }}
+                            autoComplete="email"
+                          />
+                        </div>
+
+                        <ActionBtn type="submit" busy={busy} label="Send OTP" busyLabel={busyLabel} shake={shake} />
+
+                        {notReg && (
+                          <p className="cp-auth-switch" style={{ marginTop: 12 }}>
+                            Don&apos;t have an account?{" "}
+                            <button type="button" onClick={() => go("signup")}>Create one now</button>
+                          </p>
+                        )}
+                      </form>
+                    )}
+
+                    {/* OTP CODE */}
+                    {mode === "otpCode" && (
+                      <form noValidate onSubmit={(e) => { e.preventDefault(); if (f.code.length === 6 && !busy) doVerify(); }}>
+                        <h2 className="cp-auth-title">Enter Code</h2>
+                        <p className="cp-auth-sub">6-digit code sent to {f.email || "your email"}</p>
+
+                        <div style={{ marginBottom: 18 }}>
                           <input
-                            inputMode="numeric" maxLength={6}
+                            className={`cp-auth-otp-input${f.code.length === 6 ? " ready" : ""}`}
+                            inputMode="numeric"
+                            maxLength={6}
                             placeholder="------"
                             value={f.code}
-                            onChange={e => set("code", e.target.value.replace(/\D/g, ""))}
-                            onKeyDown={e => e.key === "Enter" && f.code.length === 6 && doVerify()}
+                            onChange={(e) => set("code", e.target.value.replace(/\D/g, ""))}
                             autoFocus
-                            style={{
-                              width: "100%", textAlign: "center", letterSpacing: "1em",
-                              fontSize: 34, fontWeight: 900, color: "var(--text)",
-                              height: 72, border: `2px solid ${f.code.length === 6 ? "var(--orange)" : "transparent"}`,
-                              borderRadius: 16, background: "transparent",
-                              outline: "none", fontFamily: "Sora, monospace",
-                              transition: "all .2s",
-                              boxShadow: "inset 4px 4px 8px var(--shadow-dark), inset -4px -4px 8px var(--shadow-light)",
-                            }}
                           />
                         </div>
-                        
-                        <ActionBtn busy={busy} disabled={f.code.length < 6} label="Verify & continue" busyLabel={busyLabel} onClick={doVerify} shake={shake} />
-                        <p className="switch-line"><button type="button" onClick={doSendOtp} disabled={busy}>Resend code</button></p>
-                     </div>)}
 
-                     {/* forgot */}
-                     {mode === "forgot" && (<div className="form active">
-                        <h2 className="title">Reset Password</h2>
-                        <p className="sub">Enter your registered email address.</p>
-                        
-                        <Field icon={Mail} type="email" placeholder="Registered email address *" value={f.email} error={fe.email} onChange={e => set("email", e.target.value)} onKeyDown={e => e.key === "Enter" && doForgot()} autoComplete="email" />
-                        
-                        <ActionBtn busy={busy} label="Send reset link" busyLabel={busyLabel} onClick={doForgot} shake={shake} />
-                        <p className="switch-line"><button type="button" onClick={() => go("login")}>Back to login</button></p>
-                     </div>)}
+                        <ActionBtn
+                          type="submit"
+                          busy={busy}
+                          disabled={f.code.length < 6}
+                          label="Verify & continue"
+                          busyLabel={busyLabel}
+                          shake={shake}
+                        />
+                        <p className="cp-auth-switch">
+                          Didn&apos;t receive it?{" "}
+                          <button type="button" onClick={doSendOtp} disabled={busy}>Resend code</button>
+                        </p>
+                      </form>
+                    )}
 
-                     {/* ═══ RESET STEP 1: Enter OTP ═══ */}
-                     {mode === "resetOtp" && (<div className="form active">
-                        <ResetStepIndicator currentStep={1} />
-                        <h2 className="title">Enter Reset Code</h2>
-                        <p className="sub">Enter the 6-digit code from your email.</p>
-                        
-                        <div style={{ textAlign: "center", marginBottom: 20 }}>
+                    {/* FORGOT PASSWORD */}
+                    {mode === "forgot" && (
+                      <form noValidate onSubmit={(e) => { e.preventDefault(); doForgot(); }}>
+                        <h2 className="cp-auth-title">Reset Password</h2>
+                        <p className="cp-auth-sub">Enter your registered email address.</p>
+
+                        <div style={{ marginBottom: 16 }}>
+                          <Field
+                            label="Registered email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={f.email}
+                            error={fe.email}
+                            onChange={(e) => set("email", e.target.value)}
+                            autoComplete="email"
+                          />
+                        </div>
+
+                        <ActionBtn type="submit" busy={busy} label="Send reset code" busyLabel={busyLabel} shake={shake} />
+                      </form>
+                    )}
+
+                    {/* RESET STEP 1: Enter OTP */}
+                    {mode === "resetOtp" && (
+                      <form noValidate onSubmit={(e) => { e.preventDefault(); if (f.resetOtp.length === 6 && !busy) doVerifyResetOtp(); }}>
+                        <ResetStepIndicator currentStep={resetStep} />
+                        <h2 className="cp-auth-title">Enter Reset Code</h2>
+                        <p className="cp-auth-sub">Enter the 6-digit code from your email.</p>
+
+                        <div style={{ marginBottom: 14 }}>
                           <input
-                            inputMode="numeric" maxLength={6}
+                            className={`cp-auth-otp-input${f.resetOtp.length === 6 ? " ready" : ""}`}
+                            inputMode="numeric"
+                            maxLength={6}
                             placeholder="------"
                             value={f.resetOtp}
-                            onChange={e => set("resetOtp", e.target.value.replace(/\D/g, ""))}
-                            onKeyDown={e => e.key === "Enter" && f.resetOtp.length === 6 && doVerifyResetOtp()}
+                            onChange={(e) => set("resetOtp", e.target.value.replace(/\D/g, ""))}
                             autoFocus
-                            style={{
-                              width: "100%", textAlign: "center", letterSpacing: "1em",
-                              fontSize: 34, fontWeight: 900, color: "var(--text)",
-                              height: 72, border: `2px solid ${f.resetOtp.length === 6 ? "var(--orange)" : "transparent"}`,
-                              borderRadius: 16, background: "transparent",
-                              outline: "none", fontFamily: "Sora, monospace",
-                              transition: "all .2s",
-                              boxShadow: "inset 4px 4px 8px var(--shadow-dark), inset -4px -4px 8px var(--shadow-light)",
-                            }}
                           />
                         </div>
-                        
-                        <div style={{
-                          display: "flex", alignItems: "center", gap: 6, padding: "8px 12px",
-                          background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10,
-                          marginBottom: 14,
-                        }}>
-                          <Shield size={14} color="#3b82f6" />
-                          <span style={{ fontSize: 11.5, color: "#1e40af", fontWeight: 500 }}>
-                            This code expires in 15 minutes. Check your spam folder if you don't see it.
+
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            padding: "8px 11px",
+                            background: "#F8FAFC",
+                            border: "1px solid #E2E8F0",
+                            borderRadius: 8,
+                            marginBottom: 14,
+                          }}
+                        >
+                          <Shield size={14} color="#475569" style={{ flexShrink: 0 }} />
+                          <span style={{ fontSize: 11.5, color: "#475569", fontWeight: 500 }}>
+                            This code expires in 15 minutes. Check your spam folder if you don&apos;t see it.
                           </span>
                         </div>
-                        
-                        <ActionBtn busy={busy} disabled={f.resetOtp.length < 6} label="Verify OTP" busyLabel={busyLabel} onClick={doVerifyResetOtp} shake={shake} />
-                        <p className="switch-line">
-                          <button type="button" onClick={() => go("forgot")}>Request new code</button>
-                          {" · "}
-                          <button type="button" onClick={() => go("login")}>Back to login</button>
-                        </p>
-                     </div>)}
 
-                     {/* ═══ RESET STEP 2: Verification Token ═══ */}
-                     {mode === "resetVerify" && (<div className="form active">
-                        <ResetStepIndicator currentStep={2} />
-                        <h2 className="title">Verification Token</h2>
-                        <p className="sub">Copy the token below and paste it in the field to verify your identity.</p>
-                        
-                        {/* Info: token was sent to email */}
-                        <div style={{
-                          display: "flex", alignItems: "flex-start", gap: 10,
-                          background: "linear-gradient(135deg,#eff6ff,#dbeafe)",
-                          border: "1.5px solid #93c5fd",
-                          borderRadius: 12, padding: "14px 16px", marginBottom: 16,
-                        }}>
-                          <Mail size={20} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} />
+                        <ActionBtn
+                          type="submit"
+                          busy={busy}
+                          disabled={f.resetOtp.length < 6}
+                          label="Verify OTP"
+                          busyLabel={busyLabel}
+                          shake={shake}
+                        />
+                        <p className="cp-auth-switch">
+                          <button type="button" onClick={() => go("forgot")}>Request new code</button>
+                        </p>
+                      </form>
+                    )}
+
+                    {/* RESET STEP 2: Verification Token */}
+                    {mode === "resetVerify" && (
+                      <form noValidate onSubmit={(e) => { e.preventDefault(); doVerifyToken(); }}>
+                        <ResetStepIndicator currentStep={resetStep} />
+                        <h2 className="cp-auth-title">Verification Token</h2>
+                        <p className="cp-auth-sub">Paste the verification token sent to your email.</p>
+
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "flex-start",
+                            gap: 10,
+                            background: "#F8FAFC",
+                            border: "1px solid #E2E8F0",
+                            borderRadius: 9,
+                            padding: "12px 14px",
+                            marginBottom: 14,
+                          }}
+                        >
+                          <Mail size={18} color={OR} style={{ flexShrink: 0, marginTop: 2 }} />
                           <div>
-                            <p style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: "#1e40af" }}>
+                            <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#1B1917" }}>
                               Check your email
                             </p>
-                            <p style={{ margin: "4px 0 0", fontSize: 12, color: "#3b82f6", fontWeight: 500, lineHeight: 1.5 }}>
-                              We've sent a verification token to your registered email. Copy it and paste it below.
+                            <p style={{ margin: "3px 0 0", fontSize: 12, color: "#57534E", lineHeight: 1.45 }}>
+                              We&apos;ve sent a verification token to your registered email. Copy it and paste it below.
                             </p>
                           </div>
                         </div>
-                        
-                        <Field
-                          icon={KeyRound}
-                          placeholder="Paste verification token from email *"
-                          value={f.verificationToken}
-                          error={fe.verificationToken}
-                          onChange={e => set("verificationToken", e.target.value)}
-                          onKeyDown={e => e.key === "Enter" && doVerifyToken()}
-                        />
-                        
-                        <div style={{
-                          display: "flex", alignItems: "center", gap: 6, padding: "8px 12px",
-                          background: "#fef3c7", border: "1px solid #fcd34d", borderRadius: 10,
-                          marginBottom: 14, marginTop: 8,
-                        }}>
-                          <Shield size={14} color="#d97706" />
-                          <span style={{ fontSize: 11.5, color: "#92400e", fontWeight: 500 }}>
-                            This token is unique, sent only to your email, and expires in 15 minutes.
+
+                        <div style={{ marginBottom: 12 }}>
+                          <Field
+                            label="Verification token"
+                            placeholder="Paste token from email"
+                            value={f.verificationToken}
+                            error={fe.verificationToken}
+                            onChange={(e) => set("verificationToken", e.target.value)}
+                          />
+                        </div>
+
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 7,
+                            padding: "8px 11px",
+                            background: "#FFFBEB",
+                            border: "1px solid #FDE68A",
+                            borderRadius: 8,
+                            marginBottom: 14,
+                          }}
+                        >
+                          <Shield size={14} color="#B45309" style={{ flexShrink: 0 }} />
+                          <span style={{ fontSize: 11.5, color: "#92400E", fontWeight: 500 }}>
+                            This token is unique and expires in 15 minutes.
                           </span>
                         </div>
-                        
-                        <ActionBtn busy={busy} label="Verify & Continue" busyLabel={busyLabel} onClick={doVerifyToken} shake={shake} />
-                        <p className="switch-line"><button type="button" onClick={() => go("login")}>Back to login</button></p>
-                     </div>)}
 
-                     {/* ═══ RESET STEP 3: Set New Password ═══ */}
-                     {mode === "resetPassword" && (<div className="form active">
-                        <ResetStepIndicator currentStep={3} />
-                        <h2 className="title">Set New Password</h2>
-                        <p className="sub">Choose a strong, unique password for your account.</p>
-                        
-                        <Field icon={Lock} type="password" placeholder="New password (min 8 chars) *" value={f.password} error={fe.password} onChange={e => set("password", e.target.value)} autoComplete="new-password" />
-                        <Field icon={Lock} type="password" placeholder="Confirm new password *" value={f.confirmPassword} error={fe.confirmPassword} onChange={e => set("confirmPassword", e.target.value)} onKeyDown={e => e.key === "Enter" && doResetPassword()} autoComplete="new-password" />
+                        <ActionBtn type="submit" busy={busy} label="Verify & Continue" busyLabel={busyLabel} shake={shake} />
+                      </form>
+                    )}
+
+                    {/* RESET STEP 3: New Password */}
+                    {mode === "resetPassword" && (
+                      <form noValidate onSubmit={(e) => { e.preventDefault(); doResetPassword(); }}>
+                        <ResetStepIndicator currentStep={resetStep} />
+                        <h2 className="cp-auth-title">Set New Password</h2>
+                        <p className="cp-auth-sub">Choose a strong, unique password for your account.</p>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 14 }}>
+                          <Field
+                            label="New password"
+                            type="password"
+                            placeholder="Minimum 8 characters"
+                            value={f.password}
+                            error={fe.password}
+                            onChange={(e) => set("password", e.target.value)}
+                            autoComplete="new-password"
+                          />
+                          <Field
+                            label="Confirm new password"
+                            type="password"
+                            placeholder="Re-enter new password"
+                            value={f.confirmPassword}
+                            error={fe.confirmPassword}
+                            onChange={(e) => set("confirmPassword", e.target.value)}
+                            autoComplete="new-password"
+                          />
+                        </div>
 
                         {f.password.length > 0 && (
-                          <div style={{ marginTop: 8, marginBottom: 12 }}>
-                            <div style={{ display: "flex", gap: 4 }}>
-                              {[1,2,3,4].map(i => {
-                                const strength = f.password.length >= 10 && /[A-Z]/.test(f.password) && /\d/.test(f.password) && /[^a-zA-Z0-9]/.test(f.password) ? 4
-                                  : f.password.length >= 10 && /[A-Z]/.test(f.password) && /\d/.test(f.password) ? 3
-                                  : f.password.length >= 8 ? 2 : 1;
-                                const color = strength >= 4 ? "#22c55e" : strength === 3 ? "#84cc16" : strength === 2 ? "#f59e0b" : "#ef4444";
-                                const label = strength >= 4 ? "Strong" : strength === 3 ? "Good" : strength === 2 ? "Fair" : "Weak";
-                                return <div key={i} style={{ flex: 1, height: 3, borderRadius: 2, background: i <= strength ? color : "#e2e8f0", transition: "background .2s" }} />;
-                              })}
+                          <div style={{ marginBottom: 14 }}>
+                            <div style={{ width: "100%", height: 3, borderRadius: 2, background: "#E5E7EB", overflow: "hidden" }}>
+                              <div
+                                style={{
+                                  width: `${pwStrength.pct}%`,
+                                  height: "100%",
+                                  background: pwStrength.color,
+                                  transition: "width .2s ease, background-color .2s ease",
+                                }}
+                              />
                             </div>
-                            <p style={{ fontSize: 10.5, color: "#64748b", marginTop: 5, fontWeight: 500 }}>
-                              Use uppercase, numbers, and special characters for a stronger password.
-                            </p>
+                            <span style={{ display: "block", fontSize: 11.5, color: pwStrength.color, fontWeight: 500, marginTop: 4 }}>
+                              {pwStrength.label}
+                            </span>
                           </div>
                         )}
-                        
-                        <ActionBtn busy={busy} label="Set new password" busyLabel={busyLabel} onClick={doResetPassword} shake={shake} />
-                        <p className="switch-line"><button type="button" onClick={() => go("login")}>Back to login</button></p>
-                     </div>)}
 
+                        <ActionBtn type="submit" busy={busy} label="Set new password" busyLabel={busyLabel} shake={shake} />
+                      </form>
+                    )}
                   </motion.div>
                 </AnimatePresence>
 
-                {/* banner */}
                 <AnimatePresence>
-                  {banner.text && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -6, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.96 }}
-                      style={{
-                        display: "flex", gap: 10, alignItems: "flex-start",
-                        background: banner.type === "err" ? "linear-gradient(135deg,#fff1f2,#fde8e8)" : "linear-gradient(135deg,#f0fdf4,#dcfce7)",
-                        border: `1.5px solid ${banner.type === "err" ? "#fca5a5" : "#86efac"}`,
-                        borderRadius: 12, padding: "11px 14px", marginTop: 14,
-                        color: banner.type === "err" ? "#991b1b" : "#166534",
-                      }}
-                    >
-                      {banner.type === "err"
-                        ? <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 1 }} color="#ef4444" />
-                        : <CheckCircle2 size={17} style={{ flexShrink: 0, marginTop: 1 }} color="#22c55e" />
-                      }
-                      <span style={{ fontSize: 13.5, lineHeight: 1.55, fontWeight: 700 }}>{banner.text}</span>
-                    </motion.div>
-                  )}
+                  {banner.text && <Banner type={banner.type} text={banner.text} />}
                 </AnimatePresence>
-                
-                {/* ── skip link - only when auth is optional (logged-in re-auth) ── */}
-                {!mandatory && (mode === "login" || mode === "signup") && (
+
+                {!mandatory && isPrimaryAuth && (
                   <div style={{ textAlign: "center", marginTop: 14 }}>
                     <button
+                      type="button"
                       onClick={close}
                       style={{
-                        background: "none", border: "none", cursor: "pointer",
-                        color: "#b0bac8", fontSize: 12, fontWeight: 500,
-                        textDecoration: "underline", textDecorationStyle: "dotted",
-                        padding: "4px 8px", borderRadius: 6,
-                        transition: "color .15s",
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "#78716C",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        textDecoration: "underline",
+                        textDecorationStyle: "dotted",
+                        padding: "4px 8px",
                         fontFamily: "inherit",
                       }}
-                      onMouseEnter={e => e.currentTarget.style.color = "#64748b"}
-                      onMouseLeave={e => e.currentTarget.style.color = "#b0bac8"}
                     >
                       Skip for now - browse as guest
                     </button>
                   </div>
                 )}
-
               </div>
             </div>
-          </div>
-        </motion.div>
+          </motion.div>
+        </div>
       </motion.div>
     </AnimatePresence>
   );

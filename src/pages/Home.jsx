@@ -178,10 +178,10 @@ export default function Home({ onSearch }) {
       <Hero onSearch={onSearch} />
 
       {/* ── Mentorship Banner ── */}
-      <Defer minHeight={300} rootMargin="800px"><MentorshipBanner /></Defer>
+      <Defer minHeight={300} rootMargin="300px"><MentorshipBanner /></Defer>
 
       {/* ── Smart tools (LIVE-card grid) ── */}
-      <Defer minHeight={400} rootMargin="800px"><ToolsGrid /></Defer>
+      <Defer minHeight={400} rootMargin="300px"><ToolsGrid /></Defer>
 
       {/* Every section below the fold is gated on approaching the viewport.
           They were lazy() but rendered immediately, which splits the code

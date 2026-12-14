@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { MessageCircle, X, Send, Sparkles, ArrowRight } from "lucide-react";
-import { search, answerFor } from "../utils/searchIndex.js";
 
 const SUGGESTIONS = ["Top IITs by package", "CSE colleges in Tamil Nadu", "Best NITs for placements", "Cheapest IIITs"];
 
@@ -13,16 +12,27 @@ export default function Chatbot() {
   const [input, setInput] = useState("");
   const nav = useNavigate();
   const endRef = useRef(null);
+  const idxRef = useRef(null);
+
+  const loadIndex = async () => {
+    if (!idxRef.current) idxRef.current = await import("../utils/searchIndex.js");
+    return idxRef.current;
+  };
+
+  useEffect(() => {
+    if (open) loadIndex().catch(() => {});
+  }, [open]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, open]);
 
-  const ask = (q) => {
+  const ask = async (q) => {
     const query = (q ?? input).trim();
     if (!query) return;
+    setInput("");
+    const { search, answerFor } = await loadIndex();
     const results = search(query, 5);
     const answer = answerFor(query, results) || "I couldn't find a match. Try a college name, an exam, or something like \"best NITs for CSE\".";
     setMsgs((m) => [...m, { from: "user", text: query }, { from: "bot", text: answer, results }]);
-    setInput("");
   };
 
   return (

@@ -234,8 +234,9 @@ export default function Dashboard() {
   }
 
   const firstName = (user?.name || "").trim().split(" ")[0] || "Student";
-  const classPhrase = user?.studentClass ? `dropper` : "dropper"; // Mocking the exact text in screenshot
-  const statePhrase = user?.homeState ? user.homeState : "Rajasthan"; // Mocking
+  const rawClass = String(user?.studentClass || "").trim();
+  const classPhrase = rawClass === "12+" ? "dropper" : rawClass ? `Class ${rawClass}` : "JEE";
+  const statePhrase = (user?.homeState || "").trim() || "your";
   const suggestion = `${firstName}, based on your class of ${classPhrase} and ${statePhrase} home state, here are 5 colleges worth targeting...`;
 
   const hexToRgba = (hex, alpha) => {
