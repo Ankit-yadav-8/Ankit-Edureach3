@@ -1610,7 +1610,7 @@ function WhatsApp() {
   );
 }
 
-/* ═══════════════ PRICING - Three-Card (Indian 6m / Indian 1yr / International) ═══════════════ */
+/* ═══════════════ PRICING - Call & WhatsApp / Indian Full / International ═══════════════ */
 const INCLUDED = [
   "1-on-1 IITian mentor", "Weekly personalised study plan",
   "Weekly test analysis + priority checklist", "Live study tracking dashboard",
@@ -1618,10 +1618,20 @@ const INCLUDED = [
   "Full mock marathon in final phase", "Rank prediction + college shortlist",
 ];
 
-/* Build the plan keys for any batch: Indian (₹3,499) & International (₹13,999) */
+const CALL_SUPPORT_INCLUDED = [
+  "Direct IITian mentor on Call & WhatsApp",
+  "Unlimited WhatsApp doubt & strategy chat",
+  "Scheduled 1-on-1 guidance calls",
+  "Backlog & timetable check-ins on call",
+  "Mock strategy & rank-push guidance",
+  "Call & WhatsApp support only · Valid till JEE Mains 2027",
+];
+
+/* Build the plan keys for any batch: Indian (₹999 Call / ₹3,499 Full) & International (₹13,999) */
 function buildPricingPlans(basePlan) {
-  const family = basePlan.replace(/-(6m|intl)$/, "");
+  const family = basePlan.replace(/-(6m|intl|call)$/, "");
   return {
+    call: family === "mentor-jee-2027" ? "mentor-jee-2027-call" : null,
     indian: family + "-6m",
     intl: family + "-intl",
   };
@@ -1629,34 +1639,58 @@ function buildPricingPlans(basePlan) {
 
 function Pricing({ plan, exam, openEnrol }) {
   const keys = buildPricingPlans(plan);
+  const pCall = keys.call ? MENTOR_PLANS[keys.call] : null;
   const pInd = MENTOR_PLANS[keys.indian] || { amount: 3499, old: 5999 };
   const pi = MENTOR_PLANS[keys.intl] || { amount: 13999, old: 24999 };
 
   const isNeet = exam === "NEET" || /neet/i.test(plan);
   const isJee2027 = /jee-2027/i.test(plan);
   const cards = [
+    ...(isJee2027 && keys.call
+      ? [
+          {
+            key: keys.call,
+            label: "CALL & WHATSAPP ONLY",
+            sublabel: "Till JEE Mains 2027",
+            planTitle: `${exam} · Call & WhatsApp`,
+            flag: "📞",
+            amount: pCall?.amount || 999,
+            old: pCall?.old || 2499,
+            accent: "#FF693D",
+            bg: "linear-gradient(135deg,#1E293B,#0F172A)",
+            highlight: false,
+            badge: "💬 CALL & WHATSAPP",
+            incLabel: "ONLY CALL & WHATSAPP SUPPORT",
+            features: CALL_SUPPORT_INCLUDED,
+            note: "Only Call & WhatsApp support till JEE Mains 2027. For Indian residents only.",
+          },
+        ]
+      : []),
     {
       key: keys.indian,
       label: "INDIAN STUDENTS",
       sublabel: isJee2027 ? "Till JEE Mains 2027" : "",
+      planTitle: isJee2027 ? `${exam} · Full 1-on-1` : exam,
       flag: "🇮🇳",
       amount: pInd?.amount || 3499,
       old: pInd?.old || 5999,
       accent: "#FF693D",
       bg: "linear-gradient(135deg,#FF7A3C,#F1531F)",
-      highlight: false,
+      highlight: isJee2027,
+      badge: isJee2027 ? "⭐ FULL MENTORSHIP" : undefined,
       note: "For Indian residents only. International enrollments will be cancelled.",
     },
     {
       key: keys.intl,
       label: "INTERNATIONAL STUDENTS",
       sublabel: "",
+      planTitle: exam,
       flag: "🌍",
       amount: pi?.amount || 13999,
       old: pi?.old || 24999,
       accent: "#FF693D",
       bg: "linear-gradient(135deg,#FF693D,#E0421F)",
-      highlight: true,
+      highlight: !isJee2027,
       badge: "🌏 INTERNATIONAL",
       extraFeatures: [
         "Dedicated timezone scheduling",
@@ -1671,11 +1705,11 @@ function Pricing({ plan, exam, openEnrol }) {
     <section id="enrol" className="mj-section">
       <div className="mj-wrap">
         <Reveal style={{ textAlign: "center" }}>
-          <h2 className="mj-display mj-display-xl">Choose your plan.<br />Start at <em>₹3,499.</em></h2>
-          <p className="mj-sec-sub" style={{ maxWidth: 540, margin: "16px auto 0" }}>{isNeet ? "Comprehensive 1-on-1 mentorship by top Doctor mentors. Pick your region." : "Same mentorship, same IITian mentors. Pick the duration and region that suits you."}</p>
+          <h2 className="mj-display mj-display-xl">Choose your plan.<br />Start at <em>₹{isJee2027 ? "999" : "3,499"}.</em></h2>
+          <p className="mj-sec-sub" style={{ maxWidth: 560, margin: "16px auto 0" }}>{isNeet ? "Comprehensive 1-on-1 mentorship by top Doctor mentors. Pick your region." : isJee2027 ? "Pick Call & WhatsApp support till JEE Mains 2027, Full 1-on-1 mentorship, or International." : "Same mentorship, same IITian mentors. Pick the duration and region that suits you."}</p>
         </Reveal>
 
-        <div className="mj-pricing-grid">
+        <div className={`mj-pricing-grid ${cards.length === 3 ? "mj-pricing-grid-3" : ""}`}>
           {cards.map((c, i) => (
             <Reveal key={c.key} delay={0.06 * i} className={`mj-pricing-tier ${c.highlight ? "mj-pricing-tier-hl" : ""}`}>
               {c.badge && <span className="mj-tier-badge" style={{ background: c.bg, color: "#fff" }}>{c.badge}</span>}
@@ -1683,15 +1717,15 @@ function Pricing({ plan, exam, openEnrol }) {
                 <span className="mj-tier-flag">{c.flag}</span>
                 <span className="mj-tier-kicker">{c.label}</span>
                 {c.sublabel && <span className="mj-tier-sub">{c.sublabel}</span>}
-                <span className="mj-tier-plan">{exam}</span>
+                <span className="mj-tier-plan">{c.planTitle || exam}</span>
                 <div className="mj-tier-amt">₹{c.amount.toLocaleString("en-IN")}</div>
                 <div className="mj-tier-old">₹{c.old.toLocaleString("en-IN")}</div>
                 {c.note && <div style={{ marginTop: "16px", padding: "8px 12px", background: "rgba(0,0,0,0.15)", borderRadius: "8px", fontSize: "0.75rem", lineHeight: 1.4, fontWeight: 600, color: "rgba(255,255,255,0.9)", border: "1px solid rgba(255,255,255,0.1)" }}>{c.note}</div>}
               </div>
               <div className="mj-tier-right">
-                <span className="mj-inc-lbl">EVERYTHING INCLUDED</span>
+                <span className="mj-inc-lbl">{c.incLabel || "EVERYTHING INCLUDED"}</span>
                 <div className="mj-inc-list">
-                  {INCLUDED.map((f) => (
+                  {(c.features || INCLUDED).map((f) => (
                     <div key={f} className="mj-inc-item"><Check size={14} strokeWidth={3} color={c.accent} /> {f}</div>
                   ))}
                   {c.extraFeatures && c.extraFeatures.map((f) => (
@@ -2368,6 +2402,14 @@ export default function Mentorship() {
       "reviewCount": "1280"
     },
     "offers": [
+      ...(variant === "jee-2027" ? [{
+        "@type": "Offer",
+        "name": "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027)",
+        "price": "999",
+        "priceCurrency": "INR",
+        "availability": "https://schema.org/InStock",
+        "url": `https://campuspoint.in/mentorship/${variant}`
+      }] : []),
       {
         "@type": "Offer",
         "name": variant === "jee-2027" ? "Till JEE Mains 2027 1-on-1 Mentorship" : "6-Month 1-on-1 Mentorship",
@@ -2405,6 +2447,13 @@ export default function Mentorship() {
       "ratingCount": "1280"
     },
     "offers": [
+      ...(variant === "jee-2027" ? [{
+        "@type": "Offer",
+        "category": "Paid",
+        "priceCurrency": "INR",
+        "price": "999",
+        "name": "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027)"
+      }] : []),
       {
         "@type": "Offer",
         "category": "Paid",
@@ -3226,8 +3275,9 @@ const CSS = `
 .mj-proof-verified-c { justify-content:center; padding-top:0; margin-top:26px; }
 .mj-proof-vic { display:grid; place-items:center; width:20px; height:20px; border-radius:50%; background:${T.coral}; color:#fff; flex-shrink:0; }
 
-/* pricing - 2 card grid */
+/* pricing - 2 card & 3 card grids */
 .mj-pricing-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:30px; margin:44px auto 0; max-width:760px; align-items:stretch; }
+.mj-pricing-grid-3 { grid-template-columns:repeat(3,1fr); gap:24px; max-width:1120px; }
 .mj-pricing-tier { display:flex; flex-direction:column; border-radius:24px; overflow:hidden; border:1px solid ${T.line}; background:${T.card}; box-shadow:0 12px 30px -16px rgba(0,0,0,.15); transition:transform .3s, box-shadow .3s; position:relative; }
 .mj-pricing-tier:hover { transform:translateY(-6px); box-shadow:0 24px 60px -20px rgba(0,0,0,.25); }
 .mj-pricing-tier-hl { border-color:#FFB59A; box-shadow:0 20px 50px -16px rgba(255,105,61,.25); transform:translateY(-4px); z-index:2; }
@@ -4143,6 +4193,7 @@ const CSS = `
   .mj-display-xl { font-size:2.8rem; }
   .mj-price-card { grid-template-columns:1fr; }
   .mj-pricing-grid { grid-template-columns:repeat(2,1fr); gap:24px; max-width:700px; margin-top:34px; }
+  .mj-pricing-grid-3 { grid-template-columns:1fr; max-width:440px; }
   .mj-parent-card, .mj-talk-grid, .mj-dash-body, .mj-weekly-body, .mj-ta-grid, .mj-faqs, .mj-mentors-list { grid-template-columns:1fr; }
   .mj-bento { grid-template-columns:1fr; } .mj-bento-feat { grid-column:auto; }
   .mj-faq-q { padding:16px 18px; } .mj-faq-a p { padding:0 18px 18px; }
@@ -4275,6 +4326,7 @@ const CSS = `
   .mj-display-xl { font-size:2.8rem; }
   .mj-price-card { grid-template-columns:1fr; }
   .mj-pricing-grid { grid-template-columns:repeat(2,1fr); gap:24px; max-width:700px; margin-top:34px; }
+  .mj-pricing-grid-3 { grid-template-columns:1fr; max-width:440px; }
   .mj-parent-card, .mj-talk-grid, .mj-dash-body, .mj-weekly-body, .mj-ta-grid, .mj-faqs, .mj-mentors-list { grid-template-columns:1fr; }
   .mj-bento { grid-template-columns:1fr; } .mj-bento-feat { grid-column:auto; }
   .mj-faq-q { padding:16px 18px; } .mj-faq-a p { padding:0 18px 18px; }
@@ -4299,6 +4351,7 @@ const CSS = `
   .mj-phones { gap:16px; }
   .mj-weekly-featured { border-right:none; padding-right:0; }
   .mj-pricing-grid { grid-template-columns:repeat(2,1fr); gap:16px; margin:24px auto 0; }
+  .mj-pricing-grid-3 { grid-template-columns:1fr; max-width:100%; }
   .mj-vstep { grid-template-columns:48px 1fr; gap:16px; } .mj-vstep-mark { width:48px; height:48px; } .mj-vsteps-rail { left:23px; }
   .mj-dash-two { grid-template-columns:1fr; }
   .mj-dash-chart { gap:6px; } .mj-dash-barval { font-size:.56rem; }

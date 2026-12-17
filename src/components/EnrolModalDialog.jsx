@@ -27,7 +27,13 @@ const PLAN_META = {
     band: "Any rank · State / Private / Deemed + NITs",
   },
 
-  // ── Indian Mentorship (6 Months / Till JEE Mains 2027) · ₹3,499 ──
+  // ── Indian Mentorship (Call & WhatsApp / 6 Months / Till JEE Mains 2027) ──
+  "mentor-jee-2027-call": {
+    amount: 999, old: 2499, kind: "mentorship", targetExam: "JEE 2027",
+    title: "JEE 2027 Call & WhatsApp Support",
+    band: "Indian Students · Till JEE Mains 2027 · Call & WhatsApp only",
+    region: "indian", duration: "Till JEE Mains 2027",
+  },
   "mentor-jee-2027-6m": {
     amount: 3499, old: 5999, kind: "mentorship", targetExam: "JEE 2027",
     title: "JEE 2027 Mentorship (Till JEE Mains 2027)",
@@ -232,6 +238,11 @@ export default function EnrolModalDialog({ plan, onClose }) {
     }
   }
 
+  function switchPlan(nextKey) {
+    setCurrentPlan(nextKey);
+    removeCoupon();
+  }
+
   return createPortal(
     <motion.div
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -304,53 +315,76 @@ export default function EnrolModalDialog({ plan, onClose }) {
                 <div style={{ marginBottom: 18, background: "#f8fafc", padding: "12px", borderRadius: 14, border: "1px solid #e2e8f0" }}>
                   <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "1px", color: "#64748b", marginBottom: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span>Select Target Exam Batch:</span>
-                    <span style={{ color: "#D8512A", fontWeight: 700 }}>₹3,499</span>
+                    <span style={{ color: "#D8512A", fontWeight: 700 }}>₹{meta.amount.toLocaleString("en-IN")}</span>
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: meta.region === "international" ? "1fr 1fr" : "repeat(auto-fit, minmax(135px, 1fr))", gap: 8 }}>
+                    {meta.region !== "international" && (
+                      <button
+                        type="button"
+                        onClick={() => switchPlan("mentor-jee-2027-call")}
+                        style={{
+                          padding: "10px 10px",
+                          borderRadius: 10,
+                          border: activePlanKey === "mentor-jee-2027-call" ? "2px solid #FF693D" : "1px solid #cbd5e1",
+                          background: activePlanKey === "mentor-jee-2027-call" ? "rgba(255,105,61,0.08)" : "#fff",
+                          color: activePlanKey === "mentor-jee-2027-call" ? "#D8512A" : "#475569",
+                          fontWeight: 700,
+                          fontSize: "0.84rem",
+                          cursor: "pointer",
+                          textAlign: "center",
+                          boxShadow: activePlanKey === "mentor-jee-2027-call" ? "0 2px 10px rgba(255,105,61,0.15)" : "none",
+                          transition: "all 0.2s"
+                        }}
+                      >
+                        📞 JEE 2027 · ₹999
+                        <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Call & WhatsApp only</div>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {
-                        setCurrentPlan(meta.region === "international" ? "mentor-jee-2027-intl" : "mentor-jee-2027-6m");
+                        switchPlan(meta.region === "international" ? "mentor-jee-2027-intl" : "mentor-jee-2027-6m");
                       }}
                       style={{
-                        padding: "10px 12px",
+                        padding: "10px 10px",
                         borderRadius: 10,
-                        border: activePlanKey.includes("2027") ? "2px solid #FF693D" : "1px solid #cbd5e1",
-                        background: activePlanKey.includes("2027") ? "rgba(255,105,61,0.08)" : "#fff",
-                        color: activePlanKey.includes("2027") ? "#D8512A" : "#475569",
+                        border: (activePlanKey === "mentor-jee-2027-6m" || activePlanKey === "mentor-jee-2027-intl") ? "2px solid #FF693D" : "1px solid #cbd5e1",
+                        background: (activePlanKey === "mentor-jee-2027-6m" || activePlanKey === "mentor-jee-2027-intl") ? "rgba(255,105,61,0.08)" : "#fff",
+                        color: (activePlanKey === "mentor-jee-2027-6m" || activePlanKey === "mentor-jee-2027-intl") ? "#D8512A" : "#475569",
                         fontWeight: 700,
-                        fontSize: "0.88rem",
+                        fontSize: "0.84rem",
                         cursor: "pointer",
                         textAlign: "center",
-                        boxShadow: activePlanKey.includes("2027") ? "0 2px 10px rgba(255,105,61,0.15)" : "none",
+                        boxShadow: (activePlanKey === "mentor-jee-2027-6m" || activePlanKey === "mentor-jee-2027-intl") ? "0 2px 10px rgba(255,105,61,0.15)" : "none",
                         transition: "all 0.2s"
                       }}
                     >
-                      🎓 JEE 2027
-                      <div style={{ fontSize: "0.72rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Till JEE Mains 2027</div>
+                      🎓 JEE 2027{meta.region !== "international" ? " · ₹3,499" : ""}
+                      <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>{meta.region === "international" ? "Till JEE Mains 2027" : "Full 1-on-1 Mentorship"}</div>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
-                        setCurrentPlan(meta.region === "international" ? "mentor-jee-2028-intl" : "mentor-jee-2028-6m");
+                        switchPlan(meta.region === "international" ? "mentor-jee-2028-intl" : "mentor-jee-2028-6m");
                       }}
                       style={{
-                        padding: "10px 12px",
+                        padding: "10px 10px",
                         borderRadius: 10,
                         border: activePlanKey.includes("2028") ? "2px solid #FF693D" : "1px solid #cbd5e1",
                         background: activePlanKey.includes("2028") ? "rgba(255,105,61,0.08)" : "#fff",
                         color: activePlanKey.includes("2028") ? "#D8512A" : "#475569",
                         fontWeight: 700,
-                        fontSize: "0.88rem",
+                        fontSize: "0.84rem",
                         cursor: "pointer",
                         textAlign: "center",
                         boxShadow: activePlanKey.includes("2028") ? "0 2px 10px rgba(255,105,61,0.15)" : "none",
                         transition: "all 0.2s"
                       }}
                     >
-                      🚀 JEE 2028
-                      <div style={{ fontSize: "0.72rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Class 11 & 2-Year</div>
+                      🚀 JEE 2028{meta.region !== "international" ? " · ₹3,499" : ""}
+                      <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Class 11 & 2-Year</div>
                     </button>
                   </div>
                 </div>
@@ -390,7 +424,7 @@ export default function EnrolModalDialog({ plan, onClose }) {
                   />
                   <Field label="Parent's email" icon={Mail} type="email" value={f.parentEmail} onChange={set("parentEmail")} error={errors.parentEmail} placeholder="parent@email.com" />
                   <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: -6, marginBottom: 4, fontSize: 12, color: "#15803d", fontWeight: 600 }}>
-                    <Mail size={13} color="#16a34a" /> We email a weekly progress report here.
+                    <Mail size={13} color="#16a34a" /> {activePlanKey === "mentor-jee-2027-call" ? "Saved as parent contact email for mentorship updates." : "We email a weekly progress report here."}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--page-bg)", border: "1px solid #fed7aa", borderRadius: 10, padding: "10px 12px", fontSize: 12.5, color: "#9a3412", fontWeight: 600 }}>
                     <BadgeCheck size={15} color="#FF693D" /> Target: {meta.targetExam}

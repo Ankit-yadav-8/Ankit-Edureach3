@@ -16,7 +16,8 @@ const enrollmentSchema = new mongoose.Schema(
       type: String,
       enum: [
         "josaa", "all-colleges",
-        // Indian 6-month plans
+        // Indian 6-month / support plans
+        "mentor-jee-2027-call",
         "mentor-jee-2027-6m", "mentor-neet-2027-6m", "mentor-jee-2028-6m", "mentor-neet-2028-6m", "mentor-foundation-6m",
         // Indian 1-year plans (original keys)
         "mentor-jee-2027", "mentor-neet-2027",
