@@ -1624,7 +1624,7 @@ const CALL_SUPPORT_INCLUDED = [
   "Scheduled 1-on-1 guidance calls",
   "Backlog & timetable check-ins on call",
   "Mock strategy & rank-push guidance",
-  "Call & WhatsApp support only · Valid till JEE Mains 2027",
+  "Call & WhatsApp support only · Valid till JEE Mains 2027 January Attempt",
 ];
 
 /* Build the plan keys for any batch: Indian (₹999 Call / ₹3,499 Full) & International (₹13,999) */
@@ -1651,7 +1651,7 @@ function Pricing({ plan, exam, openEnrol }) {
           {
             key: keys.call,
             label: "CALL & WHATSAPP ONLY",
-            sublabel: "Till JEE Mains 2027",
+            sublabel: "Till JEE Mains 2027 January Attempt",
             planTitle: `${exam} · Call & WhatsApp`,
             flag: "📞",
             amount: pCall?.amount || 999,
@@ -1662,7 +1662,7 @@ function Pricing({ plan, exam, openEnrol }) {
             badge: "💬 CALL & WHATSAPP",
             incLabel: "ONLY CALL & WHATSAPP SUPPORT",
             features: CALL_SUPPORT_INCLUDED,
-            note: "Only Call & WhatsApp support till JEE Mains 2027. For Indian residents only.",
+            note: "Only Call & WhatsApp support till JEE Mains 2027 January Attempt. For Indian residents only.",
           },
         ]
       : []),
@@ -1706,7 +1706,7 @@ function Pricing({ plan, exam, openEnrol }) {
       <div className="mj-wrap">
         <Reveal style={{ textAlign: "center" }}>
           <h2 className="mj-display mj-display-xl">Choose your plan.<br />Start at <em>₹{isJee2027 ? "999" : "3,499"}.</em></h2>
-          <p className="mj-sec-sub" style={{ maxWidth: 560, margin: "16px auto 0" }}>{isNeet ? "Comprehensive 1-on-1 mentorship by top Doctor mentors. Pick your region." : isJee2027 ? "Pick Call & WhatsApp support till JEE Mains 2027, Full 1-on-1 mentorship, or International." : "Same mentorship, same IITian mentors. Pick the duration and region that suits you."}</p>
+          <p className="mj-sec-sub" style={{ maxWidth: 560, margin: "16px auto 0" }}>{isNeet ? "Comprehensive 1-on-1 mentorship by top Doctor mentors. Pick your region." : isJee2027 ? "Pick Call & WhatsApp support till JEE Mains 2027 January Attempt, Full 1-on-1 mentorship, or International." : "Same mentorship, same IITian mentors. Pick the duration and region that suits you."}</p>
         </Reveal>
 
         <div className={`mj-pricing-grid ${cards.length === 3 ? "mj-pricing-grid-3" : ""}`}>
@@ -2404,7 +2404,7 @@ export default function Mentorship() {
     "offers": [
       ...(variant === "jee-2027" ? [{
         "@type": "Offer",
-        "name": "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027)",
+        "name": "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027 January Attempt)",
         "price": "999",
         "priceCurrency": "INR",
         "availability": "https://schema.org/InStock",
@@ -2452,7 +2452,7 @@ export default function Mentorship() {
         "category": "Paid",
         "priceCurrency": "INR",
         "price": "999",
-        "name": "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027)"
+        "name": "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027 January Attempt)"
       }] : []),
       {
         "@type": "Offer",

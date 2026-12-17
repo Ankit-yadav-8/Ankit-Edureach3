@@ -17,7 +17,7 @@ export const SEATS_LEFT = 37; // shown as "X of 120 seats left"
    International students: ₹13,999 (1 year). */
 export const MENTOR_PLANS = {
   // ── Indian · ₹999 (Call & WhatsApp only) & ₹3,499 (Full 1-on-1) ──
-  "mentor-jee-2027-call":  { amount: 999,   old: 2499,  drops: [2499, 999],   exam: "JEE",        year: 2027, duration: "Till JEE Mains 2027", region: "indian" },
+  "mentor-jee-2027-call":  { amount: 999,   old: 2499,  drops: [2499, 999],   exam: "JEE",        year: 2027, duration: "Till JEE Mains 2027 January Attempt", region: "indian" },
   "mentor-jee-2027-6m":    { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "JEE",        year: 2027, duration: "Till JEE Mains 2027", region: "indian" },
   "mentor-neet-2027-6m":   { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "NEET",       year: 2027, duration: "", region: "indian" },
   "mentor-jee-2028-6m":    { amount: 3499,  old: 5999,  drops: [5999, 3499],  exam: "JEE",        year: 2028, duration: "", region: "indian" },

@@ -5,7 +5,7 @@
 export const PLAN_LABELS = {
   "josaa": "JoSAA + CSAB 2026 Counselling",
   "all-colleges": "All Colleges Counselling (Any Rank)",
-  "mentor-jee-2027-call": "JEE 2027 Call & WhatsApp Support",
+  "mentor-jee-2027-call": "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027 January Attempt)",
   "mentor-jee-2027": "JEE 2027 Mentorship Program",
   "mentor-neet-2027": "NEET 2027 Mentorship Program",
   "mentor-jee-2028": "JEE 2028 Mentorship Program (2-Year)",

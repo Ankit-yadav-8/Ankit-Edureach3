@@ -30,9 +30,9 @@ const PLAN_META = {
   // ── Indian Mentorship (Call & WhatsApp / 6 Months / Till JEE Mains 2027) ──
   "mentor-jee-2027-call": {
     amount: 999, old: 2499, kind: "mentorship", targetExam: "JEE 2027",
-    title: "JEE 2027 Call & WhatsApp Support",
-    band: "Indian Students · Till JEE Mains 2027 · Call & WhatsApp only",
-    region: "indian", duration: "Till JEE Mains 2027",
+    title: "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027 January Attempt)",
+    band: "Indian Students · Till JEE Mains 2027 January Attempt · Call & WhatsApp only",
+    region: "indian", duration: "Till JEE Mains 2027 January Attempt",
   },
   "mentor-jee-2027-6m": {
     amount: 3499, old: 5999, kind: "mentorship", targetExam: "JEE 2027",
@@ -337,7 +337,7 @@ export default function EnrolModalDialog({ plan, onClose }) {
                         }}
                       >
                         📞 JEE 2027 · ₹999
-                        <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Call & WhatsApp only</div>
+                        <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Call & WhatsApp · Jan Attempt</div>
                       </button>
                     )}
 

@@ -21,7 +21,7 @@ const PLANS = {
   "all-colleges":  { amount: 499,  label: "All Colleges Counselling (Any Rank)" },
 
   // ── Indian Mentorship (Call & WhatsApp / 6 Months / Till JEE Mains 2027) ──
-  "mentor-jee-2027-call":  { amount: 999,   label: "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027)" },
+  "mentor-jee-2027-call":  { amount: 999,   label: "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027 January Attempt)" },
   "mentor-jee-2027-6m":    { amount: 3499,  label: "JEE 2027 Mentorship (Till JEE Mains 2027)" },
   "mentor-neet-2027-6m":   { amount: 3499,  label: "NEET 2027 Mentorship (6 Months)" },
   "mentor-jee-2028-6m":    { amount: 3499,  label: "JEE 2028 Mentorship (6 Months)" },
