@@ -86,17 +86,19 @@ export default function PaymentTracker({ adminToken }) {
     return data;
   }, [token]);
 
-  const loadLedger = useCallback(async () => {
+  const loadLedger = useCallback(async (forceSync = false) => {
+    const sync = forceSync === true;
     setLoading(true);
     setErr("");
     try {
-      const data = await apiCall("/");
+      const data = await apiCall(sync ? "/?sync=1" : "/");
       if (data.ledger) {
         setLedger(data.ledger);
         setPoolDraft(String(data.ledger.manualPoolAmount || 0));
       }
       setEnrollmentRevenue(data.enrollmentRevenue || 0);
       setEnrollmentCount(data.enrollmentCount || 0);
+      if (sync) showToast("Synced latest Razorpay payments");
     } catch (e) {
       setErr(e.message || "Failed to load payment tracker");
     } finally {
@@ -383,8 +385,8 @@ export default function PaymentTracker({ adminToken }) {
 
           <button
             type="button"
-            onClick={loadLedger}
-            title="Refresh"
+            onClick={() => loadLedger(true)}
+            title="Sync Razorpay & Refresh"
             style={{
               width: 34, height: 34, borderRadius: 9, border: "1px solid #e2e8f0",
               background: "#ffffff", color: "#475569", display: "grid", placeItems: "center", cursor: "pointer",

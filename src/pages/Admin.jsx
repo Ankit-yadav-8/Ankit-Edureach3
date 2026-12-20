@@ -120,6 +120,8 @@ export default function Admin() {
   const [payments, setPayments] = useState([]);
   const [payTotal, setPayTotal] = useState(0);
   const [payLoaded, setPayLoaded] = useState(false);
+  const [syncingPay, setSyncingPay] = useState(false);
+  const [paySyncNote, setPaySyncNote] = useState("");
 
   useEffect(() => {
     const prev = document.title;
@@ -173,6 +175,30 @@ export default function Admin() {
     } catch (e) {
       setErr(e.message);
     } finally { setBusy(false); }
+  }, []);
+
+  const syncRazorpayPayments = useCallback(async (t) => {
+    setSyncingPay(true); setErr(""); setPaySyncNote("");
+    try {
+      const res = await fetch(API_BASE + "/api/payment/sync-razorpay", {
+        method: "POST",
+        headers: { "x-admin-token": t },
+        cache: "no-store",
+      });
+      if (res.status === 401 || res.status === 403) throw new Error("Session expired - please log in again");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Sync failed (" + res.status + ")");
+      setPayments(data.enrollments || []);
+      setPayTotal(data.total ?? (data.enrollments?.length || 0));
+      setPayLoaded(true);
+      setPaySyncNote(
+        data.syncedCount > 0
+          ? `Recovered ${data.syncedCount} missed Razorpay payment${data.syncedCount > 1 ? "s" : ""}`
+          : `Checked ${data.checkedCount ?? 0} recent Razorpay payments · All up to date`
+      );
+    } catch (e) {
+      setErr(e.message);
+    } finally { setSyncingPay(false); }
   }, []);
 
   const switchTab = (t) => {
@@ -1818,6 +1844,9 @@ export default function Admin() {
                   onApproveEmail={handleApproveEmail}
                   approvingId={approvingId}
                   onExport={downloadPaymentsCsv}
+                  onSyncRazorpay={() => syncRazorpayPayments(token)}
+                  syncingPay={syncingPay}
+                  paySyncNote={paySyncNote}
                 />
               </>
             )}
@@ -1830,7 +1859,7 @@ export default function Admin() {
 }
 
 /* ── Payments tab: successful enrolments only ─────────────────────── */
-function PaymentsTable({ payments, search, setSearch, expanded, toggleRow, onApproveEmail, approvingId, onExport }) {
+function PaymentsTable({ payments, search, setSearch, expanded, toggleRow, onApproveEmail, approvingId, onExport, onSyncRazorpay, syncingPay, paySyncNote }) {
   const totalAmount = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
   const approvedCount = payments.filter((p) => p.confirmationEmailSent).length;
   const pendingCount = payments.length - approvedCount;
@@ -1842,13 +1871,18 @@ function PaymentsTable({ payments, search, setSearch, expanded, toggleRow, onApp
       <div style={{ background: "#ffffff", borderRadius: 14, border: "1px solid #f0e9e0", overflow: "hidden", boxShadow: "0 1px 6px rgba(15,23,42,0.02)" }}>
         {/* Search bar */}
         <div style={{ padding: "12px 16px", borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span style={{ fontWeight: 800, color: "#0f172a", fontSize: 12.5, fontFamily: "Sora, sans-serif" }}>
               Successful Enrollments & Payments
             </span>
             <span style={{ background: "#f1f5f9", borderRadius: 12, padding: "2px 7px", fontSize: 10, color: "#475569", fontWeight: 700 }}>
               {payments.length}
             </span>
+            {paySyncNote && (
+              <span style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#15803d", borderRadius: 12, padding: "2px 8px", fontSize: 10.5, fontWeight: 700 }}>
+                {paySyncNote}
+              </span>
+            )}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <input
@@ -1857,6 +1891,20 @@ function PaymentsTable({ payments, search, setSearch, expanded, toggleRow, onApp
               onChange={(e) => setSearch(e.target.value)}
               style={{ height: 32, padding: "0 10px", borderRadius: 7, border: "1.5px solid #cbd5e1", fontSize: 11.5, outline: "none", minWidth: 240, fontFamily: "inherit" }}
             />
+            {onSyncRazorpay && (
+              <button
+                onClick={onSyncRazorpay}
+                disabled={syncingPay}
+                style={{
+                  height: 32, padding: "0 12px", borderRadius: 7, border: "1px solid #fed7aa",
+                  background: "#fff7ed", color: "#c2410c", fontSize: 11.5, fontWeight: 700,
+                  cursor: syncingPay ? "wait" : "pointer", display: "inline-flex", alignItems: "center", gap: 6,
+                }}
+              >
+                <RefreshCw size={13} style={syncingPay ? { animation: "admSpin 1s linear infinite" } : undefined} />
+                <span>{syncingPay ? "Syncing…" : "Sync Razorpay"}</span>
+              </button>
+            )}
             {onExport && (
               <button
                 onClick={onExport}

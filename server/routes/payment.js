@@ -49,6 +49,27 @@ function planRegion(planKey) {
   return "indian";
 }
 
+// Razorpay payloads sometimes send `notes: []` or `{}`; normalize safely.
+function normalizeNotes(val) {
+  return val && typeof val === "object" && !Array.isArray(val) ? { ...val } : {};
+}
+
+// Fallback plan resolver from captured rupee amount when order/payment notes lack a plan key.
+function inferPlanFromAmount(rupees) {
+  const amt = Math.round(Number(rupees) || 0);
+  if (amt === 999) return "mentor-jee-2027-call";
+  if (amt === 299) return "josaa";
+  if (amt === 499) return "all-colleges";
+  if (amt === 3499) return "mentor-jee-2027-6m";
+  if (amt === 13999) return "mentor-jee-2027-intl";
+  if (amt > 500 && amt < 1500) return "mentor-jee-2027-call";
+  if (amt >= 1500 && amt <= 5000) return "mentor-jee-2027-6m";
+  if (amt > 5000) return "mentor-jee-2027-intl";
+  if (amt > 0 && amt <= 350) return "josaa";
+  if (amt > 350 && amt <= 500) return "all-colleges";
+  return null;
+}
+
 const KEY_ID     = process.env.RAZORPAY_KEY_ID;
 const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
 
@@ -80,7 +101,7 @@ router.post("/order", async (req, res) => {
     const planMeta = PLANS[plan];
     if (!planMeta) return res.status(400).json({ error: "Invalid plan selected." });
 
-    const { name } = req.body || {};
+    const { name, email, phone } = req.body || {};
     if (!name || !String(name).trim()) return res.status(400).json({ error: "Name is required." });
 
     let finalAmount = planMeta.amount;
@@ -115,7 +136,13 @@ router.post("/order", async (req, res) => {
       amount: amountPaise,
       currency: "INR",
       receipt: `enr_${Date.now()}`,
-      notes: { plan, name: String(name).slice(0, 100), couponCode: appliedCoupon },
+      notes: {
+        plan,
+        name: String(name).slice(0, 100),
+        email: String(email || "").slice(0, 100),
+        phone: String(phone || "").slice(0, 30),
+        couponCode: appliedCoupon,
+      },
     });
 
     // Intentionally NOT persisted here. An enrolment document is written only
@@ -344,7 +371,20 @@ router.post("/verify", optionalAuth, async (req, res) => {
     if (!valid) return res.status(400).json({ error: "Payment verification failed." });
 
     // Amount/label always come from the server catalogue, never the client.
-    const planMeta = PLANS[plan];
+    // If client passed an unknown/empty plan after a valid Razorpay signature,
+    // recover it from Razorpay's order notes / captured amount so paid students are never dropped.
+    let resolvedPlan = PLANS[plan] ? plan : "";
+    if (!resolvedPlan && razorpay) {
+      const fetchedOrder = await razorpay.orders.fetch(razorpay_order_id).catch(() => null);
+      const ordNotes = normalizeNotes(fetchedOrder?.notes);
+      if (ordNotes.plan && PLANS[ordNotes.plan]) {
+        resolvedPlan = ordNotes.plan;
+      } else {
+        const fetchedPayment = await razorpay.payments.fetch(razorpay_payment_id).catch(() => null);
+        resolvedPlan = inferPlanFromAmount(Math.round((Number(fetchedPayment?.amount || fetchedOrder?.amount) || 0) / 100)) || "";
+      }
+    }
+    const planMeta = PLANS[resolvedPlan];
     if (!planMeta) return res.status(400).json({ error: "Invalid plan selected." });
 
     // Re-compute the final amount with the same coupon logic as /order so we
@@ -355,8 +395,8 @@ router.post("/verify", optionalAuth, async (req, res) => {
     if (couponCode) {
       const coupon = await Coupon.findOne({ code: couponCode, isActive: true });
       if (coupon) {
-        const family = planFamily(plan);
-        const region = planRegion(plan);
+        const family = planFamily(resolvedPlan);
+        const region = planRegion(resolvedPlan);
         const planMatch = coupon.applicablePlans.includes(family);
         const regionMatch = coupon.region === "both" || coupon.region === region;
         const usageOk = !coupon.maxUses || coupon.usageCount < coupon.maxUses;
@@ -376,15 +416,15 @@ router.post("/verify", optionalAuth, async (req, res) => {
       const enr = await Enrollment.findOneAndUpdate(
         { razorpayOrderId: razorpay_order_id },
         {
-          plan,
+          plan: resolvedPlan,
           amount: finalAmount,
           originalAmount: discount > 0 ? planMeta.amount : null,
           couponCode: couponCode || "",
-          region: planRegion(plan),
+          region: planRegion(resolvedPlan),
           // Link to the signed-in account when present — the reliable owner key,
           // independent of the (editable) email/phone typed into the form.
           ...(req.user?.id ? { userId: req.user.id } : {}),
-          name:      clean(req.body.name, 100),
+          name:      clean(req.body.name, 100) || "Student",
           email:     clean(req.body.email, 120).toLowerCase(),
           phone:     clean(req.body.phone, 30),
           phone10:   String(req.body.phone || "").replace(/\D/g, "").slice(-10),
@@ -426,7 +466,7 @@ router.post("/verify", optionalAuth, async (req, res) => {
         name: enr.name,
         email: enr.email,
         phone: enr.phone,
-        planLabel: planMeta.label || plan,
+        planLabel: planMeta.label || resolvedPlan,
         amount: finalAmount,
         orderId: razorpay_order_id,
         paymentId: razorpay_payment_id,
@@ -440,6 +480,166 @@ router.post("/verify", optionalAuth, async (req, res) => {
     res.status(500).json({ error: "Could not verify payment." });
   }
 });
+
+/* ── Shared Razorpay Capture Persist & Reconciliation ──────────────
+   Idempotently persists a captured Razorpay payment into `enrollments`,
+   fetching the order's `notes` if missing and assigning a studentId. */
+async function recordCapturedRazorpayPayment(payment, order = null, { sendAlert = true } = {}) {
+  const paymentId = payment?.id;
+  const orderId = payment?.order_id || order?.id || "";
+  if (!paymentId) return { inserted: false };
+
+  const matchOr = [{ razorpayPaymentId: paymentId }];
+  if (orderId) matchOr.push({ razorpayOrderId: orderId });
+  const existing = await Enrollment.findOne({ status: "paid", $or: matchOr }).lean();
+  if (existing) return { inserted: false, enrollment: existing };
+
+  let notes = { ...normalizeNotes(order?.notes), ...normalizeNotes(payment?.notes) };
+  if (!notes.plan && orderId && razorpay) {
+    const fetchedOrder = await razorpay.orders.fetch(orderId).catch(() => null);
+    notes = { ...normalizeNotes(fetchedOrder?.notes), ...notes };
+  }
+
+  const capturedRupees = payment?.amount ? Math.round(Number(payment.amount) / 100) : 0;
+  const plan = notes.plan && PLANS[notes.plan] ? notes.plan : inferPlanFromAmount(capturedRupees);
+  if (!plan || !PLANS[plan]) return { inserted: false };
+
+  const planMeta = PLANS[plan];
+  const couponCode = String(notes.couponCode || "").trim().toUpperCase();
+  let finalAmount = capturedRupees > 0 ? capturedRupees : planMeta.amount;
+  let discount = Math.max(0, planMeta.amount - finalAmount);
+
+  if (!capturedRupees && couponCode) {
+    const coupon = await Coupon.findOne({ code: couponCode, isActive: true });
+    if (coupon) {
+      discount = Math.min(coupon.discountAmount, finalAmount - 1);
+      finalAmount = finalAmount - discount;
+    }
+  }
+
+  const email = clean(notes.email || payment?.email || "", 120).toLowerCase();
+  const phone = clean(notes.phone || payment?.contact || "", 30);
+  const phone10 = phone.replace(/\D/g, "").slice(-10);
+  const name = clean(notes.name || payment?.name || (email ? email.split("@")[0] : "") || phone || "Student", 100) || "Student";
+
+  let matchedUserId = null;
+  if (email) {
+    const u = await User.findOne({ email }).select("_id").lean().catch(() => null);
+    if (u?._id) matchedUserId = u._id;
+  }
+
+  const approvalToken = crypto.randomBytes(32).toString("hex");
+  const filter = orderId ? { razorpayOrderId: orderId } : { razorpayPaymentId: paymentId };
+  const enr = await Enrollment.findOneAndUpdate(
+    filter,
+    {
+      plan,
+      amount: finalAmount,
+      originalAmount: discount > 0 ? planMeta.amount : null,
+      couponCode,
+      region: planRegion(plan),
+      ...(matchedUserId ? { userId: matchedUserId } : {}),
+      name,
+      email,
+      phone,
+      phone10,
+      razorpayOrderId: orderId || paymentId,
+      razorpayPaymentId: paymentId,
+      status: "paid",
+      emailApproved: false,
+      confirmationEmailSent: false,
+      approvalToken,
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  if (payment?.created_at && enr?._id) {
+    await Enrollment.updateOne(
+      { _id: enr._id },
+      { $set: { createdAt: new Date(Number(payment.created_at) * 1000) } },
+      { timestamps: false }
+    ).catch(() => {});
+  }
+
+  let studentAssignedId = enr?.studentId || null;
+  if (enr && /^mentor-/.test(enr.plan) && !enr.studentId) {
+    const yr = payment?.created_at
+      ? new Date(Number(payment.created_at) * 1000).getFullYear()
+      : new Date(enr.createdAt || Date.now()).getFullYear();
+    studentAssignedId = await nextStudentId(yr);
+    await Enrollment.updateOne(
+      { _id: enr._id, $or: [{ studentId: null }, { studentId: "" }, { studentId: { $exists: false } }] },
+      { $set: { studentId: studentAssignedId } }
+    );
+  }
+
+  if (couponCode && discount > 0) {
+    await Coupon.updateOne({ code: couponCode }, { $inc: { usageCount: 1 } }).catch(() => {});
+  }
+
+  if (sendAlert && enr) {
+    sendAdminPaymentApprovalEmail({
+      enrollmentId: enr._id,
+      approvalToken,
+      name: enr.name,
+      email: enr.email,
+      phone: enr.phone,
+      planLabel: planMeta.label || plan,
+      amount: finalAmount,
+      orderId: orderId || paymentId,
+      paymentId,
+      studentId: studentAssignedId,
+    }).catch((err) => console.error("[ADMIN PAYMENT APPROVAL ALERT ERROR]", err?.message || err));
+  }
+
+  return { inserted: true, enrollment: enr };
+}
+
+let lastRazorpaySyncAt = 0;
+let inFlightSync = null;
+
+export async function syncMissingRazorpayPayments({ force = false, count = 50 } = {}) {
+  if (!razorpay) return { syncedCount: 0, checkedCount: 0, skipped: "Payments not configured" };
+
+  const now = Date.now();
+  if (!force && now - lastRazorpaySyncAt < 20000) {
+    return { syncedCount: 0, checkedCount: 0, throttled: true };
+  }
+  if (inFlightSync) return inFlightSync;
+
+  inFlightSync = (async () => {
+    try {
+      const fetchPaymentsPromise = razorpay.payments.all({ count });
+      const res = force
+        ? await fetchPaymentsPromise
+        : await Promise.race([
+            fetchPaymentsPromise,
+            new Promise((resolve) => setTimeout(() => resolve(null), 4500)),
+          ]);
+      if (!res?.items) return { syncedCount: 0, checkedCount: 0, timedOut: !force };
+
+      lastRazorpaySyncAt = Date.now();
+      const captured = res.items.filter((p) => p?.status === "captured");
+      let syncedCount = 0;
+      for (const p of captured) {
+        const ageMs = p?.created_at ? Date.now() - Number(p.created_at) * 1000 : 0;
+        const result = await recordCapturedRazorpayPayment(p, null, { sendAlert: ageMs > 0 && ageMs < 48 * 3600 * 1000 }).catch((e) => {
+          console.error("[syncMissingRazorpayPayments item]", p?.id, e?.message || e);
+          return null;
+        });
+        if (result?.inserted) syncedCount++;
+      }
+      return { syncedCount, checkedCount: captured.length };
+    } catch (e) {
+      console.error("[syncMissingRazorpayPayments]", e?.message || e);
+      return { syncedCount: 0, checkedCount: 0, error: e?.message || "Sync failed" };
+    } finally {
+      inFlightSync = null;
+    }
+  })();
+
+  return inFlightSync;
+}
 
 /* ── Razorpay Server-to-Server Webhook ─────────────────────────────
    Provides 100% fail-safe automated capture directly from Razorpay.
@@ -479,80 +679,8 @@ router.post("/webhook", async (req, res) => {
     if (event === "payment.captured" || event === "order.paid") {
       const payment = req.body?.payload?.payment?.entity;
       const order = req.body?.payload?.order?.entity;
-
-      const orderId = payment?.order_id || order?.id;
-      const paymentId = payment?.id;
-      const notes = payment?.notes || order?.notes || {};
-      const plan = notes?.plan;
-
-      if (orderId && paymentId && plan && PLANS[plan]) {
-        // Idempotency: skip if already captured by client /verify
-        const existing = await Enrollment.findOne({ razorpayOrderId: orderId, status: "paid" });
-        if (existing) {
-          return res.status(200).json({ status: "ok", message: "Already captured" });
-        }
-
-        const planMeta = PLANS[plan];
-        const couponCode = String(notes.couponCode || "").trim().toUpperCase();
-        let finalAmount = planMeta.amount;
-        let discount = 0;
-
-        if (couponCode) {
-          const coupon = await Coupon.findOne({ code: couponCode, isActive: true });
-          if (coupon) {
-            discount = Math.min(coupon.discountAmount, finalAmount - 1);
-            finalAmount = finalAmount - discount;
-          }
-        }
-
-        const approvalToken = crypto.randomBytes(32).toString("hex");
-        const enr = await Enrollment.findOneAndUpdate(
-          { razorpayOrderId: orderId },
-          {
-            plan,
-            amount: finalAmount,
-            originalAmount: discount > 0 ? planMeta.amount : null,
-            couponCode: couponCode || "",
-            region: planRegion(plan),
-            name: clean(notes.name || payment?.name || "Student", 100),
-            email: clean(payment?.email || notes.email || "", 120).toLowerCase(),
-            phone: clean(payment?.contact || notes.phone || "", 30),
-            phone10: String(payment?.contact || notes.phone || "").replace(/\D/g, "").slice(-10),
-            razorpayOrderId: orderId,
-            razorpayPaymentId: paymentId,
-            status: "paid",
-            emailApproved: false,
-            confirmationEmailSent: false,
-            approvalToken,
-          },
-          { upsert: true, new: true, setDefaultsOnInsert: true }
-        );
-
-        let studentAssignedId = enr?.studentId || null;
-        if (enr && /^mentor-/.test(enr.plan) && !enr.studentId) {
-          studentAssignedId = await nextStudentId(new Date(enr.createdAt || Date.now()).getFullYear());
-          await Enrollment.updateOne(
-            { _id: enr._id, $or: [{ studentId: null }, { studentId: "" }, { studentId: { $exists: false } }] },
-            { $set: { studentId: studentAssignedId } }
-          );
-        }
-
-        if (couponCode && discount > 0) {
-          await Coupon.updateOne({ code: couponCode }, { $inc: { usageCount: 1 } }).catch(() => {});
-        }
-
-        sendAdminPaymentApprovalEmail({
-          enrollmentId: enr._id,
-          approvalToken,
-          name: enr.name,
-          email: enr.email,
-          phone: enr.phone,
-          planLabel: planMeta.label || plan,
-          amount: finalAmount,
-          orderId,
-          paymentId,
-          studentId: studentAssignedId,
-        }).catch((err) => console.error("[ADMIN PAYMENT APPROVAL ALERT ERROR]", err?.message || err));
+      if (payment?.id) {
+        await recordCapturedRazorpayPayment(payment, order, { sendAlert: true });
       }
     }
 
@@ -613,15 +741,30 @@ router.get("/my-enrollments", requireAuth, async (req, res) => {
 });
 
 /* ── Admin: list successful payments (paid enrolments only) ───────── */
-router.get("/enrollments", requireAdmin, async (_req, res) => {
+router.get("/enrollments", requireAdmin, async (req, res) => {
   res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
+    await syncMissingRazorpayPayments({ force: req.query.sync === "1", count: 40 }).catch(() => {});
     const items = await Enrollment.find({ status: "paid" }).sort({ createdAt: -1 }).lean();
     const enrollments = items.map((e) => ({ ...e, planLabel: PLANS[e.plan]?.label || e.plan }));
     res.json({ total: enrollments.length, enrollments });
   } catch (e) {
     console.error("[payment/enrollments]", e?.message || e);
     res.status(500).json({ error: "Server error" });
+  }
+});
+
+/* ── Admin: manually reconcile recent captured Razorpay payments ──── */
+router.post("/sync-razorpay", requireAdmin, async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const sync = await syncMissingRazorpayPayments({ force: true, count: 50 });
+    const items = await Enrollment.find({ status: "paid" }).sort({ createdAt: -1 }).lean();
+    const enrollments = items.map((e) => ({ ...e, planLabel: PLANS[e.plan]?.label || e.plan }));
+    res.json({ ok: true, ...sync, total: enrollments.length, enrollments });
+  } catch (e) {
+    console.error("[payment/sync-razorpay]", e?.message || e);
+    res.status(500).json({ error: "Failed to sync Razorpay payments" });
   }
 });
 

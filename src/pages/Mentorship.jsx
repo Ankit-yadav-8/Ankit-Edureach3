@@ -1706,7 +1706,7 @@ function Pricing({ plan, exam, openEnrol }) {
       <div className="mj-wrap">
         <Reveal style={{ textAlign: "center" }}>
           <h2 className="mj-display mj-display-xl">Choose your plan.<br />Start at <em>₹{isJee2027 ? "999" : "3,499"}.</em></h2>
-          <p className="mj-sec-sub" style={{ maxWidth: 560, margin: "16px auto 0" }}>{isNeet ? "Comprehensive 1-on-1 mentorship by top Doctor mentors. Pick your region." : isJee2027 ? "Pick Call & WhatsApp support till JEE Mains 2027 January Attempt, Full 1-on-1 mentorship, or International." : "Same mentorship, same IITian mentors. Pick the duration and region that suits you."}</p>
+          <p className="mj-sec-sub" style={{ maxWidth: isJee2027 ? 920 : 560, margin: "16px auto 0" }}>{isNeet ? "Comprehensive 1-on-1 mentorship by top Doctor mentors. Pick your region." : isJee2027 ? "Pick Call & WhatsApp support till JEE Mains 2027 January Attempt, Full 1-on-1 mentorship, or International." : "Same mentorship, same IITian mentors. Pick the duration and region that suits you."}</p>
         </Reveal>
 
         <div className={`mj-pricing-grid ${cards.length === 3 ? "mj-pricing-grid-3" : ""}`}>

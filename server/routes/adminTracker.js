@@ -2,6 +2,7 @@ import express from "express";
 import PaymentLedger from "../models/PaymentLedger.js";
 import Enrollment from "../models/Enrollment.js";
 import { requireAdmin } from "../middleware/admin.js";
+import { syncMissingRazorpayPayments } from "./payment.js";
 
 const router = express.Router();
 
@@ -31,8 +32,9 @@ async function getEnrollmentStats() {
 }
 
 // ── GET /api/admin/tracker — Fetch full ledger + live revenue summary ────────
-router.get("/", async (_req, res) => {
+router.get("/", async (req, res) => {
   try {
+    await syncMissingRazorpayPayments({ force: req.query.sync === "1", count: 40 }).catch(() => {});
     const [ledger, stats] = await Promise.all([getOrCreateLedger(), getEnrollmentStats()]);
     res.json({ ledger, ...stats });
   } catch (e) {
