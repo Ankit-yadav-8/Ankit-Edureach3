@@ -726,14 +726,6 @@
   background: #ff693d;
 }
 
-.cbt-mentorship-console-btn--topbar {
-  width: auto;
-  justify-self: end;
-  padding: 8px 15px;
-  font-size: 13px;
-  font-family: "Space Grotesk", "DM Sans", system-ui, sans-serif;
-}
-
 .cbt-dash-content-wrap h1,
 .cbt-dash-content-wrap h2,
 .cbt-hero-tagline,
@@ -830,20 +822,23 @@
 }
 
 .cbt-mentorship-console-btn {
-  width: 100%;
+  width: fit-content;
+  white-space: nowrap;
+  justify-self: end;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 11px 14px;
-  border-radius: 10px;
-  border: 2px solid #0f172a;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 8px;
+  border: 1.5px solid #0f172a;
   background: #ff5c39;
   color: #ffffff;
-  font-size: 13.5px;
-  font-weight: 800;
+  font-family: "Space Grotesk", "DM Sans", system-ui, sans-serif;
+  font-size: 12.5px;
+  font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 3px 0 #0f172a;
+  box-shadow: 0 2px 0 #0f172a;
   transition: transform 0.12s ease, background 0.12s ease;
   box-sizing: border-box;
   flex-shrink: 0;
