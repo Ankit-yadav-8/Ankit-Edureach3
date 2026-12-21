@@ -336,13 +336,21 @@
 .cbt-qscroll {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px 32px;
+  padding: 22px 26px 34px;
+  font-family: 'Inter', 'Segoe UI', Roboto, Arial, sans-serif;
 }
 
 .cbt-question-stem {
-  color: #0f172a;
-  line-height: 1.72;
+  color: #111827;
+  font-size: 1.04em;
+  line-height: 1.78;
+  letter-spacing: 0.004em;
   margin-bottom: 18px;
+}
+
+.cbt-question-stem .katex,
+.cbt-options-list .katex {
+  font-size: 1.06em;
 }
 
 .cbt-diagram-card {
@@ -675,20 +683,36 @@
   outline-offset: 1px;
 }
 
-/* ── Pre-Exam Instructions & Test Dashboard Square Cards (Screenshot 4) ─── */
+/* ── Light CBT Dashboard Shell (IIT Roorkee Theme Matching Mockup) ─────── */
+.cbt-dash-topbar {
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+  height: 58px;
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
 .cbt-dash-layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  min-height: 100vh;
+  grid-template-columns: 224px minmax(0, 1fr);
+  min-height: calc(100vh - 58px);
+  background: #f5f7fb;
 }
 
 .cbt-dash-rail {
-  background: #172033;
-  color: #e2e8f0;
-  padding: 18px 14px;
+  background: #ffffff;
+  color: #334155;
+  border-right: 1px solid #e2e8f0;
+  padding: 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .cbt-dash-nav-btn {
@@ -697,24 +721,183 @@
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: none;
   background: transparent;
-  color: #cbd5e1;
+  color: #475569;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .cbt-dash-nav-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  background: #f1f5f9;
+  color: #0f172a;
 }
 
 .cbt-dash-nav-btn--active {
-  background: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+.cbt-aim-card {
+  margin-top: auto;
+  background: linear-gradient(180deg, #fff7ed 0%, #ffedd5 100%);
+  border: 1px solid #fed7aa;
+  border-radius: 10px;
+  padding: 14px 12px;
+  text-align: center;
+}
+
+.cbt-hero-banner {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #ffffff 0%, #eef5ff 58%, #fff7ed 100%);
+  border: 1px solid #dbe6f5;
+  border-radius: 10px;
+  padding: 22px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 126px;
+}
+
+.cbt-hero-iitr-img {
+  position: absolute;
+  right: 170px;
+  bottom: 0;
+  height: 122px;
+  width: auto;
+  opacity: 0.28;
+  pointer-events: none;
+  object-fit: contain;
+}
+
+.cbt-student-strip {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 0.9fr 1.05fr;
+  gap: 0;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.cbt-strip-cell {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 16px;
+  border-right: 1px solid #e2e8f0;
+  min-width: 0;
+}
+
+.cbt-strip-cell:last-child {
+  border-right: none;
+  background: #fff1f2;
+  justify-content: space-between;
+}
+
+.cbt-dash-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 18px;
+  align-items: start;
+}
+
+.cbt-test-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1.5fr) auto auto auto 148px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  transition: border-color 0.14s ease;
+}
+
+.cbt-test-row:hover {
+  border-color: #93c5fd;
+}
+
+.cbt-test-icon-tile {
+  width: 62px;
+  height: 62px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.cbt-inst-box {
+  background: #ffffff;
+  border: 1px solid #dbe2ea;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.cbt-inst-head {
+  background: #0f2447;
+  color: #ffffff;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.cbt-quote-box {
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+  border: 1px solid #fed7aa;
+  border-radius: 10px;
+  padding: 16px 18px;
+  color: #1e293b;
+}
+
+@media (max-width: 1060px) {
+  .cbt-dash-main-grid {
+    grid-template-columns: 1fr;
+  }
+  .cbt-student-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cbt-strip-cell {
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .cbt-hero-iitr-img {
+    right: 12px;
+    opacity: 0.18;
+  }
+}
+
+@media (max-width: 780px) {
+  .cbt-test-row {
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .cbt-test-row-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .cbt-student-strip {
+    grid-template-columns: 1fr;
+  }
+  .cbt-hero-iitr-img {
+    display: none;
+  }
 }
 
 .cbt-square-card {

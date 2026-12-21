@@ -4,15 +4,27 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Atom,
   BarChart3,
   BookOpen,
+  Calendar,
+  Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Clock,
+  FileText,
+  HelpCircle,
   KeyRound,
+  Lightbulb,
   Loader2,
   RefreshCw,
-  ShieldAlert,
+  Search,
+  Star,
+  Trophy,
+  User,
+  UserCheck,
   X,
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.jsx";
@@ -34,7 +46,7 @@ import {
   apiCbtUploadPhoto,
 } from "../auth/api.js";
 import ExamHeader from "../components/CBT/ExamHeader.jsx";
-import StudentInfo from "../components/CBT/StudentInfo.jsx";
+import StudentInfo, { resizeAvatarDataUrl } from "../components/CBT/StudentInfo.jsx";
 import SubjectTabs from "../components/CBT/SubjectTabs.jsx";
 import QuestionStatus from "../components/CBT/QuestionStatus.jsx";
 import QuestionPalette from "../components/CBT/QuestionPalette.jsx";
@@ -72,6 +84,10 @@ export default function StudentExam() {
   const [mistakes, setMistakes] = useState([]);
   const [retryInputs, setRetryInputs] = useState({});
   const [retryFeedback, setRetryFeedback] = useState({});
+  const [testSearch, setTestSearch] = useState("");
+  const [expandedTestId, setExpandedTestId] = useState("");
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = useRef(null);
 
   // Instructions State
   const [instData, setInstData] = useState(null);
@@ -150,6 +166,56 @@ export default function StudentExam() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  // Merge batch tests + mentor assignments into ONE unified Available Tests list
+  const mergedTests = useMemo(() => {
+    const assignByTest = new Map();
+    for (const a of assignments) {
+      if (!assignByTest.has(a.test_id)) assignByTest.set(a.test_id, a);
+    }
+    const q = testSearch.trim().toLowerCase();
+    return tests
+      .map((t) => {
+        const assign = assignByTest.get(t.id) || null;
+        return {
+          ...t,
+          assignment: assign,
+          isAssigned: Boolean(assign),
+        };
+      })
+      .filter((t) => {
+        if (!q) return true;
+        return `${t.title} ${t.subject} ${t.chapter} ${t.category} ${t.test_number}`
+          .toLowerCase()
+          .includes(q);
+      });
+  }, [tests, assignments, testSearch]);
+
+  const activeResumeTest = useMemo(
+    () => mergedTests.find((t) => t.latest_attempt_status === "in_progress") || null,
+    [mergedTests]
+  );
+
+  const latestAssignedDate = useMemo(() => {
+    const raw = assignments[0]?.created_at || mergedTests[0]?.created_at;
+    if (!raw) return new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    return new Date(raw).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  }, [assignments, mergedTests]);
+
+  const handlePhotoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await resizeAvatarDataUrl(file);
+      await handleUploadPhoto(dataUrl);
+    } catch (err) {
+      setDashError(err?.message || "Failed to upload photo");
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   // Group questions into subject/section tabs seamlessly
   const groupedSections = useMemo(() => {
@@ -755,18 +821,87 @@ export default function StudentExam() {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // DASHBOARD / PRE-EXAM INSTRUCTIONS / POST-TEST ANALYSIS SHELL
+  // DASHBOARD / PRE-EXAM INSTRUCTIONS / POST-TEST ANALYSIS SHELL (LIGHT UI)
   // ══════════════════════════════════════════════════════════════════════════
+  const avatarInitials = String(profile?.studentName || user?.name || "S")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((x) => x[0]?.toUpperCase() || "")
+    .join("");
+
   return (
     <div className="cbt-root">
-      <div className="cbt-dash-layout">
-        <aside className="cbt-dash-rail">
-          <div className="cbt-brand" style={{ paddingBottom: 8, borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
-            <span className="cbt-cp-badge">CP</span>
-            <span className="cbt-brand-name" style={{ color: "#ffffff" }}>CampusPoint</span>
-          </div>
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={handlePhotoFileChange}
+        style={{ display: "none" }}
+      />
 
-          <nav style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {/* Top White Bar matching Mockup */}
+      <header className="cbt-dash-topbar">
+        <div className="cbt-brand">
+          <span className="cbt-cp-badge">CP</span>
+          <span className="cbt-brand-name" style={{ color: "#0f172a" }}>CampusPoint</span>
+          <span style={{ width: 1, height: 18, background: "#cbd5e1", margin: "0 4px" }} />
+          <span style={{ fontSize: 13, color: "#64748b", fontWeight: 500 }} className="cbt-btn-text-desktop">
+            Your JEE Journey, Our Guidance
+          </span>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button
+            type="button"
+            className="cbt-btn"
+            style={{ padding: "5px 10px", fontSize: 12 }}
+            onClick={() => photoInputRef.current?.click()}
+            disabled={uploadingPhoto}
+            title="Upload or update your exam card photo"
+          >
+            <Camera size={14} color="#2563eb" />
+            <span>{uploadingPhoto ? "Uploading..." : profile?.hasPhoto ? "Update Photo" : "Upload Photo"}</span>
+          </button>
+
+          <div
+            onClick={() => photoInputRef.current?.click()}
+            style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}
+            title="Click to update photo"
+          >
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 999,
+                overflow: "hidden",
+                background: "#e2e8f0",
+                border: "1px solid #cbd5e1",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontWeight: 800,
+                fontSize: 12,
+                color: "#334155",
+              }}
+            >
+              {profile?.photoSignedUrl ? (
+                <img src={profile.photoSignedUrl} alt={profile.studentName} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ) : (
+                avatarInitials
+              )}
+            </div>
+            <span className="cbt-btn-text-desktop" style={{ fontSize: 13.5, fontWeight: 700, color: "#0f172a" }}>
+              {profile?.studentName || user?.name || "Student"}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <div className="cbt-dash-layout">
+        {/* Clean Light Sidebar */}
+        <aside className="cbt-dash-rail">
+          <nav style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <button
               type="button"
               className={`cbt-dash-nav-btn ${view === "dashboard" && dashTab === "tests" ? "cbt-dash-nav-btn--active" : ""}`}
@@ -788,24 +923,31 @@ export default function StudentExam() {
             >
               <BookOpen size={16} /> Mistake Notebook
             </button>
-          </nav>
-
-          <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
             <button
               type="button"
               className="cbt-dash-nav-btn"
-              style={{ color: "#fde68a" }}
               onClick={() => setReportModal({ open: true, mode: "portal", question: null })}
             >
-              <AlertTriangle size={15} /> Report Portal Issue
+              <AlertTriangle size={16} color="#ea580c" /> Report Portal Issue
             </button>
             <button
               type="button"
               className="cbt-dash-nav-btn"
               onClick={() => navigate(`/mentorship-dashboard${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`)}
             >
-              <ArrowLeft size={15} /> Mentorship Console
+              <ArrowLeft size={16} /> Mentorship Console
             </button>
+          </nav>
+
+          <div className="cbt-aim-card">
+            <div style={{ width: 38, height: 38, margin: "0 auto 8px", borderRadius: 999, background: "#ffffff", border: "1px solid #fed7aa", display: "grid", placeItems: "center" }}>
+              <Trophy size={19} color="#ea580c" />
+            </div>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a" }}>Aim Higher</div>
+            <div style={{ fontSize: 12, color: "#64748b", marginBottom: 8 }}>with Campus Point</div>
+            <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 5, background: "#ff693d", color: "#fff", fontSize: 11, fontWeight: 800 }}>
+              JEE 2027
+            </span>
           </div>
         </aside>
 
@@ -838,25 +980,119 @@ export default function StudentExam() {
           )}
 
           {!loadingInst && !loadingAnalysis && view === "dashboard" && (
-            <div style={{ maxWidth: 1120, margin: "0 auto", padding: "22px 24px 48px", display: "flex", flexDirection: "column", gap: 18 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                <div>
-                  <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#0f172a" }}>
-                    CBT Examination Dashboard
+            <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 22px 44px", display: "flex", flexDirection: "column", gap: 16 }}>
+              {/* Hero Banner with Real IIT Roorkee Image */}
+              <div className="cbt-hero-banner">
+                <div style={{ position: "relative", zIndex: 2, maxWidth: 560 }}>
+                  <h1 style={{ margin: 0, fontSize: 25, fontWeight: 800, color: "#0f2447", letterSpacing: "-0.02em" }}>
+                    Your CBT Examination Dashboard
                   </h1>
-                  <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "#64748b" }}>
-                    Attend mentor-assigned and batch tests using your test access code, inspect timing analytics, and practice your Mistake Notebook.
+                  <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "#475569", lineHeight: 1.5 }}>
+                    Attempt mentor-assigned and practice tests to track your performance and boost your JEE rank.
                   </p>
+                  {!profile?.hasPhoto && (
+                    <button
+                      type="button"
+                      className="cbt-btn cbt-btn--coral"
+                      style={{ marginTop: 10, padding: "6px 12px", fontSize: 12 }}
+                      onClick={() => photoInputRef.current?.click()}
+                    >
+                      <Camera size={13} /> Upload Student Photo for Exam Card
+                    </button>
+                  )}
                 </div>
-                <button type="button" className="cbt-btn" onClick={loadDashboard} disabled={loadingDash}>
-                  <RefreshCw size={14} /> Refresh
-                </button>
+
+                <img
+                  src="/IITroorkee.png"
+                  alt="IIT Roorkee Thomason Building"
+                  className="cbt-hero-iitr-img"
+                />
+
+                <div style={{ position: "relative", zIndex: 2, textAlign: "right", flexShrink: 0 }}>
+                  <div style={{ fontSize: 19, fontWeight: 800, color: "#0f2447", fontStyle: "italic", lineHeight: 1.2 }}>
+                    Dream IIT.
+                    <br />
+                    Prepare Better.
+                  </div>
+                  <div style={{ height: 3, width: 115, background: "#ff693d", borderRadius: 4, marginLeft: "auto", marginTop: 5 }} />
+                </div>
               </div>
 
-              {/* Initial Photo Upload / Update Prompt Card */}
-              {profile && (
-                <StudentInfo profile={profile} variant="dashboard" onUploadPhoto={handleUploadPhoto} />
-              )}
+              {/* 4-Column Student / Mentor / Assigned Date / Active Status Strip */}
+              <div className="cbt-student-strip">
+                <div className="cbt-strip-cell">
+                  <div
+                    onClick={() => photoInputRef.current?.click()}
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 999,
+                      overflow: "hidden",
+                      background: "#eff6ff",
+                      border: "1px solid #bfdbfe",
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0,
+                      cursor: "pointer",
+                      color: "#2563eb",
+                      fontWeight: 800,
+                    }}
+                    title="Click to update student photo"
+                  >
+                    {profile?.photoSignedUrl ? (
+                      <img src={profile.photoSignedUrl} alt="Student" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    ) : (
+                      <User size={19} />
+                    )}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {profile?.studentName || user?.name || "Student"}
+                    </div>
+                    <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>
+                      {profile?.studentId || "Enrolled Student"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="cbt-strip-cell">
+                  <UserCheck size={20} color="#2563eb" style={{ flexShrink: 0 }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>Mentor</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {profile?.mentorName || "Campus Point Mentor"}
+                      {profile?.mentorCollege ? ` (${profile.mentorCollege})` : ""}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="cbt-strip-cell">
+                  <Calendar size={19} color="#2563eb" style={{ flexShrink: 0 }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>Updated on</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a" }}>
+                      {latestAssignedDate}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="cbt-strip-cell">
+                  <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                    <Clock size={22} color="#e11d48" />
+                    <div>
+                      <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>
+                        {activeResumeTest ? "Active Exam" : "Tests Attempted"}
+                      </div>
+                      <div style={{ fontSize: 17, fontWeight: 800, color: "#e11d48" }}>
+                        {activeResumeTest ? `${activeResumeTest.duration_minutes} mins` : `${attempts.length} Done`}
+                      </div>
+                    </div>
+                  </div>
+                  <button type="button" className="cbt-btn" style={{ padding: "5px 9px", fontSize: 11.5 }} onClick={loadDashboard} disabled={loadingDash}>
+                    <RefreshCw size={12} />
+                  </button>
+                </div>
+              </div>
 
               {dashError && (
                 <div className="cbt-square-card" style={{ borderColor: "#fecaca", background: "#fef2f2", color: "#dc2626", fontSize: 13.5, fontWeight: 600 }}>
@@ -869,94 +1105,179 @@ export default function StudentExam() {
                   Loading your test portal...
                 </div>
               ) : dashTab === "tests" ? (
-                <>
-                  {assignments.length > 0 && (
-                    <div className="cbt-square-card">
-                      <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 12, display: "flex", alignItems: "center", gap: 8 }}>
-                        <ShieldAlert size={16} color="#ea580c" /> Assigned by Your Mentor
+                <div className="cbt-dash-main-grid">
+                  {/* Single Unified Available Tests Card (Left) */}
+                  <div className="cbt-square-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, fontSize: 16, color: "#0f2447" }}>
+                        <Star size={18} color="#1d4ed8" fill="#1d4ed8" />
+                        <span>Available Tests ({mergedTests.length})</span>
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12 }}>
-                        {assignments.map((a) => (
-                          <div key={a.id} style={{ border: "1px solid #fed7aa", background: "#fff7ed", borderRadius: 8, padding: 14 }}>
-                            <div style={{ fontWeight: 700, fontSize: 14.5, color: "#0f172a" }}>{a.test_title}</div>
-                            <div style={{ fontSize: 12, color: "#9a3412", marginTop: 4 }}>
-                              Mentor: {a.mentor_name || "Mentor"} · Status: <strong style={{ textTransform: "uppercase" }}>{a.status}</strong>
+
+                      <div style={{ position: "relative", minWidth: 210 }}>
+                        <Search size={14} color="#64748b" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)" }} />
+                        <input
+                          type="text"
+                          value={testSearch}
+                          onChange={(e) => setTestSearch(e.target.value)}
+                          placeholder="Search tests..."
+                          style={{
+                            width: "100%",
+                            padding: "7px 10px 7px 30px",
+                            borderRadius: 999,
+                            border: "1px solid #cbd5e1",
+                            fontSize: 13,
+                            background: "#f8fafc",
+                            boxSizing: "border-box",
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {mergedTests.length === 0 ? (
+                      <div style={{ color: "#64748b", fontSize: 13.5, padding: "22px 6px", textAlign: "center", border: "1px dashed #cbd5e1", borderRadius: 8 }}>
+                        {testSearch
+                          ? `No tests match "${testSearch}".`
+                          : "No approved CBT tests are published for your batch yet. Once your mentor or admin uploads a test, it will appear here."}
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        {mergedTests.map((t, idx) => {
+                          const expanded = expandedTestId === t.id;
+                          const tileBg = idx % 3 === 0 ? "#1d4ed8" : idx % 3 === 1 ? "#0284c7" : "#4338ca";
+                          return (
+                            <div key={t.id} style={{ display: "flex", flexDirection: "column" }}>
+                              <div className="cbt-test-row">
+                                <div className="cbt-test-icon-tile" style={{ background: tileBg }}>
+                                  <Atom size={22} />
+                                  <span>{String(t.subject || t.category || "JEE").split(",")[0].trim().slice(0, 11)}</span>
+                                </div>
+
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 15.5, fontWeight: 800, color: "#0f2447", lineHeight: 1.3 }}>
+                                    {t.title}
+                                  </div>
+                                  <div style={{ fontSize: 12.5, color: "#475569", marginTop: 2 }}>
+                                    {t.chapter || t.subject || "Full Syllabus"} · {t.test_number}
+                                  </div>
+                                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                                    <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#fef2f2", color: "#dc2626", textTransform: "capitalize" }}>
+                                      {t.category}
+                                    </span>
+                                    {t.isAssigned && (
+                                      <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8" }}>
+                                        Mentor Assigned
+                                      </span>
+                                    )}
+                                    {t.latest_attempt_status === "submitted" && (
+                                      <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#dcfce7", color: "#15803d" }}>
+                                        Completed ({t.latest_score}/{t.latest_max_marks})
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
+                                  <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a" }}>
+                                    <FileText size={14} color="#64748b" /> {t.question_count}
+                                  </div>
+                                  <div style={{ fontSize: 11.5, color: "#64748b" }}>Questions</div>
+                                </div>
+
+                                <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
+                                  <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a" }}>
+                                    <Trophy size={14} color="#ca8a04" /> {Number(t.total_marks)}
+                                  </div>
+                                  <div style={{ fontSize: 11.5, color: "#64748b" }}>Marks</div>
+                                </div>
+
+                                <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
+                                  <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a" }}>
+                                    <Clock size={14} color="#64748b" /> {t.duration_minutes} min
+                                  </div>
+                                  <div style={{ fontSize: 11.5, color: "#64748b" }}>Duration</div>
+                                </div>
+
+                                <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+                                  <button
+                                    type="button"
+                                    className="cbt-btn cbt-btn--coral"
+                                    style={{ borderRadius: 999, padding: "9px 14px", fontWeight: 700 }}
+                                    onClick={() => handleOpenTest(t.id)}
+                                  >
+                                    {t.latest_attempt_status === "in_progress" ? "Resume Test" : "Start Test"}
+                                    <ArrowRight size={14} />
+                                  </button>
+                                  <div style={{ display: "flex", justifyContent: "center", gap: 10, fontSize: 12 }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedTestId(expanded ? "" : t.id)}
+                                      style={{ background: "none", border: "none", color: "#1d4ed8", fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 2, padding: 0 }}
+                                    >
+                                      View Details {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                    </button>
+                                    {t.latest_attempt_status === "submitted" && t.latest_attempt_id && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenAnalysis(t.latest_attempt_id)}
+                                        style={{ background: "none", border: "none", color: "#15803d", fontWeight: 700, cursor: "pointer", padding: 0 }}
+                                      >
+                                        Analysis
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {expanded && (
+                                <div style={{ marginTop: 4, padding: "10px 14px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, fontSize: 12.5, color: "#334155", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                                  <span>
+                                    <strong>Mode:</strong> {String(t.exam_mode || "jee_main").toUpperCase()} ·{" "}
+                                    <strong>Access Code:</strong> {t.require_access_code !== false ? "Required (from Mentor/Admin)" : "Open"}
+                                    {t.assignment?.note ? ` · Note: ${t.assignment.note}` : ""}
+                                  </span>
+                                  <span>Click <strong>Start Test</strong> to view full syllabus breakdown &amp; enter your code.</span>
+                                </div>
+                              )}
                             </div>
-                            {a.note ? <div style={{ fontSize: 12.5, color: "#475569", marginTop: 6 }}>{a.note}</div> : null}
-                            <button
-                              type="button"
-                              className="cbt-btn cbt-btn--coral"
-                              style={{ marginTop: 10, width: "100%" }}
-                              onClick={() => handleOpenTest(a.test_id)}
-                            >
-                              Open Test Instructions <ArrowRight size={14} />
-                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right Column: General Test Instructions & Motivation Quote (Matching Mockup) */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                    <div className="cbt-inst-box">
+                      <div className="cbt-inst-head">
+                        <Lightbulb size={17} color="#fde047" />
+                        <span>Test Instructions</span>
+                      </div>
+                      <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 11, fontSize: 13, color: "#334155", lineHeight: 1.45 }}>
+                        {[
+                          "Click Start Test to view detailed test instructions, marking scheme & topic breakdown.",
+                          "Enter the specific access code provided by your Mentor or Admin and tick the readiness box.",
+                          "Read all questions carefully; mark for review and switch subjects anytime.",
+                          "The test automatically saves responses and submits when the timer ends.",
+                        ].map((line, i) => (
+                          <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 9 }}>
+                            <CheckCircle2 size={16} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} />
+                            <span>{line}</span>
                           </div>
                         ))}
                       </div>
                     </div>
-                  )}
 
-                  <div className="cbt-square-card">
-                    <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 12 }}>Available CBT Tests</div>
-                    {tests.length === 0 ? (
-                      <div style={{ color: "#64748b", fontSize: 13.5, padding: "18px 0" }}>
-                        No approved CBT tests are published for your batch yet. Once your mentor or admin uploads and approves a test, it will appear right here.
+                    <div className="cbt-quote-box">
+                      <div style={{ fontSize: 14, fontWeight: 700, fontStyle: "italic", lineHeight: 1.5, color: "#0f2447" }}>
+                        “Consistent practice today builds a stronger Rank tomorrow.”
                       </div>
-                    ) : (
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 14 }}>
-                        {tests.map((t) => (
-                          <div
-                            key={t.id}
-                            style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 16, background: "#ffffff", display: "flex", flexDirection: "column", gap: 10 }}
-                          >
-                            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                              <div>
-                                <div style={{ fontSize: 11.5, fontWeight: 700, color: "#2563eb" }}>{t.test_number}</div>
-                                <h3 style={{ margin: "2px 0 0", fontSize: 16, fontWeight: 800, color: "#0f172a" }}>{t.title}</h3>
-                              </div>
-                              <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 4, background: "#f1f5f9", color: "#334155", textTransform: "uppercase" }}>
-                                {t.category}
-                              </span>
-                            </div>
-
-                            <div style={{ display: "flex", gap: 14, fontSize: 12.5, color: "#475569", fontWeight: 600, flexWrap: "wrap" }}>
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Clock size={13} /> {t.duration_minutes} mins</span>
-                              <span>{t.question_count} Qs</span>
-                              <span>{t.total_marks} Marks</span>
-                              {t.require_access_code !== false && (
-                                <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#b45309" }}>
-                                  <KeyRound size={13} /> Access Code
-                                </span>
-                              )}
-                            </div>
-
-                            <div style={{ marginTop: "auto", display: "flex", gap: 8 }}>
-                              <button
-                                type="button"
-                                className="cbt-btn cbt-btn--primary"
-                                style={{ flex: 1 }}
-                                onClick={() => handleOpenTest(t.id)}
-                              >
-                                {t.latest_attempt_status === "in_progress" ? "Resume Test" : "Attend Test"}
-                                <ArrowRight size={14} />
-                              </button>
-                              {t.latest_attempt_status === "submitted" && t.latest_attempt_id && (
-                                <button
-                                  type="button"
-                                  className="cbt-btn"
-                                  onClick={() => handleOpenAnalysis(t.latest_attempt_id)}
-                                >
-                                  Analysis
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                      <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600, marginTop: 8, textAlign: "right" }}>
+                        — Campus Point
                       </div>
-                    )}
+                    </div>
                   </div>
-                </>
+                </div>
               ) : dashTab === "history" ? (
                 <div className="cbt-square-card" style={{ padding: 0, overflow: "hidden" }}>
                   <div style={{ padding: "14px 16px", borderBottom: "1px solid #e2e8f0", fontWeight: 800, fontSize: 15 }}>

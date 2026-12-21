@@ -3,7 +3,7 @@ import { Camera, CheckCircle2, Loader2, ShieldAlert, User } from "lucide-react";
 
 // Resizes image cleanly on an offscreen canvas so student avatar uploads stay
 // lightweight (<150 KB) and sharp across NTA sidebars.
-async function resizeAvatarDataUrl(file, maxDim = 420) {
+export async function resizeAvatarDataUrl(file, maxDim = 420) {
   const rawUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));

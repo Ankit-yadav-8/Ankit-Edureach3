@@ -433,7 +433,7 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
 
       let assignedCount = 0;
       const dueAt = req.body?.due_at ? new Date(req.body.due_at) : null;
-      const note = String(req.body?.note || `Uploaded by Mentor ${mentorName}. Use code ${codeRow.code} to start.`).slice(0, 1000);
+      const note = String(req.body?.note || `Assigned by Mentor ${mentorName}. Ask your mentor for the test access code.`).slice(0, 1000);
 
       for (const enr of resolvedStudents) {
         if (codeRow.student_id && codeRow.student_id.toUpperCase() !== enr.studentId.toUpperCase()) {
