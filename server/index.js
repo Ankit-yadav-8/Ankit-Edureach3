@@ -18,6 +18,7 @@ import adminAnalyticsRoutes from "./routes/adminAnalytics.js";
 import adminTrackerRoutes from "./routes/adminTracker.js";
 import mentorRoutes from "./routes/mentor.js";
 import aiRoutes from "./routes/ai.js";
+import { ensureCbtDatabase, getCbtDbStatus } from "./cbt/db.js";
 import { startWeeklyReportJob } from "./jobs/weeklyReport.js";
 import { startDailyReportJob } from "./jobs/dailyReport.js";
 import { startMentorInactivityJob } from "./jobs/mentorInactivityJob.js";
@@ -235,7 +236,10 @@ const apiLimiter = rl({
 app.get("/", (_req, res) => res.send("EduReach API ✅"));
 
 // ── Health-check (used by Render keep-alive & external monitors) ─────────────
-app.get("/health", (_req, res) => res.json({ status: "ok", uptime: process.uptime() }));
+app.get("/health", (_req, res) => {
+  const cbt = getCbtDbStatus();
+  res.json({ status: "ok", uptime: process.uptime(), cbtDb: { ready: cbt.ready, database: cbt.database } });
+});
 
 // Specific credential action rate limiting:
 app.use("/api/auth/login", loginLimiter);
@@ -290,6 +294,7 @@ app.use((err, _req, res, _next) => {
 
 connectDB()
   .then(() => {
+    ensureCbtDatabase();
     app.listen(PORT, "0.0.0.0", () => console.log(`🚀 Server on http://0.0.0.0:${PORT}`));
 
     // Keep Render container warm to eliminate 30–50s cold-start delays for OTP and API calls
