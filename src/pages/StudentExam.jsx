@@ -997,7 +997,7 @@ export default function StudentExam() {
           </button>
         </aside>
 
-        <main style={{ minWidth: 0, overflowY: "auto" }}>
+        <main className="cbt-dash-main">
           {(loadingInst || loadingAnalysis) && (
             <div style={{ padding: 48, textAlign: "center", color: "#475569" }}>
               <Loader2 size={24} className="animate-spin" style={{ margin: "0 auto 10px" }} />
