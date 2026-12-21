@@ -8,7 +8,7 @@ import {
   ListChecks, Lock, Loader2, RotateCw, Pencil, Trash2, CalendarDays, Brain,
   BookOpen, Minus, Trophy, Send, Lightbulb, Hourglass, AlertCircle,
   Video, ExternalLink,
-  Menu, X, PanelLeftClose, PanelLeftOpen, LogOut, LayoutDashboard, Layers, ClipboardList
+  Menu, X, PanelLeftClose, PanelLeftOpen, LogOut, LayoutDashboard, Layers, Award, ClipboardList
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import {
