@@ -934,12 +934,19 @@ router.post("/tests/:id/codes", async (req, res) => {
     const b = req.body || {};
     const codeStr = b.code
       ? String(b.code).trim().toUpperCase().replace(/[^A-Z0-9-]/g, "")
-      : generateAccessCode("AD");
+      : generateAccessCode(b.mentor_id ? "MN" : "AD");
     if (codeStr.length < 4) return res.status(400).json({ error: "Access code must be at least 4 characters" });
+
+    let mentorId = String(b.mentor_id || "").trim();
+    let mentorName = String(b.mentor_name || "").trim();
+    if (mentorId && !mentorName) {
+      const mDoc = await Mentor.findById(mentorId).select("name").lean().catch(() => null);
+      if (mDoc) mentorName = mDoc.name;
+    }
 
     const studentId = String(b.student_id || "").trim().toUpperCase();
     const studentEmail = String(b.student_email || "").trim().toLowerCase();
-    const maxUses = Math.max(1, Number(b.max_uses || (studentId ? 1 : 50)));
+    const maxUses = Math.max(1, Number(b.max_uses || (studentId ? 1 : 25)));
     const expiresAt = b.expires_in_hours
       ? new Date(Date.now() + Number(b.expires_in_hours) * 3600 * 1000)
       : b.expires_at
@@ -949,10 +956,20 @@ router.post("/tests/:id/codes", async (req, res) => {
     const r = await query(
       `INSERT INTO cbt_test_codes
          (test_id, code, created_by_role, created_by_id, created_by_name,
-          student_id, student_email, max_uses, expires_at, note)
-       VALUES ($1, $2, 'admin', 'admin', 'Campus Point Admin', $3, $4, $5, $6, $7)
+          mentor_id, mentor_name, student_id, student_email, max_uses, expires_at, note)
+       VALUES ($1, $2, 'admin', 'admin', 'Campus Point Admin', $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
-      [id, codeStr, studentId, studentEmail, maxUses, expiresAt, String(b.note || "Issued by Admin")]
+      [
+        id,
+        codeStr,
+        mentorId,
+        mentorName,
+        studentId,
+        studentEmail,
+        maxUses,
+        expiresAt,
+        String(b.note || (mentorName ? `Assigned to Mentor ${mentorName}` : "Issued by Admin")),
+      ]
     );
     res.status(201).json({ code: r.rows[0] });
   } catch (e) {

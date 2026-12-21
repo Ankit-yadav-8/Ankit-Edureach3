@@ -91,9 +91,9 @@ app.use("/api/mentorship", parseJson("512kb"));
 // Payment tracker scratchpad notes can grow larger than 16kb.
 app.use("/api/admin/tracker", parseJson("256kb"));
 
-// CBT Admin supports base64 question diagram uploads; CBT student/mentor accept autosaves & reflections.
+// CBT Admin supports base64 question diagram uploads; CBT student/mentor accept photos, autosaves & reflections.
 app.use("/api/cbt/admin", parseJson("8mb"));
-app.use("/api/cbt", parseJson("256kb"));
+app.use("/api/cbt", parseJson("1mb"));
 
 // Reject oversized payloads early — these endpoints only ever take small JSON.
 // Captures rawBody on payment routes for webhook signature verification.

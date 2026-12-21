@@ -7,6 +7,7 @@ const userSchema = new mongoose.Schema(
     coaching:        { type: String, trim: true, default: "" },
     homeState:       { type: String, trim: true, default: "" },
     studentClass:    { type: String, default: "" },
+    photoPath:       { type: String, default: "" },
     passwordHash: { type: String },
     resetTokenHash: { type: String },
     resetExpires:   { type: Date },

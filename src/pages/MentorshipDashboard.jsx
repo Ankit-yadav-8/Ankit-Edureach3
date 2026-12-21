@@ -1294,6 +1294,7 @@ function DashboardBody({ urlPlan = "" }) {
     { id: "mentor", label: "Mentor & Fix-List", icon: ClipboardList, desc: "Tasks assigned by your mentor & 1-on-1 calls" },
     { id: "community", label: "Batch Community", icon: Users, desc: "Doubt feed, solutions & peer discussions" },
     { id: "reports", label: "Daily & Weekly Reports", icon: Mail, desc: "Previous day's report (10 AM) & weekly booklet" },
+    { id: "cbt", label: "CBT Test Portal", icon: Award, desc: "Attend NTA mock tests, Mistake Notebook & analytics", route: "/cbt" },
   ];
   const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
 
@@ -1782,7 +1783,13 @@ function DashboardBody({ urlPlan = "" }) {
                 return (
                   <button
                     key={item.id}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => {
+                      if (item.route) {
+                        navigate(`${item.route}${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
+                      } else {
+                        setActiveTab(item.id);
+                      }
+                    }}
                     title={item.label}
                     style={{
                       width: 42,
@@ -1909,7 +1916,11 @@ function DashboardBody({ urlPlan = "" }) {
                   <button
                     key={item.id}
                     onClick={() => {
-                      setActiveTab(item.id);
+                      if (item.route) {
+                        navigate(`${item.route}${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
+                      } else {
+                        setActiveTab(item.id);
+                      }
                       setMobileMenuOpen(false);
                     }}
                     className={`student-nav-side-btn ${active ? "active" : ""}`}
@@ -2167,6 +2178,26 @@ function DashboardBody({ urlPlan = "" }) {
                         >
                           <TrendingUp size={15} color="#FF693D" />
                           <span>Add Mock Test</span>
+                        </button>
+                        <button
+                          onClick={() => navigate(`/cbt${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`)}
+                          style={{
+                            background: "#1d4ed8",
+                            color: "#fff",
+                            border: "none",
+                            padding: "6px 12px",
+                            borderRadius: 6,
+                            fontFamily: INTER,
+                            fontWeight: 600,
+                            fontSize: 10.5,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 7,
+                          }}
+                        >
+                          <Award size={15} color="#fff" />
+                          <span>CBT Test Portal</span>
                         </button>
                       </div>
                     </div>

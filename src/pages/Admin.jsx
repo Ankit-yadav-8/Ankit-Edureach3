@@ -5,7 +5,7 @@ import {
   ChevronRight, ChevronDown, CreditCard, IndianRupee, CheckCircle2, MessagesSquare,
   GraduationCap, Tag, Send, Eye, EyeOff, Lock, AlertTriangle, ArrowRight, ShieldAlert,
   LayoutDashboard, LineChart, Menu, X, Search, Sparkles, Building2, UserCheck, Layers, ExternalLink,
-  PanelLeftClose, PanelLeftOpen, NotebookPen,
+  PanelLeftClose, PanelLeftOpen, NotebookPen, BookOpen,
 } from "lucide-react";
 import { API_BASE } from "../auth/api.js";
 import CommunityModeration from "../components/admin/CommunityModeration.jsx";
@@ -14,12 +14,13 @@ import CouponManager from "../components/admin/CouponManager.jsx";
 import AdminOverview from "../components/admin/AdminOverview.jsx";
 import MentorTracking from "../components/admin/MentorTracking.jsx";
 import PaymentTracker from "../components/admin/PaymentTracker.jsx";
+import AdminCBT from "../components/AdminCBT.jsx";
 
 const TOKEN_STORAGE = "edureach:adminToken";
 const ORANGE = "#FF693D";
 
 // Tabs that render one self-contained component and own their whole surface:
-const SELF_CONTAINED_TABS = new Set(["overview", "mentor-tracking", "payment-tracker", "community", "mentors", "coupons"]);
+const SELF_CONTAINED_TABS = new Set(["overview", "mentor-tracking", "payment-tracker", "community", "mentors", "coupons", "cbt"]);
 
 const fmtDate = (iso) => {
   if (!iso) return "-";
@@ -819,6 +820,7 @@ export default function Admin() {
     {
       title: "Academics & Content",
       items: [
+        { k: "cbt", label: "CBT Test Studio", icon: BookOpen, badge: "CBT" },
         { k: "community", label: "Community", icon: MessagesSquare },
         { k: "coupons", label: "Coupons", icon: Tag },
       ],
@@ -832,6 +834,7 @@ export default function Admin() {
     "users": "Student User Directory",
     "payments": "Payments & Approvals",
     "payment-tracker": "Payment Distribution & Expense Notepad",
+    "cbt": "CBT Question Bank, Tests & Mentor Codes",
     "community": "Community Moderation",
     "coupons": "Discount Coupons",
   };
@@ -1586,6 +1589,8 @@ export default function Admin() {
           <div className="adm-fade">
             {tab === "overview" ? (
               <AdminOverview adminToken={token} onNavigateTab={switchTab} />
+            ) : tab === "cbt" ? (
+              <AdminCBT adminToken={token} />
             ) : tab === "mentor-tracking" ? (
               <MentorTracking adminToken={token} />
             ) : tab === "community" ? (

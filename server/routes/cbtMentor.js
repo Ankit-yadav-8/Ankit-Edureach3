@@ -351,16 +351,19 @@ router.put("/tests/:id/questions", requireCbtUploadApproval, async (req, res) =>
   }
 });
 
-// ── Test Access Codes (View Admin/Own Codes + Generate Code for Student/Test)
+// ── Test Access Codes (View Admin-Assigned / Own Codes + Upload Test Using Code)
 router.get("/codes", async (req, res) => {
   try {
     const mentorId = String(req.mentor._id);
     const assignedIds = (req.mentor.students || []).map((s) => String(s).toUpperCase());
     const r = await query(
-      `SELECT c.*, t.title AS test_title, t.batch_plan
+      `SELECT c.*, t.title AS test_title, t.batch_plan, t.duration_minutes, t.total_marks,
+              t.is_published, t.approval_status,
+              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count
        FROM cbt_test_codes c
        JOIN cbt_tests t ON t.id = c.test_id
-       WHERE (c.created_by_role = 'mentor' AND c.created_by_id = $1)
+       WHERE (c.mentor_id = $1)
+          OR (c.created_by_role = 'mentor' AND c.created_by_id = $1)
           OR (c.student_id <> '' AND c.student_id = ANY($2::text[]))
           OR (t.created_by_role = 'mentor' AND t.created_by_id = $1)
        ORDER BY c.created_at DESC
@@ -371,6 +374,96 @@ router.get("/codes", async (req, res) => {
   } catch (e) {
     console.error("[cbtMentor/codes/list]", e.message);
     res.status(500).json({ error: "Failed to load test access codes" });
+  }
+});
+
+// Approved mentor enters the specific code created by Admin to upload/release that
+// test to their students' dashboard; the student uses the exact same code to attend.
+router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => {
+  try {
+    const rawCode = String(req.body?.code || "").trim().toUpperCase();
+    if (!rawCode) return res.status(400).json({ error: "Enter the test upload code given by Admin" });
+
+    const mentorId = String(req.mentor._id);
+    const mentorName = String(req.mentor.name || "Mentor");
+    const requestedSids = Array.isArray(req.body?.student_ids)
+      ? req.body.student_ids.map((s) => String(s).trim().toUpperCase()).filter(Boolean)
+      : (req.mentor.students || []).map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+
+    const resolvedStudents = [];
+    for (const sid of requestedSids) {
+      const enr = await resolveAssignedStudent(req.mentor, sid);
+      if (enr) resolvedStudents.push(enr);
+    }
+
+    const out = await withTransaction(async (client) => {
+      const codeRes = await client.query(
+        `SELECT c.*, t.title AS test_title, t.duration_minutes, t.total_marks
+         FROM cbt_test_codes c
+         JOIN cbt_tests t ON t.id = c.test_id
+         WHERE UPPER(c.code) = $1
+           AND c.is_active = TRUE
+           AND (c.expires_at IS NULL OR c.expires_at > NOW())
+           AND (c.mentor_id = '' OR c.mentor_id = $2)
+         ORDER BY c.created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [rawCode, mentorId]
+      );
+      if (!codeRes.rows.length) return null;
+      const codeRow = codeRes.rows[0];
+
+      // Mark test published/approved and stamp mentor_uploaded_at on the code
+      await client.query(
+        `UPDATE cbt_tests
+         SET is_published = TRUE, approval_status = 'approved', updated_at = NOW()
+         WHERE id = $1`,
+        [codeRow.test_id]
+      );
+
+      const updCode = await client.query(
+        `UPDATE cbt_test_codes
+         SET mentor_id = CASE WHEN mentor_id = '' THEN $2 ELSE mentor_id END,
+             mentor_name = CASE WHEN mentor_name = '' THEN $3 ELSE mentor_name END,
+             mentor_uploaded_at = COALESCE(mentor_uploaded_at, NOW())
+         WHERE id = $1
+         RETURNING *`,
+        [codeRow.id, mentorId, mentorName]
+      );
+
+      let assignedCount = 0;
+      const dueAt = req.body?.due_at ? new Date(req.body.due_at) : null;
+      const note = String(req.body?.note || `Uploaded by Mentor ${mentorName}. Use code ${codeRow.code} to start.`).slice(0, 1000);
+
+      for (const enr of resolvedStudents) {
+        if (codeRow.student_id && codeRow.student_id.toUpperCase() !== enr.studentId.toUpperCase()) {
+          continue;
+        }
+        const existingAssign = await client.query(
+          `SELECT id FROM cbt_test_assignments WHERE test_id = $1 AND student_id = $2`,
+          [codeRow.test_id, enr.studentId]
+        );
+        if (!existingAssign.rows.length) {
+          await client.query(
+            `INSERT INTO cbt_test_assignments
+               (test_id, mentor_id, mentor_name, student_id, student_email, batch_plan, due_at, status, note)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'assigned', $8)`,
+            [codeRow.test_id, mentorId, mentorName, enr.studentId, enr.email.toLowerCase(), enr.plan, dueAt, note]
+          );
+          assignedCount += 1;
+        }
+      }
+
+      return { code: updCode.rows[0], testTitle: codeRow.test_title, assignedCount };
+    });
+
+    if (!out) {
+      return res.status(404).json({ error: "Invalid, expired, or unassigned mentor test code." });
+    }
+    res.json(out);
+  } catch (e) {
+    console.error("[cbtMentor/codes/upload-test]", e.message);
+    res.status(400).json({ error: e.message || "Failed to upload test using code" });
   }
 });
 

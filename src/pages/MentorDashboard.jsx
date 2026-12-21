@@ -12,6 +12,7 @@ import StudentReport from "../components/mentor/StudentReport.jsx";
 import StudentLoginTracking from "../components/mentor/StudentLoginTracking.jsx";
 import AllMenteesMatrix from "../components/mentor/AllMenteesMatrix.jsx";
 import MentorEmailStudio from "../components/mentor/MentorEmailStudio.jsx";
+import MentorCBT from "../components/MentorCBT.jsx";
 import {
   apiMentorLogin, apiMentorMe, apiMentorSetPassword, apiMentorStudents,
   apiMentorStudentProgress, apiMentorStudentTests, apiMentorStudentTasks,
@@ -923,6 +924,7 @@ export default function MentorDashboard() {
     { id: "email", label: "Email Mentees", icon: Mail, desc: "Send direct guidance & announcements to mentees" },
     { id: "logins", label: "Student Login Telemetry", icon: Activity, desc: "Authentication events & pie chart" },
     { id: "assign", label: "Exam & Task Studio", icon: Zap, desc: "Question bank generator & task assigner" },
+    { id: "cbt", label: "CBT Tests & Codes", icon: Award, desc: "Upload admin-built tests with mentor code & review mentees" },
     { id: "matrix", label: "All Mentees Matrix", icon: Trophy, desc: "Complete scores & comparative overview" },
   ];
 
@@ -2210,7 +2212,16 @@ export default function MentorDashboard() {
               </div>
             )}
 
-            {/* TAB 4: All Mentees Matrix (Complete scores for all students) */}
+            {/* TAB 4: CBT Tests & Mentor Upload Codes */}
+            {activeTab === "cbt" && (
+              <MentorCBT
+                token={token}
+                students={students}
+                activeStudentId={activeId}
+              />
+            )}
+
+            {/* TAB 5: All Mentees Matrix (Complete scores for all students) */}
             {activeTab === "matrix" && (
               <AllMenteesMatrix
                 token={token}

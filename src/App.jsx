@@ -55,6 +55,7 @@ const Privacy = lazyRetry(() => import("./pages/Privacy.jsx"));
 const Terms = lazyRetry(() => import("./pages/Terms.jsx"));
 const Dashboard = lazyRetry(() => import("./pages/Dashboard.jsx"));
 const MentorshipDashboard = lazyRetry(() => import("./pages/MentorshipDashboard.jsx"));
+const StudentExam = lazyRetry(() => import("./pages/StudentExam.jsx"));
 // Both were eager, and both reach the search index -> data/colleges.js, so every
 // page preloaded ~100KB of college data plus the index build just to render a
 // floating button and a closed overlay. Neither is needed for first paint.
@@ -185,7 +186,11 @@ export default function App() {
 
   // Mentor Console & Student Mentorship Console render standalone - full viewport consoles
   // without public marketing navbar, footer or floating elements bleeding in.
-  const isMentorshipConsole = pathname === "/mentorship-dashboard" || pathname.startsWith("/mentorship-dashboard");
+  const isMentorshipConsole =
+    pathname === "/mentorship-dashboard" ||
+    pathname.startsWith("/mentorship-dashboard") ||
+    pathname === "/cbt" ||
+    pathname.startsWith("/cbt/");
   if (isMentorRoute || isMentorshipConsole) {
     return (
       <>
@@ -196,6 +201,8 @@ export default function App() {
               <Route path="/mentor" element={<MentorDashboard />} />
               <Route path="/mentor/*" element={<MentorDashboard />} />
               <Route path="/mentorship-dashboard" element={<MentorshipDashboard />} />
+              <Route path="/cbt" element={<StudentExam />} />
+              <Route path="/cbt/*" element={<StudentExam />} />
             </Routes>
           </Suspense>
         </RouteErrorBoundary>

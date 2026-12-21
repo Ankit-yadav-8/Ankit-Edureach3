@@ -250,6 +250,9 @@ CREATE TABLE IF NOT EXISTS cbt_test_codes (
   created_by_role VARCHAR(20) NOT NULL CHECK (created_by_role IN ('mentor', 'admin')),
   created_by_id VARCHAR(80) NOT NULL DEFAULT '',
   created_by_name VARCHAR(120) NOT NULL DEFAULT '',
+  mentor_id VARCHAR(80) NOT NULL DEFAULT '',
+  mentor_name VARCHAR(120) NOT NULL DEFAULT '',
+  mentor_uploaded_at TIMESTAMPTZ,
   student_id VARCHAR(60) NOT NULL DEFAULT '',
   student_email VARCHAR(160) NOT NULL DEFAULT '',
   max_uses INTEGER NOT NULL DEFAULT 1 CHECK (max_uses > 0),
@@ -260,6 +263,10 @@ CREATE TABLE IF NOT EXISTS cbt_test_codes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (test_id, code)
 );
+
+ALTER TABLE cbt_test_codes ADD COLUMN IF NOT EXISTS mentor_id VARCHAR(80) NOT NULL DEFAULT '';
+ALTER TABLE cbt_test_codes ADD COLUMN IF NOT EXISTS mentor_name VARCHAR(120) NOT NULL DEFAULT '';
+ALTER TABLE cbt_test_codes ADD COLUMN IF NOT EXISTS mentor_uploaded_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_cbt_test_codes_lookup
   ON cbt_test_codes (test_id, code, is_active);

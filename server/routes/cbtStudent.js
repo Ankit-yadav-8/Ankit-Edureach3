@@ -1,10 +1,17 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
+import Mentor from "../models/Mentor.js";
+import User from "../models/User.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireBatch } from "../middleware/batchGuard.js";
 import { query, withTransaction } from "../cbt/db.js";
 import { sendAdminIssueAlert } from "../cbt/alerts.js";
-import { hydrateQuestionsWithSignedUrls } from "../cbt/storage.js";
+import {
+  buildAssetPath,
+  createSignedUrl,
+  hydrateQuestionsWithSignedUrls,
+  uploadImageBase64,
+} from "../cbt/storage.js";
 import {
   classifyMasteryStatus,
   evaluateAttemptSnapshot,
@@ -100,13 +107,77 @@ async function fetchTestQuestions(clientOrQuery, testId) {
   return leg.rows;
 }
 
-// ── 1. List Published Tests & Mentor Assignments ─────────────────────────────
+// ── 0. Student CBT Profile, Photo Upload & Mentor Info ──────────────────────
+async function getStudentCbtProfile(batch) {
+  const [userDoc, mentorDoc] = await Promise.all([
+    User.findById(batch.userId).select("photoPath").lean(),
+    batch.studentId
+      ? Mentor.findOne({ students: batch.studentId.toUpperCase(), active: true })
+          .select("name college")
+          .lean()
+      : Promise.resolve(null),
+  ]);
+
+  let photoSignedUrl = "";
+  if (userDoc?.photoPath) {
+    photoSignedUrl = (await createSignedUrl(userDoc.photoPath, 7200).catch(() => "")) || "";
+  }
+
+  return {
+    studentName: batch.name,
+    studentId: batch.studentId,
+    email: batch.email,
+    plan: batch.plan,
+    photoPath: userDoc?.photoPath || "",
+    photoSignedUrl,
+    hasPhoto: Boolean(userDoc?.photoPath),
+    mentorName: mentorDoc?.name || "Campus Point Mentor",
+    mentorCollege: mentorDoc?.college || "",
+  };
+}
+
+router.post("/profile/photo", async (req, res) => {
+  try {
+    const { dataUrl, base64, mimeType } = req.body || {};
+    const payload = dataUrl || base64;
+    if (!payload) return res.status(400).json({ error: "Please select a photo to upload" });
+
+    const dataMimeMatch = String(payload).match(/^data:([^;]+);base64,/i);
+    const resolvedMime = mimeType || dataMimeMatch?.[1] || "image/webp";
+    const storagePath = buildAssetPath({
+      subject: "students",
+      questionId: req.batch.userId,
+      role: "prompt",
+      mimeType: resolvedMime,
+    });
+
+    const uploaded = await uploadImageBase64({
+      dataUrlOrBase64: payload,
+      storagePath,
+      mimeType: resolvedMime,
+    });
+
+    await User.findByIdAndUpdate(req.batch.userId, { photoPath: uploaded.storagePath });
+
+    res.json({
+      photoPath: uploaded.storagePath,
+      photoSignedUrl: uploaded.signedUrl,
+      hasPhoto: true,
+    });
+  } catch (e) {
+    console.error("[cbtStudent/profile/photo]", e.message);
+    res.status(400).json({ error: e.message || "Failed to upload student photo" });
+  }
+});
+
+// ── 1. List Published Tests, Profile & Mentor Assignments ────────────────────
 router.get("/tests", async (req, res) => {
   try {
     const { userId, studentId, email, plan } = req.batch;
     const category = String(req.query.category || "").trim();
 
-    const [testsRes, assignRes] = await Promise.all([
+    const [profile, testsRes, assignRes] = await Promise.all([
+      getStudentCbtProfile(req.batch),
       query(
         `SELECT t.*,
                 (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
@@ -150,10 +221,147 @@ router.get("/tests", async (req, res) => {
       ),
     ]);
 
-    res.json({ tests: testsRes.rows, assignments: assignRes.rows });
+    res.json({
+      profile,
+      tests: testsRes.rows.map((t) => ({
+        ...t,
+        test_number: `CP-${String(t.exam_mode || "JEE").toUpperCase().slice(0, 3)}-${String(t.id).slice(0, 6).toUpperCase()}`,
+      })),
+      assignments: assignRes.rows,
+    });
   } catch (e) {
     console.error("[cbtStudent/tests]", e.message);
     res.status(500).json({ error: "Failed to load available tests" });
+  }
+});
+
+// ── 1b. Pre-Exam Summary & NTA Distribution Breakdown (No Question Leakage) ──
+router.get("/tests/:testId/instructions", async (req, res) => {
+  try {
+    const { testId } = req.params;
+    if (!isUuid(testId)) return res.status(400).json({ error: "Invalid test id" });
+    const { userId, studentId, email, plan } = req.batch;
+
+    const testRes = await query(
+      `SELECT t.*
+       FROM cbt_tests t
+       WHERE t.id = $1
+         AND t.is_published = TRUE
+         AND t.approval_status = 'approved'
+         AND (
+           t.batch_plan = $2
+           OR t.batch_plan = 'all'
+           OR EXISTS (
+             SELECT 1 FROM cbt_test_assignments a
+             WHERE a.test_id = t.id
+               AND (a.student_id = $3 OR (a.student_email <> '' AND a.student_email = $4))
+           )
+         )`,
+      [testId, plan, studentId, email]
+    );
+    if (!testRes.rows.length) {
+      return res.status(404).json({ error: "Approved published test not found for your batch" });
+    }
+    const test = testRes.rows[0];
+
+    const [profile, secRes, metaRes, activeAttRes] = await Promise.all([
+      getStudentCbtProfile(req.batch),
+      query(`SELECT * FROM cbt_sections WHERE test_id = $1 ORDER BY sort_order, name`, [testId]),
+      query(
+        `SELECT tq.section_id,
+                COALESCE(tq.marks_correct, q.marks_correct) AS marks_correct,
+                COALESCE(tq.marks_wrong, q.marks_wrong) AS marks_wrong,
+                COALESCE(tq.partial_marking, q.partial_marking) AS partial_marking,
+                q.subject, q.chapter, q.topic, q.question_type
+         FROM cbt_test_questions tq
+         JOIN cbt_questions q ON q.id = tq.question_id
+         WHERE tq.test_id = $1
+         ORDER BY tq.qno ASC`,
+        [testId]
+      ),
+      query(
+        `SELECT id, attempt_number, started_at, ends_at
+         FROM cbt_attempts
+         WHERE test_id = $1 AND user_id = $2 AND status = 'in_progress'
+         ORDER BY attempt_number DESC
+         LIMIT 1`,
+        [testId, userId]
+      ),
+    ]);
+
+    const rows = metaRes.rows;
+    const secNameById = new Map(secRes.rows.map((s) => [s.id, s.name]));
+
+    const topicMap = new Map();
+    const sectionMap = new Map();
+    const typeLabel = (t) => (t === "numerical" ? "NAT" : t === "multi" ? "MSQ" : "MCQ");
+
+    for (const r of rows) {
+      const sub = r.subject || "General";
+      if (!topicMap.has(sub)) {
+        topicMap.set(sub, { subject: sub, topicSet: new Set(), questions: 0, marks: 0 });
+      }
+      const tb = topicMap.get(sub);
+      tb.questions += 1;
+      tb.marks += Number(r.marks_correct ?? 4);
+      if (r.topic) tb.topicSet.add(r.topic);
+      else if (r.chapter) tb.topicSet.add(r.chapter);
+
+      const secKey = r.section_id || sub;
+      const secTitle = (r.section_id && secNameById.get(r.section_id)) || sub;
+      if (!sectionMap.has(secKey)) {
+        sectionMap.set(secKey, {
+          section: secTitle,
+          questions: 0,
+          marks: 0,
+          types: new Set(),
+          marksCorrect: Number(r.marks_correct ?? 4),
+          marksWrong: Number(r.marks_wrong ?? -1),
+        });
+      }
+      const sb = sectionMap.get(secKey);
+      sb.questions += 1;
+      sb.marks += Number(r.marks_correct ?? 4);
+      sb.types.add(typeLabel(r.question_type));
+    }
+
+    const topicDistribution = Array.from(topicMap.values()).map((t) => ({
+      subject: t.subject,
+      topics: Array.from(t.topicSet).slice(0, 4).join(", ") || "Full Syllabus",
+      questions: t.questions,
+      marks: t.marks,
+    }));
+
+    const detailedBreakdown = Array.from(sectionMap.values()).map((s) => ({
+      section: s.section,
+      questions: s.questions,
+      typeSummary: Array.from(s.types).join(" + "),
+      marks: s.marks,
+      marksCorrect: s.marksCorrect,
+      marksWrong: s.marksWrong,
+    }));
+
+    const firstRow = rows[0];
+    res.json({
+      profile,
+      test: {
+        ...test,
+        question_count: rows.length,
+        test_number: `CP-${String(test.exam_mode || "JEE").toUpperCase().slice(0, 3)}-${String(test.id).slice(0, 6).toUpperCase()}`,
+      },
+      markingScheme: {
+        marksCorrect: Number(firstRow?.marks_correct ?? 4),
+        marksWrong: Number(firstRow?.marks_wrong ?? -1),
+        unattempted: 0,
+        partialMarking: rows.some((r) => r.partial_marking),
+      },
+      topicDistribution,
+      detailedBreakdown,
+      hasActiveAttempt: Boolean(activeAttRes.rows.length),
+    });
+  } catch (e) {
+    console.error("[cbtStudent/instructions]", e.message);
+    res.status(500).json({ error: "Failed to load test instructions" });
   }
 });
 

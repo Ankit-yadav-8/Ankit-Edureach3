@@ -188,3 +188,136 @@ export const apiAdminSendMentorEmail = (adminToken, body) =>
 export const apiReviewColleges   = () => req("/api/reviews/colleges");
 export const apiReviewsForCollege = (college) => req(`/api/reviews?college=${encodeURIComponent(college)}`);
 export const apiCreateReview     = (token, b) => req("/api/reviews", { method: "POST", body: b, token });
+
+// ── CBT Student Portal & NTA Examination Engine ──────────────────────────────
+export const apiCbtTests = (token, plan, category = "") =>
+  req(`/api/cbt/tests${batchQ(plan, category ? `category=${encodeURIComponent(category)}` : "")}`, { token });
+export const apiCbtUploadPhoto = (token, plan, body) =>
+  req(`/api/cbt/profile/photo${batchQ(plan)}`, { method: "POST", body, token });
+export const apiCbtInstructions = (token, testId, plan) =>
+  req(`/api/cbt/tests/${testId}/instructions${batchQ(plan)}`, { token });
+export const apiCbtStartTest = (token, testId, plan, accessCode = "") =>
+  req(`/api/cbt/tests/${testId}/start${batchQ(plan)}`, {
+    method: "POST",
+    body: { access_code: accessCode },
+    token,
+  });
+export const apiCbtSyncAttempt = (token, attemptId, plan, sinceRevision = 0, refresh = false) =>
+  req(
+    `/api/cbt/attempts/${attemptId}/sync${batchQ(
+      plan,
+      `since_revision=${Number(sinceRevision || 0)}${refresh ? "&refresh=1" : ""}`
+    )}`,
+    { token }
+  );
+export const apiCbtAutosaveAnswer = (token, attemptId, plan, body) =>
+  req(`/api/cbt/attempts/${attemptId}/answer${batchQ(plan)}`, { method: "PUT", body, token });
+export const apiCbtSubmitAttempt = (token, attemptId, plan, body) =>
+  req(`/api/cbt/attempts/${attemptId}/submit${batchQ(plan)}`, { method: "POST", body, token });
+export const apiCbtAttempts = (token, plan) =>
+  req(`/api/cbt/attempts${batchQ(plan)}`, { token });
+export const apiCbtAttemptAnalysis = (token, attemptId, plan) =>
+  req(`/api/cbt/attempts/${attemptId}/analysis${batchQ(plan)}`, { token });
+export const apiCbtSaveReflection = (token, attemptId, plan, body) =>
+  req(`/api/cbt/attempts/${attemptId}/reflection${batchQ(plan)}`, { method: "PATCH", body, token });
+export const apiCbtAnnotateAnswer = (token, attemptId, questionId, plan, body) =>
+  req(`/api/cbt/attempts/${attemptId}/answers/${questionId}/annotate${batchQ(plan)}`, {
+    method: "PATCH",
+    body,
+    token,
+  });
+export const apiCbtAnalyticsOverview = (token, plan) =>
+  req(`/api/cbt/analytics/overview${batchQ(plan)}`, { token });
+export const apiCbtMistakeNotebook = (token, plan, filters = {}) => {
+  const qs = Object.entries(filters)
+    .filter(([, v]) => v !== "" && v != null)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join("&");
+  return req(`/api/cbt/mistake-notebook${batchQ(plan, qs)}`, { token });
+};
+export const apiCbtUpdateMistake = (token, entryId, plan, body) =>
+  req(`/api/cbt/mistake-notebook/${entryId}${batchQ(plan)}`, { method: "PATCH", body, token });
+export const apiCbtRetryMistake = (token, entryId, plan, answerPayload) =>
+  req(`/api/cbt/mistake-notebook/${entryId}/retry${batchQ(plan)}`, {
+    method: "POST",
+    body: { answer_payload: answerPayload },
+    token,
+  });
+export const apiCbtReportIssue = (token, plan, body) =>
+  req(`/api/cbt/reports${batchQ(plan)}`, { method: "POST", body, token });
+
+// ── CBT Admin Panel APIs ─────────────────────────────────────────────────────
+export const apiCbtAdminTaxonomy = (adminToken) =>
+  adminReq("/api/cbt/admin/taxonomy", adminToken);
+export const apiCbtAdminCreateChapter = (adminToken, body) =>
+  adminReq("/api/cbt/admin/chapters", adminToken, { method: "POST", body });
+export const apiCbtAdminCreateTopic = (adminToken, body) =>
+  adminReq("/api/cbt/admin/topics", adminToken, { method: "POST", body });
+export const apiCbtAdminUploadAsset = (adminToken, body) =>
+  adminReq("/api/cbt/admin/assets/upload", adminToken, { method: "POST", body });
+export const apiCbtAdminQuestions = (adminToken, filters = {}) => {
+  const qs = new URLSearchParams(
+    Object.entries(filters).filter(([, v]) => v !== "" && v != null)
+  ).toString();
+  return adminReq(`/api/cbt/admin/questions${qs ? `?${qs}` : ""}`, adminToken);
+};
+export const apiCbtAdminCreateQuestion = (adminToken, body) =>
+  adminReq("/api/cbt/admin/questions", adminToken, { method: "POST", body });
+export const apiCbtAdminUpdateQuestion = (adminToken, id, body) =>
+  adminReq(`/api/cbt/admin/questions/${id}`, adminToken, { method: "PATCH", body });
+export const apiCbtAdminDeleteQuestion = (adminToken, id) =>
+  adminReq(`/api/cbt/admin/questions/${id}`, adminToken, { method: "DELETE" });
+
+export const apiCbtAdminTests = (adminToken) =>
+  adminReq("/api/cbt/admin/tests", adminToken);
+export const apiCbtAdminTestDetail = (adminToken, id) =>
+  adminReq(`/api/cbt/admin/tests/${id}`, adminToken);
+export const apiCbtAdminCreateTest = (adminToken, body) =>
+  adminReq("/api/cbt/admin/tests", adminToken, { method: "POST", body });
+export const apiCbtAdminUpdateTest = (adminToken, id, body) =>
+  adminReq(`/api/cbt/admin/tests/${id}`, adminToken, { method: "PATCH", body });
+export const apiCbtAdminAssembleTest = (adminToken, id, body) =>
+  adminReq(`/api/cbt/admin/tests/${id}/questions`, adminToken, { method: "PUT", body });
+export const apiCbtAdminRegradeTest = (adminToken, id) =>
+  adminReq(`/api/cbt/admin/tests/${id}/regrade`, adminToken, { method: "POST", body: {} });
+
+export const apiCbtAdminMentors = (adminToken) =>
+  adminReq("/api/cbt/admin/mentors", adminToken);
+export const apiCbtAdminApproveMentor = (adminToken, mentorId, approved) =>
+  adminReq(`/api/cbt/admin/mentors/${mentorId}/approval`, adminToken, {
+    method: "PATCH",
+    body: { approved },
+  });
+
+export const apiCbtAdminCodes = (adminToken, testId = "") =>
+  adminReq(`/api/cbt/admin/codes${testId ? `?test_id=${encodeURIComponent(testId)}` : ""}`, adminToken);
+export const apiCbtAdminCreateCode = (adminToken, testId, body) =>
+  adminReq(`/api/cbt/admin/tests/${testId}/codes`, adminToken, { method: "POST", body });
+export const apiCbtAdminUpdateCode = (adminToken, codeId, body) =>
+  adminReq(`/api/cbt/admin/codes/${codeId}`, adminToken, { method: "PATCH", body });
+
+export const apiCbtAdminReports = (adminToken, status = "open") =>
+  adminReq(`/api/cbt/admin/reports?status=${encodeURIComponent(status)}`, adminToken);
+export const apiCbtAdminResolveReport = (adminToken, reportId, body) =>
+  adminReq(`/api/cbt/admin/reports/${reportId}`, adminToken, { method: "PATCH", body });
+
+// ── CBT Mentor Portal APIs ───────────────────────────────────────────────────
+export const apiCbtMentorStatus = (token) => req("/api/cbt/mentor/status", { token });
+export const apiCbtMentorTests = (token) => req("/api/cbt/mentor/tests", { token });
+export const apiCbtMentorCodes = (token) => req("/api/cbt/mentor/codes", { token });
+export const apiCbtMentorUploadTestWithCode = (token, body) =>
+  req("/api/cbt/mentor/codes/upload-test", { method: "POST", body, token });
+export const apiCbtMentorCreateCode = (token, testId, body) =>
+  req(`/api/cbt/mentor/tests/${testId}/codes`, { method: "POST", body, token });
+export const apiCbtMentorStudentOverview = (token, studentId) =>
+  req(`/api/cbt/mentor/students/${encodeURIComponent(studentId)}/overview`, { token });
+export const apiCbtMentorAttemptDetail = (token, studentId, attemptId) =>
+  req(`/api/cbt/mentor/students/${encodeURIComponent(studentId)}/attempts/${attemptId}`, { token });
+export const apiCbtMentorAssignTest = (token, studentId, body) =>
+  req(`/api/cbt/mentor/students/${encodeURIComponent(studentId)}/assign`, { method: "POST", body, token });
+export const apiCbtMentorReviewAttempt = (token, studentId, attemptId, body) =>
+  req(`/api/cbt/mentor/students/${encodeURIComponent(studentId)}/attempts/${attemptId}/review`, {
+    method: "PATCH",
+    body,
+    token,
+  });
