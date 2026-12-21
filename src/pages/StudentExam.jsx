@@ -588,7 +588,6 @@ export default function StudentExam() {
           onOpenInstructions={() => setInstructionsModalOpen(true)}
           onOpenPaper={() => setPaperModalOpen(true)}
           onOpenReport={(mode) => setReportModal({ open: true, mode: mode || "portal", question: null })}
-          onRequestSubmit={() => setSubmitModalOpen(true)}
         />
 
         {syncNotice && (
@@ -632,14 +631,23 @@ export default function StudentExam() {
 
           <aside className="cbt-right-pane">
             <StudentInfo profile={profile} variant="sidebar" />
-            <QuestionStatus counts={paletteCounts} />
-            <QuestionPalette
-              sectionLabel={activeSectionObj?.label}
-              questions={activeSectionQuestions}
-              currentQuestionId={currentQuestion?.id}
-              paletteStates={paletteStates}
-              onSelectQuestion={moveToQuestion}
-            />
+            <div className="cbt-palette-card">
+              <div className="cbt-palette-card-head">Question Palette</div>
+              <div className="cbt-palette-split">
+                <div className="cbt-palette-split-legend">
+                  <QuestionStatus counts={paletteCounts} />
+                </div>
+                <div className="cbt-palette-split-nums">
+                  <QuestionPalette
+                    sectionLabel={activeSectionObj?.label}
+                    questions={activeSectionQuestions}
+                    currentQuestionId={currentQuestion?.id}
+                    paletteStates={paletteStates}
+                    onSelectQuestion={moveToQuestion}
+                  />
+                </div>
+              </div>
+            </div>
           </aside>
         </div>
 

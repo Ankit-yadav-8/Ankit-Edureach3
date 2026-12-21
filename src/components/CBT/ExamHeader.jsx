@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertTriangle, BookOpen, Clock, FileText, Hash, LogOut, Search, UserCheck, User } from "lucide-react";
+import { AlertTriangle, BookOpen, Clock, FileText, Hash, Search, UserCheck, User } from "lucide-react";
 
 export function formatHms(totalSeconds) {
   const s = Math.max(0, Math.floor(Number(totalSeconds || 0)));
@@ -21,7 +21,6 @@ export default function ExamHeader({
   onOpenInstructions,
   onOpenPaper,
   onOpenReport,
-  onRequestSubmit,
 }) {
   const isUrgent = remainingSeconds > 0 && remainingSeconds <= 300;
 
@@ -40,40 +39,46 @@ export default function ExamHeader({
         <div className="cbt-topbar-actions">
           <button
             type="button"
-            className="cbt-top-btn cbt-top-btn--warn"
-            onClick={() => onOpenReport("portal")}
-            title="Report portal, timer, or diagram loading issue to admin"
-          >
-            <AlertTriangle size={14} />
-            Report Issue
-          </button>
-          <button
-            type="button"
-            className="cbt-top-btn"
+            className="cbt-top-btn cbt-top-btn--secondary"
             onClick={onCycleZoom}
             title="Adjust question text & diagram zoom"
           >
             <Search size={14} />
-            Zoom {zoomPct}%
+            <span className="cbt-btn-text-desktop">Zoom {zoomPct}%</span>
           </button>
-          <button type="button" className="cbt-top-btn" onClick={onOpenInstructions}>
+          <button
+            type="button"
+            className="cbt-top-btn cbt-top-btn--secondary"
+            onClick={onOpenInstructions}
+            title="View exam instructions"
+          >
             <BookOpen size={14} />
-            Instructions
+            <span className="cbt-btn-text-desktop">Instructions</span>
           </button>
-          <button type="button" className="cbt-top-btn" onClick={onOpenPaper}>
+          <button
+            type="button"
+            className="cbt-top-btn cbt-top-btn--secondary"
+            onClick={onOpenPaper}
+            title="View question paper overview"
+          >
             <FileText size={14} />
-            Question Paper
+            <span className="cbt-btn-text-desktop">Question Paper</span>
           </button>
-          <button type="button" className="cbt-end-btn" onClick={onRequestSubmit}>
-            End Test
-            <LogOut size={14} />
+          <button
+            type="button"
+            className="cbt-report-top-btn"
+            onClick={() => onOpenReport("portal")}
+            title="Report portal, timer, or question issue to admin"
+          >
+            <AlertTriangle size={14} />
+            Report an Issue
           </button>
         </div>
       </div>
 
       <div className="cbt-subbar">
         <div className="cbt-subbar-cell">
-          <User size={16} color="#475569" />
+          <User size={15} color="#475569" style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <div className="cbt-subbar-value">{studentName || "Student"}</div>
             <div className="cbt-subbar-label">{studentId || "CP-STUDENT"}</div>
@@ -81,25 +86,29 @@ export default function ExamHeader({
         </div>
 
         <div className="cbt-subbar-cell">
-          <UserCheck size={16} color="#2563eb" />
+          <UserCheck size={15} color="#2563eb" style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <div className="cbt-subbar-value">{mentorName || "Campus Point Mentor"}</div>
             <div className="cbt-subbar-label">Mentor</div>
           </div>
         </div>
 
-        <div className="cbt-subbar-cell">
-          <Hash size={16} color="#475569" />
+        <div className="cbt-subbar-cell cbt-subbar-cell--testnum">
+          <Hash size={15} color="#475569" style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <div className="cbt-subbar-label">Test Number</div>
             <div className="cbt-subbar-value">{testNumber || "CP-TEST"}</div>
           </div>
         </div>
 
-        <div className="cbt-subbar-cell">
+        <div className="cbt-subbar-cell cbt-subbar-cell--timer">
           <div className={`cbt-timer-pill ${isUrgent ? "" : "cbt-timer-pill--safe"}`}>
-            <Clock size={15} />
-            <span>Time Left : {formatHms(remainingSeconds)}</span>
+            <Clock size={14} style={{ flexShrink: 0 }} />
+            <div>
+              <span className="cbt-timer-label-desktop">Time Left : </span>
+              <span className="cbt-timer-label-mobile">Time Left </span>
+              <span>{formatHms(remainingSeconds)}</span>
+            </div>
           </div>
         </div>
       </div>

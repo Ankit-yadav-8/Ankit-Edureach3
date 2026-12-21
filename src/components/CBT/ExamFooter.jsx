@@ -12,10 +12,10 @@ export default function ExamFooter({
 }) {
   return (
     <footer className="cbt-footer">
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <div className="cbt-footer-group">
         <button type="button" className="cbt-btn" onClick={onMarkReviewNext} disabled={saving}>
           <Bookmark size={14} color="#7c3aed" />
-          Mark for Review &amp; Next
+          <span>Mark for Review &amp; Next</span>
         </button>
 
         <button
@@ -25,18 +25,18 @@ export default function ExamFooter({
           disabled={saving || !hasAnswer}
         >
           <Eraser size={14} color="#64748b" />
-          Clear Response
+          <span>Clear Response</span>
         </button>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <div className="cbt-footer-group">
         <button
           type="button"
           className="cbt-btn cbt-btn--primary"
           onClick={onSaveNext}
           disabled={saving}
         >
-          {isLastQuestion ? "Save Response" : "Save & Next"}
+          <span>{isLastQuestion ? "Save Response" : "Save & Next"}</span>
           <ArrowRight size={14} />
         </button>
 
@@ -47,7 +47,7 @@ export default function ExamFooter({
           disabled={saving}
         >
           <Check size={15} />
-          Submit
+          <span>Submit</span>
         </button>
       </div>
     </footer>

@@ -97,6 +97,35 @@ export default function QuestionPanel({
       </div>
 
       <div className="cbt-qscroll" style={{ fontSize: `${15 * fontScale}px` }}>
+        {question.difficulty ? (
+          <div style={{ marginBottom: 10 }}>
+            <span
+              style={{
+                display: "inline-block",
+                fontSize: 11.5,
+                fontWeight: 700,
+                textTransform: "capitalize",
+                padding: "2px 9px",
+                borderRadius: 4,
+                background:
+                  question.difficulty === "hard"
+                    ? "#fef3c7"
+                    : question.difficulty === "easy"
+                      ? "#dcfce7"
+                      : "#e0f2fe",
+                color:
+                  question.difficulty === "hard"
+                    ? "#b45309"
+                    : question.difficulty === "easy"
+                      ? "#15803d"
+                      : "#0369a1",
+              }}
+            >
+              {question.difficulty}
+            </span>
+          </div>
+        ) : null}
+
         <div className="cbt-question-stem">
           <MathText text={question.prompt_latex} />
         </div>
