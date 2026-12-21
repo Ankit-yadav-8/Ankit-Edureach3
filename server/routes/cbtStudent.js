@@ -447,7 +447,6 @@ router.post("/tests/:testId/start", startCodeLimiter, async (req, res) => {
                AND UPPER(code) = $2
                AND is_active = TRUE
                AND (expires_at IS NULL OR expires_at > NOW())
-               AND used_count < max_uses
                AND (student_id = '' OR UPPER(student_id) = UPPER($3))
              ORDER BY created_at DESC
              LIMIT 1
@@ -464,12 +463,24 @@ router.post("/tests/:testId/start", startCodeLimiter, async (req, res) => {
           }
           verifiedCode = codeRes.rows[0];
 
-          await client.query(
-            `UPDATE cbt_test_codes
-             SET used_count = used_count + 1
-             WHERE id = $1`,
-            [verifiedCode.id]
+          const prevUsedByStudent = await client.query(
+            `SELECT 1 FROM cbt_attempts WHERE access_code_id = $1 AND user_id = $2 LIMIT 1`,
+            [verifiedCode.id, userId]
           );
+
+          if (!prevUsedByStudent.rows.length) {
+            if (verifiedCode.used_count >= verifiedCode.max_uses) {
+              return {
+                error: 403,
+                code: "ACCESS_CODE_LIMIT",
+                message: "This access code has reached its maximum number of students.",
+              };
+            }
+            await client.query(
+              `UPDATE cbt_test_codes SET used_count = used_count + 1 WHERE id = $1`,
+              [verifiedCode.id]
+            );
+          }
         }
 
         const numRes = await client.query(
@@ -731,13 +742,18 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
       const attempt = attRes.rows[0];
       if (attempt.status === "submitted") return { alreadySubmitted: true, attempt };
 
-      // Flush any last-second unsaved answers from submit payload (still evaluated strictly server-side)
+      // Batch-flush any last-second unsaved answers in a single SQL statement
+      const validBulkMap = new Map();
       for (const a of bulkAnswers) {
-        if (!isUuid(a?.question_id)) continue;
+        if (isUuid(a?.question_id)) validBulkMap.set(String(a.question_id), a);
+      }
+      const validBulk = Array.from(validBulkMap.values());
+      if (validBulk.length > 0) {
         await client.query(
           `INSERT INTO cbt_attempt_answers
-             (attempt_id, question_id, answer_payload, palette_state, time_spent_seconds, updated_at)
-           VALUES ($1, $2, $3::jsonb, $4, $5, NOW())
+             (attempt_id, question_id, answer_payload, palette_state, time_spent_seconds, first_answer, updated_at)
+           SELECT $1, u.qid, u.ans, u.pal, u.sec, u.ans, NOW()
+           FROM UNNEST($2::uuid[], $3::jsonb[], $4::text[], $5::int[]) AS u(qid, ans, pal, sec)
            ON CONFLICT (attempt_id, question_id) DO UPDATE SET
              answer_payload = COALESCE(EXCLUDED.answer_payload, cbt_attempt_answers.answer_payload),
              palette_state = EXCLUDED.palette_state,
@@ -746,18 +762,23 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
              updated_at = NOW()`,
           [
             attemptId,
-            a.question_id,
-            a.answer_payload == null ? null : JSON.stringify(a.answer_payload),
-            a.palette_state || "not_answered",
-            Math.max(0, Number(a.time_spent_seconds || 0)),
+            validBulk.map((a) => a.question_id),
+            validBulk.map((a) => (a.answer_payload == null ? null : JSON.stringify(a.answer_payload))),
+            validBulk.map((a) => String(a.palette_state || "not_answered")),
+            validBulk.map((a) => Math.max(0, Math.round(Number(a.time_spent_seconds || 0)))),
           ]
         );
       }
 
-      const [questions, answerRowsRes] = await Promise.all([
+      const [testMetaRes, questions, answerRowsRes] = await Promise.all([
+        client.query(`SELECT category, exam_mode FROM cbt_tests WHERE id = $1`, [attempt.test_id]),
         fetchTestQuestions(client, attempt.test_id),
         client.query(`SELECT * FROM cbt_attempt_answers WHERE attempt_id = $1`, [attemptId]),
       ]);
+      const testMeta = testMetaRes.rows[0] || { category: "chapter", exam_mode: "jee_main" };
+      const isFullSyllabusJee =
+        testMeta.category === "full" &&
+        (testMeta.exam_mode === "jee_main" || testMeta.exam_mode === "jee_advanced");
 
       const evaluation = evaluateAttemptSnapshot({
         questions,
@@ -769,14 +790,21 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
         Number(req.body?.total_elapsed_seconds || 0)
       );
 
-      // Update per-question graded outcomes
-      for (const ea of evaluation.evaluatedAnswers) {
+      // Batch update all per-question graded outcomes in ONE query
+      const eaList = evaluation.evaluatedAnswers;
+      if (eaList.length > 0) {
         await client.query(
           `INSERT INTO cbt_attempt_answers
              (attempt_id, question_id, answer_payload, palette_state, time_spent_seconds,
               ideal_time_seconds, time_efficiency, visit_count, answer_change_count,
               first_answer, answer_switch_outcome, awarded_marks, outcome, mistake_tag, updated_at)
-           VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, NOW())
+           SELECT $1, u.qid, u.ans, u.pal, u.sec, u.ideal, u.eff, u.vis, u.chg,
+                  u.first_ans, u.sw, u.marks, u.outc, u.mtag, NOW()
+           FROM UNNEST(
+             $2::uuid[], $3::jsonb[], $4::text[], $5::int[], $6::int[],
+             $7::text[], $8::int[], $9::int[], $10::jsonb[], $11::text[],
+             $12::numeric[], $13::text[], $14::text[]
+           ) AS u(qid, ans, pal, sec, ideal, eff, vis, chg, first_ans, sw, marks, outc, mtag)
            ON CONFLICT (attempt_id, question_id) DO UPDATE SET
              ideal_time_seconds = EXCLUDED.ideal_time_seconds,
              time_efficiency = EXCLUDED.time_efficiency,
@@ -786,23 +814,26 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
              updated_at = NOW()`,
           [
             attemptId,
-            ea.question_id,
-            ea.answer_payload === null ? null : JSON.stringify(ea.answer_payload),
-            ea.palette_state,
-            ea.time_spent_seconds,
-            ea.ideal_time_seconds,
-            ea.time_efficiency,
-            ea.visit_count,
-            ea.answer_change_count,
-            ea.first_answer === null ? null : JSON.stringify(ea.first_answer),
-            ea.answer_switch_outcome,
-            ea.awarded_marks,
-            ea.outcome,
-            ea.mistake_tag,
+            eaList.map((e) => e.question_id),
+            eaList.map((e) => (e.answer_payload === null ? null : JSON.stringify(e.answer_payload))),
+            eaList.map((e) => e.palette_state),
+            eaList.map((e) => Math.round(e.time_spent_seconds)),
+            eaList.map((e) => Math.round(e.ideal_time_seconds)),
+            eaList.map((e) => e.time_efficiency),
+            eaList.map((e) => Math.round(e.visit_count)),
+            eaList.map((e) => Math.round(e.answer_change_count)),
+            eaList.map((e) => (e.first_answer === null ? null : JSON.stringify(e.first_answer))),
+            eaList.map((e) => e.answer_switch_outcome),
+            eaList.map((e) => e.awarded_marks),
+            eaList.map((e) => e.outcome),
+            eaList.map((e) => e.mistake_tag || ""),
           ]
         );
+      }
 
-        // Auto-enroll wrong, partial, overtime_correct, or wasted_skip into persistent Mistake Notebook
+      // Batch upsert persistent Mistake Notebook entries in ONE query
+      const nbRows = [];
+      for (const ea of eaList) {
         let entryReason = null;
         let severity = "medium";
         if (ea.outcome === "wrong") {
@@ -818,48 +849,54 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
           entryReason = "wasted_skip";
           severity = "medium";
         }
-
-        if (entryReason) {
-          await client.query(
-            `INSERT INTO cbt_mistake_notebook
-               (user_id, student_id, question_id, source_attempt_id, source_test_id,
-                subject_id, chapter_id, topic_id, subject, chapter, topic,
-                entry_reason, severity, review_status, repeat_mistake_count, next_review_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'pending', 1, NOW() + INTERVAL '1 day', NOW())
-             ON CONFLICT (user_id, question_id) DO UPDATE SET
-               source_attempt_id = EXCLUDED.source_attempt_id,
-               source_test_id = EXCLUDED.source_test_id,
-               entry_reason = EXCLUDED.entry_reason,
-               severity = CASE
-                 WHEN cbt_mistake_notebook.repeat_mistake_count >= 1 OR EXCLUDED.severity = 'high' THEN 'high'
-                 ELSE EXCLUDED.severity
-               END,
-               review_status = 'pending',
-               repeat_mistake_count = cbt_mistake_notebook.repeat_mistake_count + 1,
-               next_review_at = NOW() + INTERVAL '1 day',
-               mastered_at = NULL,
-               updated_at = NOW()`,
-            [
-              userId,
-              studentId,
-              ea.question_id,
-              attemptId,
-              attempt.test_id,
-              ea.subject_id,
-              ea.chapter_id,
-              ea.topic_id,
-              ea.subject,
-              ea.chapter,
-              ea.topic,
-              entryReason,
-              severity,
-            ]
-          );
-        }
+        if (entryReason) nbRows.push({ ...ea, entryReason, severity });
+      }
+      if (nbRows.length > 0) {
+        await client.query(
+          `INSERT INTO cbt_mistake_notebook
+             (user_id, student_id, question_id, source_attempt_id, source_test_id,
+              subject_id, chapter_id, topic_id, subject, chapter, topic,
+              entry_reason, severity, review_status, repeat_mistake_count, next_review_at, updated_at)
+           SELECT $1, $2, u.qid, $3, $4, u.sid, u.cid, u.tid, u.sub, u.ch, u.tp,
+                  u.reason, u.sev, 'pending', 1, NOW() + INTERVAL '1 day', NOW()
+           FROM UNNEST(
+             $5::uuid[], $6::uuid[], $7::uuid[], $8::uuid[],
+             $9::text[], $10::text[], $11::text[], $12::text[], $13::text[]
+           ) AS u(qid, sid, cid, tid, sub, ch, tp, reason, sev)
+           ON CONFLICT (user_id, question_id) DO UPDATE SET
+             source_attempt_id = EXCLUDED.source_attempt_id,
+             source_test_id = EXCLUDED.source_test_id,
+             entry_reason = EXCLUDED.entry_reason,
+             severity = CASE
+               WHEN cbt_mistake_notebook.repeat_mistake_count >= 1 OR EXCLUDED.severity = 'high' THEN 'high'
+               ELSE EXCLUDED.severity
+             END,
+             review_status = 'pending',
+             repeat_mistake_count = cbt_mistake_notebook.repeat_mistake_count + 1,
+             next_review_at = NOW() + INTERVAL '1 day',
+             mastered_at = NULL,
+             updated_at = NOW()`,
+          [
+            userId,
+            studentId,
+            attemptId,
+            attempt.test_id,
+            nbRows.map((r) => r.question_id),
+            nbRows.map((r) => r.subject_id || null),
+            nbRows.map((r) => r.chapter_id || null),
+            nbRows.map((r) => r.topic_id || null),
+            nbRows.map((r) => r.subject || ""),
+            nbRows.map((r) => r.chapter || ""),
+            nbRows.map((r) => r.topic || ""),
+            nbRows.map((r) => r.entryReason),
+            nbRows.map((r) => r.severity),
+          ]
+        );
       }
 
-      // Persist per-attempt normalized topic & time analytics
-      for (const tRow of evaluation.topicStatsRows) {
+      // Batch upsert per-attempt AND cumulative student topic stats in TWO queries
+      const tRows = evaluation.topicStatsRows;
+      if (tRows.length > 0) {
         await client.query(
           `INSERT INTO cbt_attempt_topic_stats
              (attempt_id, test_id, user_id, subject_id, chapter_id, topic_id,
@@ -867,7 +904,16 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
               wrong_count, skipped_count, marks_obtained, max_marks, accuracy_pct,
               total_time_seconds, avg_time_seconds, ideal_time_seconds,
               overtime_count, silly_error_count, conceptual_gap_count, topic_status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+           SELECT $1, $2, $3, u.sid, u.cid, u.tid, u.sub, u.ch, u.tp,
+                  u.tq, u.cc, u.pc, u.wc, u.sc, u.mo, u.mm, u.acc,
+                  u.tts, u.ats, u.its, u.oc, u.sec_err, u.cgc, u.tstat
+           FROM UNNEST(
+             $4::uuid[], $5::uuid[], $6::uuid[], $7::text[], $8::text[], $9::text[],
+             $10::int[], $11::int[], $12::int[], $13::int[], $14::int[],
+             $15::numeric[], $16::numeric[], $17::numeric[],
+             $18::int[], $19::numeric[], $20::int[],
+             $21::int[], $22::int[], $23::int[], $24::text[]
+           ) AS u(sid, cid, tid, sub, ch, tp, tq, cc, pc, wc, sc, mo, mm, acc, tts, ats, its, oc, sec_err, cgc, tstat)
            ON CONFLICT (attempt_id, subject, chapter, topic) DO UPDATE SET
              total_questions = EXCLUDED.total_questions,
              correct_count = EXCLUDED.correct_count,
@@ -886,48 +932,29 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
             attemptId,
             attempt.test_id,
             userId,
-            tRow.subject_id,
-            tRow.chapter_id,
-            tRow.topic_id,
-            tRow.subject,
-            tRow.chapter,
-            tRow.topic,
-            tRow.total_questions,
-            tRow.correct_count,
-            tRow.partial_count,
-            tRow.wrong_count,
-            tRow.skipped_count,
-            tRow.marks_obtained,
-            tRow.max_marks,
-            tRow.accuracy_pct,
-            tRow.total_time_seconds,
-            tRow.avg_time_seconds,
-            tRow.ideal_time_seconds,
-            tRow.overtime_count,
-            tRow.silly_error_count,
-            tRow.conceptual_gap_count,
-            tRow.topic_status,
+            tRows.map((t) => t.subject_id || null),
+            tRows.map((t) => t.chapter_id || null),
+            tRows.map((t) => t.topic_id || null),
+            tRows.map((t) => t.subject || ""),
+            tRows.map((t) => t.chapter || ""),
+            tRows.map((t) => t.topic || "General"),
+            tRows.map((t) => t.total_questions),
+            tRows.map((t) => t.correct_count),
+            tRows.map((t) => t.partial_count),
+            tRows.map((t) => t.wrong_count),
+            tRows.map((t) => t.skipped_count),
+            tRows.map((t) => t.marks_obtained),
+            tRows.map((t) => t.max_marks),
+            tRows.map((t) => t.accuracy_pct),
+            tRows.map((t) => t.total_time_seconds),
+            tRows.map((t) => t.avg_time_seconds),
+            tRows.map((t) => t.ideal_time_seconds),
+            tRows.map((t) => t.overtime_count),
+            tRows.map((t) => t.silly_error_count),
+            tRows.map((t) => t.conceptual_gap_count),
+            tRows.map((t) => t.topic_status),
           ]
         );
-
-        // Update cumulative student topic mastery
-        const prevTopic = await client.query(
-          `SELECT * FROM cbt_student_topic_stats
-           WHERE user_id = $1 AND subject = $2 AND chapter = $3 AND topic = $4`,
-          [userId, tRow.subject, tRow.chapter, tRow.topic]
-        );
-        const cur = prevTopic.rows[0];
-        const newTotal = (cur?.total_questions || 0) + tRow.total_questions;
-        const newCorrect = (cur?.correct_count || 0) + tRow.correct_count;
-        const newPartial = (cur?.partial_count || 0) + tRow.partial_count;
-        const newWrong = (cur?.wrong_count || 0) + tRow.wrong_count;
-        const newSkipped = (cur?.skipped_count || 0) + tRow.skipped_count;
-        const newTime = (cur?.total_time_seconds || 0) + tRow.total_time_seconds;
-        const newOvertime = (cur?.overtime_count || 0) + tRow.overtime_count;
-        const newAttempted = newCorrect + newPartial + newWrong;
-        const cumAcc = newAttempted > 0 ? Math.round((newCorrect / newAttempted) * 10000) / 100 : 0;
-        const avgTime = newTotal > 0 ? Math.round((newTime / newTotal) * 100) / 100 : 0;
-        const mastery = classifyMasteryStatus(cumAcc, newAttempted);
 
         await client.query(
           `INSERT INTO cbt_student_topic_stats
@@ -935,60 +962,106 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
               subject, chapter, topic, total_questions, correct_count, partial_count,
               wrong_count, skipped_count, total_time_seconds, avg_time_seconds,
               overtime_count, accuracy_pct, mastery_status, last_attempted_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW())
+           SELECT $1, $2, u.sid, u.cid, u.tid, u.sub, u.ch, u.tp,
+                  u.tq, u.cc, u.pc, u.wc, u.sc, u.tts, u.ats, u.oc, u.acc, u.mstat, NOW()
+           FROM UNNEST(
+             $3::uuid[], $4::uuid[], $5::uuid[], $6::text[], $7::text[], $8::text[],
+             $9::int[], $10::int[], $11::int[], $12::int[], $13::int[],
+             $14::int[], $15::numeric[], $16::int[], $17::numeric[], $18::text[]
+           ) AS u(sid, cid, tid, sub, ch, tp, tq, cc, pc, wc, sc, tts, ats, oc, acc, mstat)
            ON CONFLICT (user_id, subject, chapter, topic) DO UPDATE SET
-             total_questions = EXCLUDED.total_questions,
-             correct_count = EXCLUDED.correct_count,
-             partial_count = EXCLUDED.partial_count,
-             wrong_count = EXCLUDED.wrong_count,
-             skipped_count = EXCLUDED.skipped_count,
-             total_time_seconds = EXCLUDED.total_time_seconds,
-             avg_time_seconds = EXCLUDED.avg_time_seconds,
-             overtime_count = EXCLUDED.overtime_count,
-             accuracy_pct = EXCLUDED.accuracy_pct,
-             mastery_status = EXCLUDED.mastery_status,
+             total_questions = cbt_student_topic_stats.total_questions + EXCLUDED.total_questions,
+             correct_count = cbt_student_topic_stats.correct_count + EXCLUDED.correct_count,
+             partial_count = cbt_student_topic_stats.partial_count + EXCLUDED.partial_count,
+             wrong_count = cbt_student_topic_stats.wrong_count + EXCLUDED.wrong_count,
+             skipped_count = cbt_student_topic_stats.skipped_count + EXCLUDED.skipped_count,
+             total_time_seconds = cbt_student_topic_stats.total_time_seconds + EXCLUDED.total_time_seconds,
+             overtime_count = cbt_student_topic_stats.overtime_count + EXCLUDED.overtime_count,
+             avg_time_seconds = ROUND(
+               (cbt_student_topic_stats.total_time_seconds + EXCLUDED.total_time_seconds)::numeric
+               / NULLIF(cbt_student_topic_stats.total_questions + EXCLUDED.total_questions, 0), 2
+             ),
+             accuracy_pct = COALESCE(ROUND(
+               100.0 * (cbt_student_topic_stats.correct_count + EXCLUDED.correct_count)
+               / NULLIF(
+                   (cbt_student_topic_stats.correct_count + EXCLUDED.correct_count)
+                   + (cbt_student_topic_stats.partial_count + EXCLUDED.partial_count)
+                   + (cbt_student_topic_stats.wrong_count + EXCLUDED.wrong_count), 0
+                 ), 2
+             ), 0),
+             mastery_status = CASE
+               WHEN (
+                 (cbt_student_topic_stats.correct_count + EXCLUDED.correct_count)
+                 + (cbt_student_topic_stats.partial_count + EXCLUDED.partial_count)
+                 + (cbt_student_topic_stats.wrong_count + EXCLUDED.wrong_count)
+               ) = 0 THEN 'average'
+               WHEN (
+                 100.0 * (cbt_student_topic_stats.correct_count + EXCLUDED.correct_count)
+                 / (
+                   (cbt_student_topic_stats.correct_count + EXCLUDED.correct_count)
+                   + (cbt_student_topic_stats.partial_count + EXCLUDED.partial_count)
+                   + (cbt_student_topic_stats.wrong_count + EXCLUDED.wrong_count)
+                 )
+               ) >= 75 THEN 'strong'
+               WHEN (
+                 100.0 * (cbt_student_topic_stats.correct_count + EXCLUDED.correct_count)
+                 / (
+                   (cbt_student_topic_stats.correct_count + EXCLUDED.correct_count)
+                   + (cbt_student_topic_stats.partial_count + EXCLUDED.partial_count)
+                   + (cbt_student_topic_stats.wrong_count + EXCLUDED.wrong_count)
+                 )
+               ) >= 45 THEN 'average'
+               ELSE 'weak'
+             END,
              last_attempted_at = NOW()`,
           [
             userId,
             studentId,
-            tRow.subject_id,
-            tRow.chapter_id,
-            tRow.topic_id,
-            tRow.subject,
-            tRow.chapter,
-            tRow.topic,
-            newTotal,
-            newCorrect,
-            newPartial,
-            newWrong,
-            newSkipped,
-            newTime,
-            avgTime,
-            newOvertime,
-            cumAcc,
-            mastery,
+            tRows.map((t) => t.subject_id || null),
+            tRows.map((t) => t.chapter_id || null),
+            tRows.map((t) => t.topic_id || null),
+            tRows.map((t) => t.subject || ""),
+            tRows.map((t) => t.chapter || ""),
+            tRows.map((t) => t.topic || "General"),
+            tRows.map((t) => t.total_questions),
+            tRows.map((t) => t.correct_count),
+            tRows.map((t) => t.partial_count),
+            tRows.map((t) => t.wrong_count),
+            tRows.map((t) => t.skipped_count),
+            tRows.map((t) => t.total_time_seconds),
+            tRows.map((t) => t.avg_time_seconds),
+            tRows.map((t) => t.overtime_count),
+            tRows.map((t) => t.accuracy_pct),
+            tRows.map((t) => t.topic_status),
           ]
         );
       }
 
-      // Compute cohort rank & percentile among submitted attempts for this test
-      const cohortRes = await client.query(
-        `SELECT COUNT(*) FILTER (WHERE score < $2)::int AS lower_count,
-                COUNT(*) FILTER (WHERE score > $2)::int AS higher_count,
-                COUNT(*)::int AS total_prev,
-                AVG(score) AS avg_prev,
-                MAX(score) AS top_prev
-         FROM cbt_attempts
-         WHERE test_id = $1 AND status = 'submitted' AND id <> $3`,
-        [attempt.test_id, evaluation.score, attemptId]
-      );
-      const cohort = cohortRes.rows[0];
-      const totalSubmitted = (cohort?.total_prev || 0) + 1;
-      const percentile =
-        totalSubmitted > 1
-          ? Math.round((((cohort?.lower_count || 0) + 0.5) / totalSubmitted) * 10000) / 100
-          : 100;
-      const cohortRank = (cohort?.higher_count || 0) + 1;
+      // Rank & percentile computed ONLY for full-syllabus JEE Main / JEE Advanced
+      // using ONE best score per distinct OTHER student (never counting re-attempts as separate students).
+      let percentile = null;
+      let cohortRank = null;
+      if (isFullSyllabusJee) {
+        const cohortRes = await client.query(
+          `SELECT COUNT(*) FILTER (WHERE best_score < $2)::int AS lower_count,
+                  COUNT(*) FILTER (WHERE best_score > $2)::int AS higher_count,
+                  COUNT(*)::int AS other_students
+           FROM (
+             SELECT user_id, MAX(score) AS best_score
+             FROM cbt_attempts
+             WHERE test_id = $1 AND status = 'submitted' AND user_id <> $3
+             GROUP BY user_id
+           ) peers`,
+          [attempt.test_id, evaluation.score, userId]
+        );
+        const cohort = cohortRes.rows[0];
+        const totalStudents = (cohort?.other_students || 0) + 1;
+        percentile =
+          totalStudents > 1
+            ? Math.round((((cohort?.lower_count || 0) + 0.5) / totalStudents) * 10000) / 100
+            : 100;
+        cohortRank = (cohort?.higher_count || 0) + 1;
+      }
 
       const updAttempt = await client.query(
         `UPDATE cbt_attempts SET
@@ -1038,18 +1111,22 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
         ]
       );
 
-      // Update aggregate stats on cbt_tests & cbt_test_questions
+      // Update aggregate stats on cbt_tests (unique students) & cbt_test_questions
       await client.query(
         `UPDATE cbt_tests t SET
            avg_score = sub.avg_s,
            top_score = sub.max_s,
            total_attempts_count = sub.cnt
          FROM (
-           SELECT COALESCE(AVG(score), 0)::numeric(8,2) AS avg_s,
-                  COALESCE(MAX(score), 0)::numeric(8,2) AS max_s,
+           SELECT COALESCE(AVG(best_s), 0)::numeric(8,2) AS avg_s,
+                  COALESCE(MAX(best_s), 0)::numeric(8,2) AS max_s,
                   COUNT(*)::int AS cnt
-           FROM cbt_attempts
-           WHERE test_id = $1 AND status = 'submitted'
+           FROM (
+             SELECT user_id, MAX(score) AS best_s
+             FROM cbt_attempts
+             WHERE test_id = $1 AND status = 'submitted'
+             GROUP BY user_id
+           ) per_student
          ) sub
          WHERE t.id = $1`,
         [attempt.test_id]
@@ -1118,7 +1195,7 @@ router.get("/attempts/:attemptId/analysis", async (req, res) => {
     if (!isUuid(attemptId)) return res.status(400).json({ error: "Invalid attempt id" });
 
     const attRes = await query(
-      `SELECT a.*, t.title AS test_title, t.exam_mode, t.duration_minutes,
+      `SELECT a.*, t.title AS test_title, t.category, t.exam_mode, t.duration_minutes,
               t.avg_score AS test_avg_score, t.top_score AS test_top_score,
               t.total_attempts_count AS test_total_attempts
        FROM cbt_attempts a

@@ -358,8 +358,9 @@ router.get("/codes", async (req, res) => {
     const assignedIds = (req.mentor.students || []).map((s) => String(s).toUpperCase());
     const r = await query(
       `SELECT c.*, t.title AS test_title, t.batch_plan, t.duration_minutes, t.total_marks,
-              t.is_published, t.approval_status,
-              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count
+              t.is_published, t.approval_status, t.category, t.exam_mode,
+              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
+              (SELECT COUNT(DISTINCT a.user_id)::int FROM cbt_attempts a WHERE a.access_code_id = c.id) AS unique_students_count
        FROM cbt_test_codes c
        JOIN cbt_tests t ON t.id = c.test_id
        WHERE (c.mentor_id = $1)
@@ -534,7 +535,7 @@ router.get("/students/:studentId/overview", async (req, res) => {
 
     const [attemptsRes, topicsRes, mistakeRes, assignmentsRes] = await Promise.all([
       query(
-        `SELECT a.id, a.test_id, t.title AS test_title, t.exam_mode, a.score, a.max_marks,
+        `SELECT a.id, a.test_id, a.attempt_number, t.title AS test_title, t.category, t.exam_mode, a.score, a.max_marks,
                 a.accuracy_pct, a.percentile, a.cohort_rank, a.correct_count, a.wrong_count,
                 a.skipped_count, a.time_spent_seconds, a.submitted_at, a.mentor_feedback, a.reviewed_at
          FROM cbt_attempts a
@@ -591,7 +592,9 @@ router.get("/students/:studentId/attempts/:attemptId", async (req, res) => {
     if (!enr) return res.status(404).json({ error: "Student not found" });
 
     const attRes = await query(
-      `SELECT a.*, t.title AS test_title, t.exam_mode, t.avg_score AS test_avg_score, t.top_score AS test_top_score
+      `SELECT a.*, t.title AS test_title, t.category, t.exam_mode, t.duration_minutes,
+              t.avg_score AS test_avg_score, t.top_score AS test_top_score,
+              t.total_attempts_count AS test_total_attempts
        FROM cbt_attempts a
        JOIN cbt_tests t ON t.id = a.test_id
        WHERE a.id = $1 AND a.status = 'submitted' AND (a.student_id = $2 OR a.student_email = $3)`,

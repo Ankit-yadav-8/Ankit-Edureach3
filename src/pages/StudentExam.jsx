@@ -82,6 +82,7 @@ export default function StudentExam() {
   const [assignments, setAssignments] = useState([]);
   const [attempts, setAttempts] = useState([]);
   const [mistakes, setMistakes] = useState([]);
+  const [mistakesLoaded, setMistakesLoaded] = useState(false);
   const [retryInputs, setRetryInputs] = useState({});
   const [retryFeedback, setRetryFeedback] = useState({});
   const [testSearch, setTestSearch] = useState("");
@@ -138,6 +139,17 @@ export default function StudentExam() {
     testRevision,
   };
 
+  const loadMistakes = useCallback(async () => {
+    if (!token) return;
+    try {
+      const nbData = await apiCbtMistakeNotebook(token, urlPlan);
+      setMistakes(nbData.entries || []);
+      setMistakesLoaded(true);
+    } catch {
+      // Soft fail so main dashboard never blocks
+    }
+  }, [token, urlPlan]);
+
   const loadDashboard = useCallback(async () => {
     if (!token) {
       setLoadingDash(false);
@@ -146,16 +158,14 @@ export default function StudentExam() {
     setLoadingDash(true);
     setDashError("");
     try {
-      const [tData, attData, nbData] = await Promise.all([
+      const [tData, attData] = await Promise.all([
         apiCbtTests(token, urlPlan),
         apiCbtAttempts(token, urlPlan),
-        apiCbtMistakeNotebook(token, urlPlan),
       ]);
       setProfile(tData.profile || null);
       setTests(tData.tests || []);
       setAssignments(tData.assignments || []);
       setAttempts(attData.attempts || []);
-      setMistakes(nbData.entries || []);
     } catch (e) {
       setDashError(e?.message || "Could not load CBT Test Portal");
     } finally {
@@ -327,6 +337,29 @@ export default function StudentExam() {
       setRemainingSeconds(Number(session.timer?.remaining_seconds ?? Math.max(0, Math.floor((ends - Date.now()) / 1000))));
       activeStartRef.current = Date.now();
       setView("exam");
+
+      // Preload all question and option diagram signed URLs in the background for instant navigation
+      if (typeof window !== "undefined") {
+        const urls = [];
+        for (const q of qs) {
+          if (Array.isArray(q.prompt_images)) {
+            for (const im of q.prompt_images) {
+              if (im?.signed_url) urls.push(im.signed_url);
+            }
+          }
+          if (q.prompt_image_url) urls.push(q.prompt_image_url);
+          if (Array.isArray(q.options)) {
+            for (const opt of q.options) {
+              if (opt?.signed_url) urls.push(opt.signed_url);
+            }
+          }
+        }
+        urls.slice(0, 120).forEach((u) => {
+          const img = new window.Image();
+          img.decoding = "async";
+          img.src = u;
+        });
+      }
     } catch (e) {
       setStartError(e?.message || "Could not start test");
     } finally {
@@ -344,38 +377,35 @@ export default function StudentExam() {
     return updated;
   }, []);
 
-  // ── Persist Single Question State to PostgreSQL ──────────────────────────
+  // ── Persist Single Question State to PostgreSQL (Non-Blocking Background) ──
   const persistQuestion = useCallback(
-    async (q, overrideAns, overridePalette, eventType = "save_answer", visitInc = 0) => {
+    (q, overrideAns, overridePalette, eventType = "save_answer", visitInc = 0, secsOverride = null) => {
       const attempt = stateRef.current.examAttempt;
       if (!attempt?.id || !q?.id) return;
 
       const secs =
-        q.id === stateRef.current.activeQId
-          ? flushCurrentQuestionSeconds(q.id)
-          : Number(stateRef.current.timeSpent[q.id] || 0);
+        secsOverride !== null
+          ? secsOverride
+          : q.id === stateRef.current.activeQId
+            ? flushCurrentQuestionSeconds(q.id)
+            : Number(stateRef.current.timeSpent[q.id] || 0);
 
       const totalElapsed = Math.max(
         0,
         Math.floor((Date.now() - new Date(attempt.started_at || Date.now()).getTime()) / 1000)
       );
 
-      setSavingAnswer(true);
-      try {
-        await apiCbtAutosaveAnswer(token, attempt.id, urlPlan, {
-          question_id: q.id,
-          answer_payload: overrideAns === undefined ? stateRef.current.answers[q.id] ?? null : overrideAns,
-          palette_state: overridePalette || stateRef.current.paletteStates[q.id] || "not_answered",
-          time_spent_seconds: secs,
-          event_type: eventType,
-          elapsed_seconds: totalElapsed,
-          visit_increment: visitInc,
-        });
-      } catch {
-        // Resilient: local state remains intact; final submit flushes all responses too
-      } finally {
-        setSavingAnswer(false);
-      }
+      apiCbtAutosaveAnswer(token, attempt.id, urlPlan, {
+        question_id: q.id,
+        answer_payload: overrideAns === undefined ? stateRef.current.answers[q.id] ?? null : overrideAns,
+        palette_state: overridePalette || stateRef.current.paletteStates[q.id] || "not_answered",
+        time_spent_seconds: secs,
+        event_type: eventType,
+        elapsed_seconds: totalElapsed,
+        visit_increment: visitInc,
+      }).catch(() => {
+        // Resilient: local state remains intact; final submit flushes all responses in one batch
+      });
     },
     [token, urlPlan, flushCurrentQuestionSeconds]
   );
@@ -475,28 +505,33 @@ export default function StudentExam() {
     };
   }, [view, runLiveSync]);
 
-  // ── Question Navigation & Immediate Palette Updates ──────────────────────
+  // ── Question Navigation & Immediate Palette Updates (0ms Synchronous) ────
+  const activateQuestionInstant = useCallback((nextQ) => {
+    setActiveQId(nextQ.id);
+    setActiveSectionKey(nextQ.section_id || nextQ.subject || "General");
+    activeStartRef.current = Date.now();
+
+    setPaletteStates((prev) => {
+      if (prev[nextQ.id] && prev[nextQ.id] !== "not_visited") return prev;
+      const empty = isAnswerEmpty(nextQ.question_type, stateRef.current.answers[nextQ.id]);
+      return { ...prev, [nextQ.id]: empty ? "not_answered" : "answered" };
+    });
+  }, []);
+
   const moveToQuestion = useCallback(
-    async (targetQId) => {
+    (targetQId) => {
       const curQ = stateRef.current.questions.find((q) => q.id === stateRef.current.activeQId);
       const nextQ = stateRef.current.questions.find((q) => q.id === targetQId);
       if (!nextQ) return;
 
       if (curQ && curQ.id !== nextQ.id) {
-        await persistQuestion(curQ, undefined, undefined, "visit", 0);
+        const secs = flushCurrentQuestionSeconds(curQ.id);
+        persistQuestion(curQ, undefined, undefined, "visit", 0, secs);
       }
 
-      setActiveQId(nextQ.id);
-      setActiveSectionKey(nextQ.section_id || nextQ.subject || "General");
-      activeStartRef.current = Date.now();
-
-      setPaletteStates((prev) => {
-        if (prev[nextQ.id] && prev[nextQ.id] !== "not_visited") return prev;
-        const empty = isAnswerEmpty(nextQ.question_type, stateRef.current.answers[nextQ.id]);
-        return { ...prev, [nextQ.id]: empty ? "not_answered" : "answered" };
-      });
+      activateQuestionInstant(nextQ);
     },
-    [persistQuestion]
+    [persistQuestion, flushCurrentQuestionSeconds, activateQuestionInstant]
   );
 
   const handleSelectSection = (secKey) => {
@@ -527,45 +562,48 @@ export default function StudentExam() {
     });
   };
 
-  // Requirement #2: Save & Next
-  const handleSaveNext = async () => {
+  // Requirement #2: Save & Next (Instant UI transition, non-blocking background save)
+  const handleSaveNext = () => {
     if (!currentQuestion) return;
     const val = answers[currentQuestion.id] ?? null;
     const empty = isAnswerEmpty(currentQuestion.question_type, val);
     const nextState = empty ? "not_answered" : "answered";
+    const secs = flushCurrentQuestionSeconds(currentQuestion.id);
 
     setPaletteStates((prev) => ({ ...prev, [currentQuestion.id]: nextState }));
-    await persistQuestion(currentQuestion, val, nextState, empty ? "visit" : "save_answer", 1);
+    persistQuestion(currentQuestion, val, nextState, empty ? "visit" : "save_answer", 1, secs);
 
     const curIdx = questions.findIndex((q) => q.id === currentQuestion.id);
     if (curIdx >= 0 && curIdx < questions.length - 1) {
-      moveToQuestion(questions[curIdx + 1].id);
+      activateQuestionInstant(questions[curIdx + 1]);
     }
   };
 
-  // Requirement #3: Mark for Review & Next
-  const handleMarkReviewNext = async () => {
+  // Requirement #3: Mark for Review & Next (Instant UI transition, non-blocking background save)
+  const handleMarkReviewNext = () => {
     if (!currentQuestion) return;
     const val = answers[currentQuestion.id] ?? null;
     const empty = isAnswerEmpty(currentQuestion.question_type, val);
     const nextState = empty ? "marked" : "answered_marked";
+    const secs = flushCurrentQuestionSeconds(currentQuestion.id);
 
     setPaletteStates((prev) => ({ ...prev, [currentQuestion.id]: nextState }));
-    await persistQuestion(currentQuestion, val, nextState, "mark_review", 1);
+    persistQuestion(currentQuestion, val, nextState, "mark_review", 1, secs);
 
     const curIdx = questions.findIndex((q) => q.id === currentQuestion.id);
     if (curIdx >= 0 && curIdx < questions.length - 1) {
-      moveToQuestion(questions[curIdx + 1].id);
+      activateQuestionInstant(questions[curIdx + 1]);
     }
   };
 
-  // Requirement #4: Clear Response
-  const handleClearResponse = async () => {
+  // Requirement #4: Clear Response (Instant UI update, non-blocking background save)
+  const handleClearResponse = () => {
     if (!currentQuestion) return;
     const nextState = "not_answered";
+    const secs = flushCurrentQuestionSeconds(currentQuestion.id);
     setAnswers((prev) => ({ ...prev, [currentQuestion.id]: null }));
     setPaletteStates((prev) => ({ ...prev, [currentQuestion.id]: nextState }));
-    await persistQuestion(currentQuestion, null, nextState, "clear_answer", 0);
+    persistQuestion(currentQuestion, null, nextState, "clear_answer", 0, secs);
   };
 
   const handleOpenAnalysis = async (attemptId) => {
@@ -685,7 +723,7 @@ export default function StudentExam() {
             />
 
             <ExamFooter
-              saving={savingAnswer}
+              saving={false}
               hasAnswer={hasCurrentAns}
               isLastQuestion={isLastQ}
               onMarkReviewNext={handleMarkReviewNext}
@@ -919,7 +957,11 @@ export default function StudentExam() {
             <button
               type="button"
               className={`cbt-dash-nav-btn ${view === "dashboard" && dashTab === "mistakes" ? "cbt-dash-nav-btn--active" : ""}`}
-              onClick={() => { setView("dashboard"); setDashTab("mistakes"); }}
+              onClick={() => {
+                setView("dashboard");
+                setDashTab("mistakes");
+                if (!mistakesLoaded) loadMistakes();
+              }}
             >
               <BookOpen size={16} /> Mistake Notebook
             </button>
@@ -1299,26 +1341,39 @@ export default function StudentExam() {
                           </tr>
                         </thead>
                         <tbody>
-                          {attempts.map((a) => (
-                            <tr key={a.id}>
-                              <td style={{ fontWeight: 700 }}>{a.test_title}</td>
-                              <td>{a.score} / {a.max_marks}</td>
-                              <td>{a.accuracy_pct}%</td>
-                              <td>{a.percentile != null ? `${a.percentile}%ile` : "-"}</td>
-                              <td>{a.time_analytics?.totalTime?.formatted || `${Math.floor((a.time_spent_seconds || 0) / 60)}m ${(a.time_spent_seconds || 0) % 60}s`}</td>
-                              <td>
-                                {a.status === "submitted" ? (
-                                  <button type="button" className="cbt-btn cbt-btn--primary" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenAnalysis(a.id)}>
-                                    View Analysis
-                                  </button>
-                                ) : (
-                                  <button type="button" className="cbt-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenTest(a.test_id)}>
-                                    Resume
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
+                          {attempts.map((a) => {
+                            const showRank =
+                              a.category === "full" &&
+                              (a.exam_mode === "jee_main" || a.exam_mode === "jee_advanced") &&
+                              a.percentile != null;
+                            return (
+                              <tr key={a.id}>
+                                <td style={{ fontWeight: 700 }}>
+                                  {a.test_title}
+                                  {a.attempt_number > 1 ? (
+                                    <span style={{ marginLeft: 6, fontSize: 11, color: "#64748b", fontWeight: 600 }}>
+                                      (Attempt #{a.attempt_number})
+                                    </span>
+                                  ) : null}
+                                </td>
+                                <td>{a.score} / {a.max_marks}</td>
+                                <td>{a.accuracy_pct}%</td>
+                                <td>{showRank ? `${a.percentile}%ile` : <span style={{ color: "#64748b", fontSize: 12 }}>Practice</span>}</td>
+                                <td>{a.time_analytics?.totalTime?.formatted || `${Math.floor((a.time_spent_seconds || 0) / 60)}m ${(a.time_spent_seconds || 0) % 60}s`}</td>
+                                <td>
+                                  {a.status === "submitted" ? (
+                                    <button type="button" className="cbt-btn cbt-btn--primary" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenAnalysis(a.id)}>
+                                      View Analysis
+                                    </button>
+                                  ) : (
+                                    <button type="button" className="cbt-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenTest(a.test_id)}>
+                                      Resume
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1365,7 +1420,7 @@ export default function StudentExam() {
                             <button
                               type="button"
                               className="cbt-btn"
-                              onClick={() => apiCbtUpdateMistake(token, m.id, urlPlan, { review_status: "mastered" }).then(loadDashboard)}
+                              onClick={() => apiCbtUpdateMistake(token, m.id, urlPlan, { review_status: "mastered" }).then(loadMistakes)}
                             >
                               <CheckCircle2 size={14} color="#15803d" /> Mark Mastered
                             </button>

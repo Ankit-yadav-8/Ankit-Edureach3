@@ -30,6 +30,8 @@ export default function ExamAnalysis({
   onBack,
   onAnnotateAnswer,
   onSaveReflection,
+  mentorMode = false,
+  onSaveMentorReview,
 }) {
   const { attempt = {}, topicStats = [], review = [] } = analysis || {};
   const [filter, setFilter] = useState("all"); // all | wrong | correct | skipped
@@ -38,6 +40,21 @@ export default function ExamAnalysis({
   const [savingRefl, setSavingRefl] = useState(false);
   const [reflSaved, setReflSaved] = useState(false);
   const [savingQid, setSavingQid] = useState("");
+  const [mentorFb, setMentorFb] = useState(attempt.mentor_feedback || "");
+  const [qRemarks, setQRemarks] = useState(() => {
+    const map = {};
+    for (const q of review) {
+      if (q.attempt_answer?.mentor_remark) map[q.id] = q.attempt_answer.mentor_remark;
+    }
+    return map;
+  });
+  const [savingMentor, setSavingMentor] = useState(false);
+  const [mentorSaved, setMentorSaved] = useState(false);
+
+  const showRankAndPercentile =
+    attempt.category === "full" &&
+    (attempt.exam_mode === "jee_main" || attempt.exam_mode === "jee_advanced") &&
+    attempt.percentile != null;
 
   const ta = attempt.time_analytics || {};
   const chg = attempt.changed_answer_summary || {};
@@ -54,6 +71,7 @@ export default function ExamAnalysis({
 
   const handleReflectionSave = async (e) => {
     e.preventDefault();
+    if (!onSaveReflection) return;
     setSavingRefl(true);
     setReflSaved(false);
     try {
@@ -64,6 +82,25 @@ export default function ExamAnalysis({
       setReflSaved(true);
     } finally {
       setSavingRefl(false);
+    }
+  };
+
+  const handleMentorReviewSubmit = async (e) => {
+    e?.preventDefault?.();
+    if (!onSaveMentorReview) return;
+    setSavingMentor(true);
+    setMentorSaved(false);
+    try {
+      const question_remarks = Object.entries(qRemarks)
+        .filter(([, remark]) => String(remark || "").trim() !== "")
+        .map(([question_id, remark]) => ({ question_id, remark: String(remark).trim() }));
+      await onSaveMentorReview(attempt.id, {
+        mentor_feedback: mentorFb,
+        question_remarks,
+      });
+      setMentorSaved(true);
+    } finally {
+      setSavingMentor(false);
     }
   };
 
@@ -86,7 +123,7 @@ export default function ExamAnalysis({
             onClick={onBack}
             style={{ background: "none", border: "none", padding: 0, color: "#475569", fontSize: 13, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", marginBottom: 6 }}
           >
-            <ArrowLeft size={15} /> Back to Test Dashboard
+            <ArrowLeft size={15} /> {mentorMode ? "Back to Mentee CBT List" : "Back to Test Dashboard"}
           </button>
           <h1 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: "#0f172a" }}>
             {attempt.test_title || "Test Analysis"} — Post-Test Report
@@ -97,15 +134,23 @@ export default function ExamAnalysis({
           </div>
         </div>
 
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>PERCENTILE / RANK</div>
-          <div style={{ fontSize: 20, fontWeight: 800, color: "#1d4ed8" }}>
-            {attempt.percentile != null ? `${attempt.percentile}%ile` : "100%ile"}{" "}
-            <span style={{ fontSize: 13, color: "#475569" }}>
-              (#{attempt.cohort_rank || 1} of {attempt.test_total_attempts || 1})
+        {showRankAndPercentile ? (
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>PERCENTILE / RANK</div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: "#1d4ed8" }}>
+              {attempt.percentile}%ile{" "}
+              <span style={{ fontSize: 13, color: "#475569" }}>
+                (#{attempt.cohort_rank || 1} of {attempt.test_total_attempts || 1})
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div style={{ textAlign: "right" }}>
+            <span style={{ fontSize: 11.5, fontWeight: 700, padding: "4px 10px", borderRadius: 999, background: "#f1f5f9", color: "#475569" }}>
+              {attempt.category === "full" ? "Full Syllabus Practice" : "Chapter / Practice Test (Rank Hidden)"}
             </span>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Section A: Overall Performance Cards */}
@@ -160,7 +205,7 @@ export default function ExamAnalysis({
         </div>
         <div className="cbt-info-grid-4">
           <div style={{ padding: 12, border: "1px solid #e2e8f0", borderRadius: 6, background: "#f8fafc" }}>
-            <div style={{ fontSize: 12, color: "#475569", fontWeight: 600 }}>Time on Attempted Qs</div>
+            <div style={{ fontSize: 12, color: "#475569", fontWeight: 600 }}>Total Time on Attempted Questions</div>
             <div style={{ fontSize: 19, fontWeight: 800, color: "#0f172a", marginTop: 4 }}>
               {ta.attemptedTime?.formatted || "0m 0s"}
             </div>
@@ -170,7 +215,7 @@ export default function ExamAnalysis({
           </div>
 
           <div style={{ padding: 12, border: "1px solid #bbf7d0", borderRadius: 6, background: "#f0fdf4" }}>
-            <div style={{ fontSize: 12, color: "#15803d", fontWeight: 600 }}>Time on Correct Qs</div>
+            <div style={{ fontSize: 12, color: "#15803d", fontWeight: 600 }}>Total Time on Correct Questions</div>
             <div style={{ fontSize: 19, fontWeight: 800, color: "#15803d", marginTop: 4 }}>
               {ta.correctTime?.formatted || "0m 0s"}
             </div>
@@ -180,7 +225,7 @@ export default function ExamAnalysis({
           </div>
 
           <div style={{ padding: 12, border: "1px solid #fecaca", borderRadius: 6, background: "#fef2f2" }}>
-            <div style={{ fontSize: 12, color: "#b91c1c", fontWeight: 600 }}>Time on Wrong Qs</div>
+            <div style={{ fontSize: 12, color: "#b91c1c", fontWeight: 600 }}>Total Time on Wrong Questions</div>
             <div style={{ fontSize: 19, fontWeight: 800, color: "#dc2626", marginTop: 4 }}>
               {ta.wrongTime?.formatted || "0m 0s"}
             </div>
@@ -190,7 +235,7 @@ export default function ExamAnalysis({
           </div>
 
           <div style={{ padding: 12, border: "1px solid #fde68a", borderRadius: 6, background: "#fffbeb" }}>
-            <div style={{ fontSize: 12, color: "#92400e", fontWeight: 600 }}>Time on Unattempted Qs</div>
+            <div style={{ fontSize: 12, color: "#92400e", fontWeight: 600 }}>Total Time on Skipped Questions</div>
             <div style={{ fontSize: 19, fontWeight: 800, color: "#b45309", marginTop: 4 }}>
               {ta.skippedTime?.formatted || "0m 0s"}
             </div>
@@ -319,43 +364,80 @@ export default function ExamAnalysis({
 
       {/* Mentor Feedback & Post-Test Student Self-Reflection */}
       <div className="cbt-tables-2col">
-        <div className="cbt-square-card">
-          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>Mentor Review Feedback</div>
-          <p style={{ margin: 0, fontSize: 13.5, color: attempt.mentor_feedback ? "#0f172a" : "#64748b", lineHeight: 1.55 }}>
-            {attempt.mentor_feedback || "Your mentor hasn't added review feedback for this attempt yet."}
-          </p>
-        </div>
+        {mentorMode ? (
+          <form className="cbt-square-card" onSubmit={handleMentorReviewSubmit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>Mentor Review Feedback (Visible to Student)</div>
+            <textarea
+              rows={3}
+              value={mentorFb}
+              onChange={(e) => setMentorFb(e.target.value)}
+              placeholder="Write actionable feedback on weak topics, speed, or silly mistakes..."
+              style={{ width: "100%", padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13 }}
+            />
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontSize: 12, color: "#15803d", fontWeight: 600 }}>
+                {mentorSaved ? "Feedback & question notes saved!" : ""}
+              </span>
+              <button type="submit" className="cbt-btn cbt-btn--success" disabled={savingMentor}>
+                {savingMentor ? "Saving..." : "Save Mentor Review"}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="cbt-square-card">
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>Mentor Review Feedback</div>
+            <p style={{ margin: 0, fontSize: 13.5, color: attempt.mentor_feedback ? "#0f172a" : "#64748b", lineHeight: 1.55 }}>
+              {attempt.mentor_feedback || "Your mentor hasn't added review feedback for this attempt yet."}
+            </p>
+          </div>
+        )}
 
-        <form className="cbt-square-card" onSubmit={handleReflectionSave} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <span style={{ fontWeight: 700, fontSize: 14 }}>Self-Analysis Reflection</span>
-            <label style={{ fontSize: 12, color: "#475569", fontWeight: 600 }}>
-              Confidence:{" "}
-              <select
-                value={confidence}
-                onChange={(e) => setConfidence(Number(e.target.value))}
-                style={{ padding: "2px 6px", border: "1px solid #cbd5e1", borderRadius: 4 }}
-              >
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <option key={n} value={n}>{n}/5</option>
-                ))}
-              </select>
-            </label>
+        {mentorMode ? (
+          <div className="cbt-square-card">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <span style={{ fontWeight: 700, fontSize: 14 }}>Student Self-Analysis Reflection</span>
+              {attempt.self_rated_confidence && (
+                <span style={{ fontSize: 12, color: "#475569", fontWeight: 700 }}>
+                  Confidence: {attempt.self_rated_confidence}/5
+                </span>
+              )}
+            </div>
+            <p style={{ margin: 0, fontSize: 13.5, color: attempt.self_reflection ? "#0f172a" : "#64748b", lineHeight: 1.55 }}>
+              {attempt.self_reflection || "Student hasn't written a self-reflection for this attempt yet."}
+            </p>
           </div>
-          <textarea
-            rows={2}
-            value={reflection}
-            onChange={(e) => setReflection(e.target.value)}
-            placeholder="Write what went well, silly mistakes to avoid, and next test target..."
-            style={{ width: "100%", padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13 }}
-          />
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <span style={{ fontSize: 12, color: "#15803d", fontWeight: 600 }}>{reflSaved ? "Saved!" : ""}</span>
-            <button type="submit" className="cbt-btn cbt-btn--primary" disabled={savingRefl}>
-              {savingRefl ? "Saving..." : "Save Self-Analysis"}
-            </button>
-          </div>
-        </form>
+        ) : (
+          <form className="cbt-square-card" onSubmit={handleReflectionSave} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ fontWeight: 700, fontSize: 14 }}>Self-Analysis Reflection</span>
+              <label style={{ fontSize: 12, color: "#475569", fontWeight: 600 }}>
+                Confidence:{" "}
+                <select
+                  value={confidence}
+                  onChange={(e) => setConfidence(Number(e.target.value))}
+                  style={{ padding: "2px 6px", border: "1px solid #cbd5e1", borderRadius: 4 }}
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>{n}/5</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <textarea
+              rows={2}
+              value={reflection}
+              onChange={(e) => setReflection(e.target.value)}
+              placeholder="Write what went well, silly mistakes to avoid, and next test target..."
+              style={{ width: "100%", padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13 }}
+            />
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontSize: 12, color: "#15803d", fontWeight: 600 }}>{reflSaved ? "Saved!" : ""}</span>
+              <button type="submit" className="cbt-btn cbt-btn--primary" disabled={savingRefl}>
+                {savingRefl ? "Saving..." : "Save Self-Analysis"}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       {/* Section F: Question-by-Question Review + Mistake Notebook Tagging */}
@@ -422,20 +504,22 @@ export default function ExamAnalysis({
 
                 <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, color: "#334155", fontWeight: 600 }}>
                   <span>Time: <strong>{ans.time_formatted || "0m 0s"}</strong></span>
-                  <button
-                    type="button"
-                    className="cbt-btn"
-                    style={{ padding: "4px 8px", fontSize: 12, background: ans.is_bookmarked ? "#eff6ff" : "#fff", color: ans.is_bookmarked ? "#1d4ed8" : "#475569" }}
-                    onClick={() =>
-                      handleTagChange(q.id, {
-                        mistake_tag: ans.mistake_tag || "",
-                        student_note: ans.student_note || "",
-                        is_bookmarked: !ans.is_bookmarked,
-                      })
-                    }
-                  >
-                    <Bookmark size={13} /> {ans.is_bookmarked ? "Saved" : "Bookmark"}
-                  </button>
+                  {!mentorMode && (
+                    <button
+                      type="button"
+                      className="cbt-btn"
+                      style={{ padding: "4px 8px", fontSize: 12, background: ans.is_bookmarked ? "#eff6ff" : "#fff", color: ans.is_bookmarked ? "#1d4ed8" : "#475569" }}
+                      onClick={() =>
+                        handleTagChange(q.id, {
+                          mistake_tag: ans.mistake_tag || "",
+                          student_note: ans.student_note || "",
+                          is_bookmarked: !ans.is_bookmarked,
+                        })
+                      }
+                    >
+                      <Bookmark size={13} /> {ans.is_bookmarked ? "Saved" : "Bookmark"}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -470,29 +554,55 @@ export default function ExamAnalysis({
                 </div>
               )}
 
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", paddingTop: 4 }}>
-                <select
-                  value={ans.mistake_tag || ""}
-                  disabled={savingQid === q.id}
-                  onChange={(e) =>
-                    handleTagChange(q.id, {
-                      mistake_tag: e.target.value,
-                      student_note: ans.student_note || "",
-                      is_bookmarked: Boolean(ans.is_bookmarked),
-                    })
-                  }
-                  style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 12.5, background: "#fff" }}
-                >
-                  {MISTAKE_TAGS.map((t) => (
-                    <option key={t.value} value={t.value}>{t.label}</option>
-                  ))}
-                </select>
-                {ans.mentor_remark && (
-                  <span style={{ fontSize: 12.5, color: "#1d4ed8", background: "#eff6ff", padding: "4px 10px", borderRadius: 6 }}>
-                    <strong>Mentor Note:</strong> {ans.mentor_remark}
-                  </span>
-                )}
-              </div>
+              {mentorMode ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", paddingTop: 4 }}>
+                  {ans.mistake_tag && (
+                    <span style={{ fontSize: 12, fontWeight: 700, padding: "4px 9px", borderRadius: 6, background: "#fef3c7", color: "#92400e" }}>
+                      Student Tag: {MISTAKE_TAGS.find((t) => t.value === ans.mistake_tag)?.label || ans.mistake_tag}
+                    </span>
+                  )}
+                  <input
+                    type="text"
+                    placeholder="Add mentor note for this question..."
+                    value={qRemarks[q.id] ?? ans.mentor_remark ?? ""}
+                    onChange={(e) => setQRemarks((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                    style={{ flex: 1, minWidth: 220, padding: "6px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 12.5 }}
+                  />
+                  <button
+                    type="button"
+                    className="cbt-btn"
+                    style={{ padding: "6px 10px", fontSize: 12 }}
+                    disabled={savingMentor}
+                    onClick={handleMentorReviewSubmit}
+                  >
+                    Save Note
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", paddingTop: 4 }}>
+                  <select
+                    value={ans.mistake_tag || ""}
+                    disabled={savingQid === q.id}
+                    onChange={(e) =>
+                      handleTagChange(q.id, {
+                        mistake_tag: e.target.value,
+                        student_note: ans.student_note || "",
+                        is_bookmarked: Boolean(ans.is_bookmarked),
+                      })
+                    }
+                    style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 12.5, background: "#fff" }}
+                  >
+                    {MISTAKE_TAGS.map((t) => (
+                      <option key={t.value} value={t.value}>{t.label}</option>
+                    ))}
+                  </select>
+                  {ans.mentor_remark && (
+                    <span style={{ fontSize: 12.5, color: "#1d4ed8", background: "#eff6ff", padding: "4px 10px", borderRadius: 6 }}>
+                      <strong>Mentor Note:</strong> {ans.mentor_remark}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

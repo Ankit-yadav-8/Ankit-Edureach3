@@ -18,6 +18,7 @@ import {
   apiCbtMentorStudentOverview,
   apiCbtMentorUploadTestWithCode,
 } from "../auth/api.js";
+import ExamAnalysis from "./CBT/ExamAnalysis.jsx";
 
 const CARD = {
   background: "#ffffff",
@@ -68,9 +69,8 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
   const [viewSid, setViewSid] = useState(activeStudentId || students[0]?.studentId || "");
   const [overview, setOverview] = useState(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
+  const [loadingReportId, setLoadingReportId] = useState("");
   const [reviewDetail, setReviewDetail] = useState(null);
-  const [feedbackText, setFeedbackText] = useState("");
-  const [savingReview, setSavingReview] = useState(false);
 
   useEffect(() => {
     setSelectedSids(students.map((s) => s.studentId).filter(Boolean));
@@ -141,28 +141,23 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
   };
 
   const handleOpenAttemptReview = async (attemptId) => {
+    setLoadingReportId(attemptId);
     try {
       const res = await apiCbtMentorAttemptDetail(token, viewSid, attemptId);
       setReviewDetail(res);
-      setFeedbackText(res.attempt?.mentor_feedback || "");
     } catch (err) {
       setMsg({ type: "err", text: err?.message || "Could not load attempt review" });
+    } finally {
+      setLoadingReportId("");
     }
   };
 
-  const handleSaveFeedback = async () => {
-    if (!reviewDetail?.attempt?.id) return;
-    setSavingReview(true);
-    try {
-      await apiCbtMentorReviewAttempt(token, viewSid, reviewDetail.attempt.id, {
-        mentor_feedback: feedbackText,
-      });
-      setMsg({ type: "ok", text: "Mentor review feedback saved to student's post-test report." });
-      setReviewDetail(null);
-      await loadStudentOverview();
-    } finally {
-      setSavingReview(false);
-    }
+  const handleSaveMentorReview = async (attemptId, payload) => {
+    await apiCbtMentorReviewAttempt(token, viewSid, attemptId, payload);
+    setMsg({ type: "ok", text: "Mentor review feedback & question notes saved to student's report." });
+    const refreshed = await apiCbtMentorAttemptDetail(token, viewSid, attemptId);
+    setReviewDetail(refreshed);
+    await loadStudentOverview();
   };
 
   const copyCode = (c) => {
@@ -362,7 +357,9 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                         <span style={{ color: "#b45309", fontWeight: 700 }}>Pending Mentor Upload</span>
                       )}
                     </td>
-                    <td style={{ padding: 9 }}>{c.used_count} / {c.max_uses}</td>
+                    <td style={{ padding: 9 }}>
+                      {c.unique_students_count ?? c.used_count} student(s) ({c.used_count}/{c.max_uses} uses)
+                    </td>
                     <td style={{ padding: 9 }}>
                       {!c.mentor_uploaded_at && (
                         <button type="button" style={{ ...BTN, padding: "4px 9px", fontSize: 11.5 }} onClick={() => setCodeInput(c.code)}>
@@ -414,42 +411,50 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                     </tr>
                   </thead>
                   <tbody>
-                    {overview.attempts.map((a) => (
-                      <tr key={a.id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                        <td style={{ padding: 8, fontWeight: 700 }}>{a.test_title}</td>
-                        <td style={{ padding: 8 }}>{a.score} / {a.max_marks}</td>
-                        <td style={{ padding: 8 }}>{a.accuracy_pct}%</td>
-                        <td style={{ padding: 8 }}>{a.percentile != null ? `${a.percentile}%ile` : "-"}</td>
-                        <td style={{ padding: 8 }}>
-                          <button type="button" style={{ ...BTN, padding: "4px 10px", fontSize: 11.5 }} onClick={() => handleOpenAttemptReview(a.id)}>
-                            Inspect &amp; Add Feedback
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {overview.attempts.map((a) => {
+                      const showRank =
+                        a.category === "full" &&
+                        (a.exam_mode === "jee_main" || a.exam_mode === "jee_advanced") &&
+                        a.percentile != null;
+                      return (
+                        <tr key={a.id} style={{ borderTop: "1px solid #f1f5f9" }}>
+                          <td style={{ padding: 8, fontWeight: 700 }}>
+                            {a.test_title}
+                            <span style={{ marginLeft: 6, fontSize: 11, color: "#64748b", fontWeight: 600 }}>
+                              (Attempt #{a.attempt_number || 1})
+                            </span>
+                          </td>
+                          <td style={{ padding: 8 }}>{a.score} / {a.max_marks}</td>
+                          <td style={{ padding: 8 }}>{a.accuracy_pct}%</td>
+                          <td style={{ padding: 8 }}>
+                            {showRank ? `${a.percentile}%ile` : <span style={{ color: "#64748b", fontSize: 11.5 }}>Practice (No Rank)</span>}
+                          </td>
+                          <td style={{ padding: 8 }}>
+                            <button
+                              type="button"
+                              style={{ ...BTN, padding: "5px 11px", fontSize: 12, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
+                              disabled={loadingReportId === a.id}
+                              onClick={() => handleOpenAttemptReview(a.id)}
+                            >
+                              {loadingReportId === a.id ? "Loading..." : "View Complete Report"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
 
             {reviewDetail && (
-              <div style={{ border: "1px solid #bfdbfe", background: "#f8fafc", borderRadius: 8, padding: 14 }}>
-                <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 8 }}>
-                  Mentor Feedback — {reviewDetail.attempt?.test_title}
-                </div>
-                <textarea
-                  rows={3}
-                  style={INPUT}
-                  placeholder="Write actionable feedback on weak topics, speed, or silly mistakes..."
-                  value={feedbackText}
-                  onChange={(e) => setFeedbackText(e.target.value)}
+              <div style={{ marginTop: 8, borderTop: "2px solid #e2e8f0", paddingTop: 12 }}>
+                <ExamAnalysis
+                  analysis={reviewDetail}
+                  mentorMode
+                  onBack={() => setReviewDetail(null)}
+                  onSaveMentorReview={handleSaveMentorReview}
                 />
-                <div style={{ marginTop: 8, display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                  <button type="button" style={BTN} onClick={() => setReviewDetail(null)}>Close</button>
-                  <button type="button" style={{ ...BTN, background: "#15803d", color: "#fff", borderColor: "#15803d" }} onClick={handleSaveFeedback} disabled={savingReview}>
-                    {savingReview ? "Saving..." : "Save Mentor Feedback"}
-                  </button>
-                </div>
               </div>
             )}
           </div>
