@@ -8,7 +8,7 @@ import {
   ListChecks, Lock, Loader2, RotateCw, Pencil, Trash2, CalendarDays, Brain,
   BookOpen, Minus, Trophy, Send, Lightbulb, Hourglass, AlertCircle,
   Video, ExternalLink,
-  Menu, X, PanelLeftClose, PanelLeftOpen, LogOut, LayoutDashboard, Layers, Award, ClipboardList
+  Menu, X, PanelLeftClose, PanelLeftOpen, LogOut, LayoutDashboard, Layers, ClipboardList
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import {
@@ -16,7 +16,6 @@ import {
   apiMyMentorTasks, apiMyMentor, apiMySession, apiGetProgress, apiSaveProgress,
 } from "../auth/api.js";
 import Community from "../components/mentorship/Community.jsx";
-import TestSeries from "../components/mentorship/TestSeries.jsx";
 import { Trend, Gauge, CenterDonut, DonutLegend, Bars } from "../components/Charts.jsx";
 import { predictRank, maxPerSubject, maxTotal } from "../utils/rankPredictor.js";
 
@@ -1229,7 +1228,7 @@ function DashboardBody({ urlPlan = "" }) {
 
   const [activeTab, setActiveTab] = useState(() => {
     const fromUrl = searchParams.get("tab");
-    const validIds = ["overview", "tracking", "analysis", "backlog", "cbt", "mentor", "community", "reports"];
+    const validIds = ["overview", "tracking", "analysis", "backlog", "mentor", "community", "reports"];
     return validIds.includes(fromUrl) ? fromUrl : "overview";
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1270,7 +1269,6 @@ function DashboardBody({ urlPlan = "" }) {
     "mentor-tools": "mentor",
     "backlog": "backlog",
     "parent-report": "reports",
-    "test-series": "cbt",
     "community": "community",
   };
   const scrollTo = (id) => {
@@ -1293,7 +1291,6 @@ function DashboardBody({ urlPlan = "" }) {
     { id: "tracking", label: "Live Study Log", icon: Clock, desc: "Daily hours per subject, tasks & habit streak" },
     { id: "analysis", label: "Subject & Test Analysis", icon: TrendingUp, desc: "Hours breakdown, mock tests & predicted rank" },
     { id: "backlog", label: "Backlog Clearing", icon: Layers, desc: "Chapter sprint targets & strength ratings" },
-    { id: "cbt", label: "CBT Test Series", icon: Award, desc: "NTA-style mock tests & auto-grading" },
     { id: "mentor", label: "Mentor & Fix-List", icon: ClipboardList, desc: "Tasks assigned by your mentor & 1-on-1 calls" },
     { id: "community", label: "Batch Community", icon: Users, desc: "Doubt feed, solutions & peer discussions" },
     { id: "reports", label: "Daily & Weekly Reports", icon: Mail, desc: "Previous day's report (10 AM) & weekly booklet" },
@@ -2171,26 +2168,6 @@ function DashboardBody({ urlPlan = "" }) {
                           <TrendingUp size={15} color="#FF693D" />
                           <span>Add Mock Test</span>
                         </button>
-                        <button
-                          onClick={() => handleTabChange("cbt")}
-                          style={{
-                            background: "#fff",
-                            color: "#0f172a",
-                            border: "1px solid #e2e8f0",
-                            padding: "6px 12px",
-                            borderRadius: 6,
-                            fontFamily: INTER,
-                            fontWeight: 600,
-                            fontSize: 10.5,
-                            cursor: "pointer",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 7,
-                          }}
-                        >
-                          <Award size={15} color="#0ea5a4" />
-                          <span>NTA CBT Tests</span>
-                        </button>
                       </div>
                     </div>
 
@@ -2951,7 +2928,7 @@ function DashboardBody({ urlPlan = "" }) {
                   </div>
                   <div>
                     <h3 style={{ fontFamily: INTER, fontWeight: 800, fontSize: 13.5, color: INK, margin: 0 }}>Add a test result</h3>
-                    <div style={{ fontSize: 10, color: MUTE, marginTop: 1 }}>CBT score breakdown & error analysis</div>
+                    <div style={{ fontSize: 10, color: MUTE, marginTop: 1 }}>Test score breakdown & error analysis</div>
                   </div>
                 </div>
                 <span style={{ fontSize: 9.5, fontWeight: 800, color: "#FF693D", background: "rgba(255,105,61,0.1)", border: "1px solid rgba(255,105,61,0.2)", borderRadius: 50, padding: "2px 8px", textTransform: "uppercase", letterSpacing: 0.5 }}>
@@ -3431,16 +3408,6 @@ function DashboardBody({ urlPlan = "" }) {
               </div>
             )}
           </div>
-        </Section>
-              </div>
-            )}
-
-            {/* ── TAB 5: CBT TEST SERIES ── */}
-            {activeTab === "cbt" && (
-              <div>
-                        <Section id="test-series" kicker="Daily · Weekly · Full tests" title="CBT Test Series" tColor="#0ea5a4"
-          sub="Attempt your mentor's uploaded tests in NTA-style CBT mode. They're auto-graded against the answer key the moment you submit, and your score flows into the performance stats below.">
-          <TestSeries plan={selectedPlan || urlPlan || undefined} />
         </Section>
               </div>
             )}

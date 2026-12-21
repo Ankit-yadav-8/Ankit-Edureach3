@@ -2,14 +2,13 @@ import { useState, useEffect, useCallback, Fragment, useMemo } from "react";
 import { Link } from "react-router-dom";
 import {
   Users, Download, RefreshCw, ShieldCheck, LogOut, KeyRound, Mail, Phone, Calendar, Clock,
-  ChevronRight, ChevronDown, CreditCard, IndianRupee, CheckCircle2, MessagesSquare, FileText,
+  ChevronRight, ChevronDown, CreditCard, IndianRupee, CheckCircle2, MessagesSquare,
   GraduationCap, Tag, Send, Eye, EyeOff, Lock, AlertTriangle, ArrowRight, ShieldAlert,
   LayoutDashboard, LineChart, Menu, X, Search, Sparkles, Building2, UserCheck, Layers, ExternalLink,
   PanelLeftClose, PanelLeftOpen, NotebookPen,
 } from "lucide-react";
 import { API_BASE } from "../auth/api.js";
 import CommunityModeration from "../components/admin/CommunityModeration.jsx";
-import TestUpload from "../components/admin/TestUpload.jsx";
 import Mentors from "../components/admin/Mentors.jsx";
 import CouponManager from "../components/admin/CouponManager.jsx";
 import AdminOverview from "../components/admin/AdminOverview.jsx";
@@ -20,7 +19,7 @@ const TOKEN_STORAGE = "edureach:adminToken";
 const ORANGE = "#FF693D";
 
 // Tabs that render one self-contained component and own their whole surface:
-const SELF_CONTAINED_TABS = new Set(["overview", "mentor-tracking", "payment-tracker", "community", "tests", "mentors", "coupons"]);
+const SELF_CONTAINED_TABS = new Set(["overview", "mentor-tracking", "payment-tracker", "community", "mentors", "coupons"]);
 
 const fmtDate = (iso) => {
   if (!iso) return "-";
@@ -820,7 +819,6 @@ export default function Admin() {
     {
       title: "Academics & Content",
       items: [
-        { k: "tests", label: "Mock Tests", icon: FileText },
         { k: "community", label: "Community", icon: MessagesSquare },
         { k: "coupons", label: "Coupons", icon: Tag },
       ],
@@ -834,7 +832,6 @@ export default function Admin() {
     "users": "Student User Directory",
     "payments": "Payments & Approvals",
     "payment-tracker": "Payment Distribution & Expense Notepad",
-    "tests": "Mock Test Questions",
     "community": "Community Moderation",
     "coupons": "Discount Coupons",
   };
@@ -1593,8 +1590,6 @@ export default function Admin() {
               <MentorTracking adminToken={token} />
             ) : tab === "community" ? (
               <CommunityModeration token={token} />
-            ) : tab === "tests" ? (
-              <TestUpload token={token} />
             ) : tab === "mentors" ? (
               <Mentors token={token} />
             ) : tab === "coupons" ? (

@@ -12,7 +12,6 @@ import StudentReport from "../components/mentor/StudentReport.jsx";
 import StudentLoginTracking from "../components/mentor/StudentLoginTracking.jsx";
 import AllMenteesMatrix from "../components/mentor/AllMenteesMatrix.jsx";
 import MentorEmailStudio from "../components/mentor/MentorEmailStudio.jsx";
-import ChapterQuizModal from "../components/quiz/ChapterQuizModal.jsx";
 import {
   apiMentorLogin, apiMentorMe, apiMentorSetPassword, apiMentorStudents,
   apiMentorStudentProgress, apiMentorStudentTests, apiMentorStudentTasks,
@@ -651,7 +650,6 @@ export default function MentorDashboard() {
   const [report, setReport] = useState({ progress: null, tests: [], tasks: [], updatedAt: null });
   const [loadingStudent, setLoadingStudent] = useState(false);
   const [err, setErr] = useState("");
-  const [quizOpen, setQuizOpen] = useState(false);
 
   const signOut = useCallback(() => {
     writeToken("");
@@ -1780,7 +1778,7 @@ export default function MentorDashboard() {
               />
             )}
 
-            {/* TAB 3: Redesigned Examination & Task Studio */}
+            {/* TAB 3: Task Assignment Studio */}
             {activeTab === "assign" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
                 {/* Header Strip */}
@@ -1801,184 +1799,24 @@ export default function MentorDashboard() {
                     <Zap size={18} color={ACCENT} />
                     <div>
                       <h3 style={{ fontFamily: SORA, fontSize: 15, fontWeight: 800, color: "#0f172a", margin: 0 }}>
-                        Examination &amp; Task Studio
+                        Task Assignment Studio
                       </h3>
                       <p style={{ fontSize: 11.5, color: "#64748b", margin: 0 }}>
-                        Create interactive chapter quiz papers and assign targeted weekly tasks
+                        Assign targeted weekly tasks directly to your mentees
                       </p>
                     </div>
                   </div>
-
-                  <button
-                    onClick={() => setQuizOpen(true)}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      padding: "9px 18px",
-                      borderRadius: 10,
-                      background: "linear-gradient(135deg, #FF693D 0%, #ea580c 100%)",
-                      color: "#fff",
-                      border: "none",
-                      fontWeight: 800,
-                      fontSize: 13,
-                      cursor: "pointer",
-                      boxShadow: "0 4px 14px -3px rgba(255,105,61,0.4)",
-                    }}
-                  >
-                    <Zap size={15} /> Launch Test Generator
-                  </button>
                 </div>
 
-                {/* Dual Studio Panes */}
+                {/* Task Assignment Studio */}
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))",
+                    gridTemplateColumns: "1fr",
                     gap: 18,
                   }}
                 >
-                  {/* Left Pane: Curated Question Banks */}
-                  <div
-                    style={{
-                      background: "#fff",
-                      border: "1px solid #e2e8f0",
-                      borderRadius: 16,
-                      padding: "20px",
-                      boxShadow: "0 2px 8px rgba(15,23,42,0.03)",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-                      <BookOpen size={16} color={ACCENT} />
-                      <h4 style={{ fontFamily: SORA, fontWeight: 800, fontSize: 14.5, color: "#0f172a", margin: 0 }}>
-                        Question Banks &amp; Exam Papers
-                      </h4>
-                    </div>
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      <div
-                        style={{
-                          background: "#f8fafc",
-                          border: "1.5px solid #e2e8f0",
-                          borderRadius: 12,
-                          padding: "14px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                        }}
-                      >
-                        <div>
-                          <span style={{ fontSize: 10, fontWeight: 800, color: "#2563eb", background: "#eff6ff", padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
-                            Physics · Class 11
-                          </span>
-                          <div style={{ fontWeight: 800, fontSize: 13.5, color: "#0f172a", marginTop: 4 }}>
-                            Units &amp; Measurements Question Bank
-                          </div>
-                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
-                            47 Verified NTA-pattern questions · Single &amp; Numerical type
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => setQuizOpen(true)}
-                          style={{
-                            padding: "6px 12px",
-                            borderRadius: 8,
-                            border: "none",
-                            background: ACCENT,
-                            color: "#fff",
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Generate
-                        </button>
-                      </div>
-
-                      <div
-                        style={{
-                          background: "#f8fafc",
-                          border: "1.5px solid #e2e8f0",
-                          borderRadius: 12,
-                          padding: "14px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                        }}
-                      >
-                        <div>
-                          <span style={{ fontSize: 10, fontWeight: 800, color: "#059669", background: "#ecfdf5", padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
-                            Chemistry · Physical
-                          </span>
-                          <div style={{ fontWeight: 800, fontSize: 13.5, color: "#0f172a", marginTop: 4 }}>
-                            Mole Concept &amp; Stoichiometry Bank
-                          </div>
-                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
-                            35 Verified questions · Balanced equations &amp; yield
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => setQuizOpen(true)}
-                          style={{
-                            padding: "6px 12px",
-                            borderRadius: 8,
-                            border: "none",
-                            background: ACCENT,
-                            color: "#fff",
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Generate
-                        </button>
-                      </div>
-
-                      <div
-                        style={{
-                          background: "#f8fafc",
-                          border: "1.5px solid #e2e8f0",
-                          borderRadius: 12,
-                          padding: "14px",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                        }}
-                      >
-                        <div>
-                          <span style={{ fontSize: 10, fontWeight: 800, color: "#7c3aed", background: "#f5f3ff", padding: "2px 6px", borderRadius: 4, textTransform: "uppercase" }}>
-                            Mathematics · Calculus
-                          </span>
-                          <div style={{ fontWeight: 800, fontSize: 13.5, color: "#0f172a", marginTop: 4 }}>
-                            Limits, Continuity &amp; Differentiability
-                          </div>
-                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
-                            42 Verified questions · L'Hôpital &amp; standard forms
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => setQuizOpen(true)}
-                          style={{
-                            padding: "6px 12px",
-                            borderRadius: 8,
-                            border: "none",
-                            background: ACCENT,
-                            color: "#fff",
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Generate
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Pane: Direct Task Assignment Studio */}
+                  {/* Direct Task Assignment Studio */}
                   <div
                     style={{
                       background: "#fff",
@@ -2386,13 +2224,6 @@ export default function MentorDashboard() {
           </main>
         </div>
       </div>
-
-        {/* Chapter Quiz Creator Modal */}
-        <ChapterQuizModal
-          isOpen={quizOpen}
-          onClose={() => setQuizOpen(false)}
-          chapterName="Units and Measurements"
-        />
       </div>
 
       <style>{`

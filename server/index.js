@@ -18,9 +18,6 @@ import adminAnalyticsRoutes from "./routes/adminAnalytics.js";
 import adminTrackerRoutes from "./routes/adminTracker.js";
 import mentorRoutes from "./routes/mentor.js";
 import aiRoutes from "./routes/ai.js";
-import testRoutes from "./routes/tests.js";
-import quizRoutes from "./routes/quiz.js";
-import { testPostgresConnection } from "./sql/db.js";
 import { startWeeklyReportJob } from "./jobs/weeklyReport.js";
 import { startDailyReportJob } from "./jobs/dailyReport.js";
 import { startMentorInactivityJob } from "./jobs/mentorInactivityJob.js";
@@ -81,10 +78,6 @@ const parseJson = (limit) => express.json({
 // needs a roomier body than the rest of the API — parse it first, then the
 // strict 16kb parser below becomes a no-op for these requests.
 app.use("/api/ai", parseJson("2mb"));
-
-// Test papers carry many parsed questions, so they need a roomier body than the
-// strict 16kb parser below (which then no-ops for these requests).
-app.use("/api/tests", parseJson("2mb"));
 
 // The mentorship dashboard sync stores a whole study-data blob (logs, tests,
 // backlog, tasks), which can exceed 16kb — parse it with a roomier limit first.
@@ -279,8 +272,6 @@ app.use("/api/reviews", apiLimiter, reviewRoutes);
 // AI assistant — moderate per-minute cap (streaming replies are expensive).
 const aiLimiter = rl({ windowMs: 60 * 1000, max: 30 });
 app.use("/api/ai", aiLimiter, aiRoutes);
-app.use("/api/tests", apiLimiter, testRoutes);
-app.use("/api/quiz", apiLimiter, quizRoutes);
 
 // Centralized 404 handler for unmatched API routes
 app.use((_req, res) => {
@@ -299,7 +290,6 @@ app.use((err, _req, res, _next) => {
 
 connectDB()
   .then(() => {
-    testPostgresConnection();
     app.listen(PORT, "0.0.0.0", () => console.log(`🚀 Server on http://0.0.0.0:${PORT}`));
 
     // Keep Render container warm to eliminate 30–50s cold-start delays for OTP and API calls
