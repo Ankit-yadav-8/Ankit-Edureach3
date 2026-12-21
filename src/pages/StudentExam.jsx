@@ -19,6 +19,7 @@ import {
   KeyRound,
   Lightbulb,
   Loader2,
+  Menu,
   RefreshCw,
   Search,
   Star,
@@ -73,6 +74,7 @@ export default function StudentExam() {
   // Views: 'dashboard' | 'instructions' | 'exam' | 'analysis'
   const [view, setView] = useState("dashboard");
   const [dashTab, setDashTab] = useState("tests"); // 'tests' | 'mistakes' | 'history'
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Dashboard State
   const [loadingDash, setLoadingDash] = useState(true);
@@ -881,19 +883,28 @@ export default function StudentExam() {
       {/* Top White Bar matching Mockup */}
       <header className="cbt-dash-topbar">
         <div className="cbt-brand">
+          <button
+            type="button"
+            className="cbt-hamburger-btn"
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
+          </button>
           <span className="cbt-cp-badge">CP</span>
           <span className="cbt-brand-name" style={{ color: "#0f172a" }}>CampusPoint</span>
-          <span style={{ width: 1, height: 18, background: "#cbd5e1", margin: "0 4px" }} />
+          <span className="cbt-btn-text-desktop" style={{ width: 1, height: 18, background: "#cbd5e1", margin: "0 4px" }} />
           <span style={{ fontSize: 13, color: "#64748b", fontWeight: 500 }} className="cbt-btn-text-desktop">
             Your JEE Journey, Our Guidance
           </span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
           <button
             type="button"
             className="cbt-btn"
-            style={{ padding: "5px 10px", fontSize: 12 }}
+            style={{ padding: "5px 10px", fontSize: 12, whiteSpace: "nowrap" }}
             onClick={() => photoInputRef.current?.click()}
             disabled={uploadingPhoto}
             title="Upload or update your exam card photo"
@@ -937,20 +948,27 @@ export default function StudentExam() {
       </header>
 
       <div className="cbt-dash-layout">
-        {/* Clean Light Sidebar */}
-        <aside className="cbt-dash-rail">
+        {mobileMenuOpen && (
+          <div
+            className="cbt-mobile-drawer-backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+
+        {/* Left Console Sidebar (Desktop sticky + Mobile Hamburger Drawer) */}
+        <aside className={`cbt-dash-rail ${mobileMenuOpen ? "cbt-dash-rail--open" : ""}`}>
           <nav style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <button
               type="button"
               className={`cbt-dash-nav-btn ${view === "dashboard" && dashTab === "tests" ? "cbt-dash-nav-btn--active" : ""}`}
-              onClick={() => { setView("dashboard"); setDashTab("tests"); }}
+              onClick={() => { setView("dashboard"); setDashTab("tests"); setMobileMenuOpen(false); }}
             >
               <ClipboardList size={16} /> Tests
             </button>
             <button
               type="button"
               className={`cbt-dash-nav-btn ${view === "dashboard" && dashTab === "history" ? "cbt-dash-nav-btn--active" : ""}`}
-              onClick={() => { setView("dashboard"); setDashTab("history"); }}
+              onClick={() => { setView("dashboard"); setDashTab("history"); setMobileMenuOpen(false); }}
             >
               <BarChart3 size={16} /> Performance
             </button>
@@ -960,6 +978,7 @@ export default function StudentExam() {
               onClick={() => {
                 setView("dashboard");
                 setDashTab("mistakes");
+                setMobileMenuOpen(false);
                 if (!mistakesLoaded) loadMistakes();
               }}
             >
@@ -968,29 +987,36 @@ export default function StudentExam() {
             <button
               type="button"
               className="cbt-dash-nav-btn"
-              onClick={() => setReportModal({ open: true, mode: "portal", question: null })}
+              onClick={() => { setReportModal({ open: true, mode: "portal", question: null }); setMobileMenuOpen(false); }}
             >
               <AlertTriangle size={16} color="#ea580c" /> Report Portal Issue
-            </button>
-            <button
-              type="button"
-              className="cbt-dash-nav-btn"
-              onClick={() => navigate(`/mentorship-dashboard${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`)}
-            >
-              <ArrowLeft size={16} /> Mentorship Console
             </button>
           </nav>
 
           <div className="cbt-aim-card">
-            <div style={{ width: 38, height: 38, margin: "0 auto 8px", borderRadius: 999, background: "#ffffff", border: "1px solid #fed7aa", display: "grid", placeItems: "center" }}>
-              <Trophy size={19} color="#ea580c" />
+            <div style={{ width: 48, height: 48, borderRadius: 999, background: "#ffffff", border: "1px solid #fed7aa", display: "grid", placeItems: "center", marginBottom: 4 }}>
+              <Trophy size={24} color="#ea580c" />
             </div>
-            <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a" }}>Aim Higher</div>
-            <div style={{ fontSize: 12, color: "#64748b", marginBottom: 8 }}>with Campus Point</div>
-            <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 5, background: "#ff693d", color: "#fff", fontSize: 11, fontWeight: 800 }}>
+            <div style={{ fontSize: 16, fontWeight: 800, color: "#0f172a" }}>Aim Higher</div>
+            <div style={{ fontSize: 12.5, color: "#64748b", lineHeight: 1.45, marginBottom: 8 }}>
+              Consistent mock practice with Campus Point builds rank confidence.
+            </div>
+            <span style={{ display: "inline-block", padding: "4px 12px", borderRadius: 6, background: "#ff693d", color: "#fff", fontSize: 11.5, fontWeight: 800, letterSpacing: "0.02em" }}>
               JEE 2027
             </span>
           </div>
+
+          <button
+            type="button"
+            className="cbt-mentorship-console-btn"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              navigate(`/mentorship-dashboard${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
+            }}
+          >
+            <ArrowLeft size={16} />
+            <span>Mentorship Console</span>
+          </button>
         </aside>
 
         <main style={{ minWidth: 0, overflowY: "auto" }}>
@@ -1022,7 +1048,7 @@ export default function StudentExam() {
           )}
 
           {!loadingInst && !loadingAnalysis && view === "dashboard" && (
-            <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 22px 44px", display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="cbt-dash-content-wrap">
               {/* Hero Banner with Real IIT Roorkee Image */}
               <div className="cbt-hero-banner">
                 <div style={{ position: "relative", zIndex: 2, maxWidth: 560 }}>
@@ -1050,13 +1076,13 @@ export default function StudentExam() {
                   className="cbt-hero-iitr-img"
                 />
 
-                <div style={{ position: "relative", zIndex: 2, textAlign: "right", flexShrink: 0 }}>
+                <div className="cbt-hero-tagline">
                   <div style={{ fontSize: 19, fontWeight: 800, color: "#0f2447", fontStyle: "italic", lineHeight: 1.2 }}>
                     Dream IIT.
                     <br />
                     Prepare Better.
                   </div>
-                  <div style={{ height: 3, width: 115, background: "#ff693d", borderRadius: 4, marginLeft: "auto", marginTop: 5 }} />
+                  <div className="cbt-hero-tagline-bar" />
                 </div>
               </div>
 
@@ -1156,7 +1182,7 @@ export default function StudentExam() {
                         <span>Available Tests ({mergedTests.length})</span>
                       </div>
 
-                      <div style={{ position: "relative", minWidth: 210 }}>
+                      <div className="cbt-test-search-wrap">
                         <Search size={14} color="#64748b" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)" }} />
                         <input
                           type="text"
@@ -1219,28 +1245,30 @@ export default function StudentExam() {
                                   </div>
                                 </div>
 
-                                <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
-                                  <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a" }}>
-                                    <FileText size={14} color="#64748b" /> {t.question_count}
+                                <div className="cbt-test-stats-group">
+                                  <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
+                                    <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a", whiteSpace: "nowrap" }}>
+                                      <FileText size={14} color="#64748b" /> {t.question_count}
+                                    </div>
+                                    <div style={{ fontSize: 11.5, color: "#64748b" }}>Questions</div>
                                   </div>
-                                  <div style={{ fontSize: 11.5, color: "#64748b" }}>Questions</div>
+
+                                  <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
+                                    <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a", whiteSpace: "nowrap" }}>
+                                      <Trophy size={14} color="#ca8a04" /> {Number(t.total_marks)}
+                                    </div>
+                                    <div style={{ fontSize: 11.5, color: "#64748b" }}>Marks</div>
+                                  </div>
+
+                                  <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
+                                    <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a", whiteSpace: "nowrap" }}>
+                                      <Clock size={14} color="#64748b" /> {t.duration_minutes} min
+                                    </div>
+                                    <div style={{ fontSize: 11.5, color: "#64748b" }}>Duration</div>
+                                  </div>
                                 </div>
 
-                                <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
-                                  <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a" }}>
-                                    <Trophy size={14} color="#ca8a04" /> {Number(t.total_marks)}
-                                  </div>
-                                  <div style={{ fontSize: 11.5, color: "#64748b" }}>Marks</div>
-                                </div>
-
-                                <div className="cbt-test-row-stat" style={{ textAlign: "center" }}>
-                                  <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 800, color: "#0f172a" }}>
-                                    <Clock size={14} color="#64748b" /> {t.duration_minutes} min
-                                  </div>
-                                  <div style={{ fontSize: 11.5, color: "#64748b" }}>Duration</div>
-                                </div>
-
-                                <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+                                <div className="cbt-test-cta-col">
                                   <button
                                     type="button"
                                     className="cbt-btn cbt-btn--coral"
