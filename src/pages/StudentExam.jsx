@@ -53,6 +53,7 @@ import QuestionPanel from "../components/CBT/QuestionPanel.jsx";
 import ExamFooter from "../components/CBT/ExamFooter.jsx";
 import ExamInstructions from "../components/CBT/ExamInstructions.jsx";
 import ExamAnalysis from "../components/CBT/ExamAnalysis.jsx";
+import PostSubmitOverview from "../components/CBT/PostSubmitOverview.jsx";
 import IssueReportModal from "../components/CBT/IssueReportModal.jsx";
 import MathText from "../components/CBT/MathText.jsx";
 import "../styles/exam.css";
@@ -122,7 +123,8 @@ export default function StudentExam() {
   const [lightbox, setLightbox] = useState(null);
   const [reportModal, setReportModal] = useState({ open: false, mode: "portal", question: null });
 
-  // Analysis State
+  // Analysis & Post-Submit Overview State
+  const [overviewAttempt, setOverviewAttempt] = useState(null);
   const [analysisData, setAnalysisData] = useState(null);
   const [loadingAnalysis, setLoadingAnalysis] = useState(false);
 
@@ -446,22 +448,19 @@ export default function StudentExam() {
         Math.floor((Date.now() - new Date(att.started_at || Date.now()).getTime()) / 1000)
       );
 
-      await apiCbtSubmitAttempt(token, att.id, urlPlan, {
+      const subRes = await apiCbtSubmitAttempt(token, att.id, urlPlan, {
         answers: payload,
         total_elapsed_seconds: totalElapsed,
       });
 
       setSubmitModalOpen(false);
-      setLoadingAnalysis(true);
-      const analysis = await apiCbtAttemptAnalysis(token, att.id, urlPlan);
-      setAnalysisData(analysis);
-      setView("analysis");
+      setOverviewAttempt(subRes?.attempt || null);
+      setView("overview");
       loadDashboard();
     } catch (e) {
       setSyncNotice(e?.message || "Submit failed — retrying autosave...");
     } finally {
       setSubmitting(false);
-      setLoadingAnalysis(false);
     }
   }, [token, urlPlan, submitting, flushCurrentQuestionSeconds, loadDashboard]);
 
@@ -1013,6 +1012,20 @@ export default function StudentExam() {
               onBack={() => setView("dashboard")}
               onUploadPhoto={handleUploadPhoto}
               onStart={handleStartExam}
+            />
+          )}
+
+          {!loadingInst && !loadingAnalysis && view === "overview" && overviewAttempt && (
+            <PostSubmitOverview
+              attempt={overviewAttempt}
+              onBackToTests={() => {
+                setView("dashboard");
+                setDashTab("tests");
+              }}
+              onOpenDetailedAnalysis={(attemptId) => {
+                setDashTab("history");
+                handleOpenAnalysis(attemptId);
+              }}
             />
           )}
 

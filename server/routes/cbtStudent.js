@@ -740,7 +740,14 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
       );
       if (!attRes.rows.length) return { error: 404 };
       const attempt = attRes.rows[0];
-      if (attempt.status === "submitted") return { alreadySubmitted: true, attempt };
+      if (attempt.status === "submitted") {
+        const tMeta = await client.query(
+          `SELECT title AS test_title, category, exam_mode, duration_minutes, total_attempts_count AS test_total_attempts
+           FROM cbt_tests WHERE id = $1`,
+          [attempt.test_id]
+        );
+        return { alreadySubmitted: true, attempt: { ...attempt, ...(tMeta.rows[0] || {}) } };
+      }
 
       // Batch-flush any last-second unsaved answers in a single SQL statement
       const validBulkMap = new Map();
@@ -771,11 +778,11 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
       }
 
       const [testMetaRes, questions, answerRowsRes] = await Promise.all([
-        client.query(`SELECT category, exam_mode FROM cbt_tests WHERE id = $1`, [attempt.test_id]),
+        client.query(`SELECT title, category, exam_mode, duration_minutes FROM cbt_tests WHERE id = $1`, [attempt.test_id]),
         fetchTestQuestions(client, attempt.test_id),
         client.query(`SELECT * FROM cbt_attempt_answers WHERE attempt_id = $1`, [attemptId]),
       ]);
-      const testMeta = testMetaRes.rows[0] || { category: "chapter", exam_mode: "jee_main" };
+      const testMeta = testMetaRes.rows[0] || { title: "CBT Test", category: "chapter", exam_mode: "jee_main", duration_minutes: 180 };
       const isFullSyllabusJee =
         testMeta.category === "full" &&
         (testMeta.exam_mode === "jee_main" || testMeta.exam_mode === "jee_advanced");
@@ -1112,7 +1119,7 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
       );
 
       // Update aggregate stats on cbt_tests (unique students) & cbt_test_questions
-      await client.query(
+      const updTestRes = await client.query(
         `UPDATE cbt_tests t SET
            avg_score = sub.avg_s,
            top_score = sub.max_s,
@@ -1128,7 +1135,8 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
              GROUP BY user_id
            ) per_student
          ) sub
-         WHERE t.id = $1`,
+         WHERE t.id = $1
+         RETURNING total_attempts_count`,
         [attempt.test_id]
       );
 
@@ -1159,7 +1167,16 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
         [attempt.test_id, studentId, email]
       );
 
-      return { attempt: updAttempt.rows[0] };
+      return {
+        attempt: {
+          ...updAttempt.rows[0],
+          test_title: testMeta.title,
+          category: testMeta.category,
+          exam_mode: testMeta.exam_mode,
+          duration_minutes: testMeta.duration_minutes,
+          test_total_attempts: updTestRes.rows[0]?.total_attempts_count || 1,
+        },
+      };
     });
 
     if (finalState.error === 404) return res.status(404).json({ error: "Attempt not found" });
