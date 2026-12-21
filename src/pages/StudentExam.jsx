@@ -1240,17 +1240,6 @@ export default function StudentExam() {
                                     {t.latest_attempt_status === "in_progress" ? "Resume Test" : "Start Test"}
                                     <ArrowRight size={14} />
                                   </button>
-                                  {t.latest_attempt_status === "submitted" && t.latest_attempt_id && (
-                                    <div style={{ display: "flex", justifyContent: "center", fontSize: 12 }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenAnalysis(t.latest_attempt_id)}
-                                        style={{ background: "none", border: "none", color: "#15803d", fontWeight: 700, cursor: "pointer", padding: 0 }}
-                                      >
-                                        Analysis
-                                      </button>
-                                    </div>
-                                  )}
                                 </div>
                               </div>
                             </div>
