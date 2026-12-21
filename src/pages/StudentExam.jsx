@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -56,6 +56,8 @@ import ExamAnalysis from "../components/CBT/ExamAnalysis.jsx";
 import IssueReportModal from "../components/CBT/IssueReportModal.jsx";
 import MathText from "../components/CBT/MathText.jsx";
 import "../styles/exam.css";
+
+const PerformanceTrends = lazy(() => import("../components/CBT/PerformanceTrends.jsx"));
 
 function isAnswerEmpty(qType, val) {
   if (val === null || val === undefined) return true;
@@ -1295,63 +1297,77 @@ export default function StudentExam() {
                   </div>
                 </div>
               ) : dashTab === "history" ? (
-                <div className="cbt-square-card" style={{ padding: 0, overflow: "hidden" }}>
-                  <div style={{ padding: "14px 16px", borderBottom: "1px solid #e2e8f0", fontWeight: 800, fontSize: 15 }}>
-                    Test Attempts &amp; Performance Reports
-                  </div>
-                  {attempts.length === 0 ? (
-                    <div style={{ padding: 24, color: "#64748b", fontSize: 13.5 }}>No completed attempts yet.</div>
-                  ) : (
-                    <div style={{ overflowX: "auto" }}>
-                      <table className="cbt-table">
-                        <thead>
-                          <tr>
-                            <th>Test</th>
-                            <th>Score</th>
-                            <th>Accuracy</th>
-                            <th>Percentile</th>
-                            <th>Time</th>
-                            <th>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {attempts.map((a) => {
-                            const showRank =
-                              a.category === "full" &&
-                              (a.exam_mode === "jee_main" || a.exam_mode === "jee_advanced") &&
-                              a.percentile != null;
-                            return (
-                              <tr key={a.id}>
-                                <td style={{ fontWeight: 700 }}>
-                                  {a.test_title}
-                                  {a.attempt_number > 1 ? (
-                                    <span style={{ marginLeft: 6, fontSize: 11, color: "#64748b", fontWeight: 600 }}>
-                                      (Attempt #{a.attempt_number})
-                                    </span>
-                                  ) : null}
-                                </td>
-                                <td>{a.score} / {a.max_marks}</td>
-                                <td>{a.accuracy_pct}%</td>
-                                <td>{showRank ? `${a.percentile}%ile` : <span style={{ color: "#64748b", fontSize: 12 }}>Practice</span>}</td>
-                                <td>{a.time_analytics?.totalTime?.formatted || `${Math.floor((a.time_spent_seconds || 0) / 60)}m ${(a.time_spent_seconds || 0) % 60}s`}</td>
-                                <td>
-                                  {a.status === "submitted" ? (
-                                    <button type="button" className="cbt-btn cbt-btn--primary" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenAnalysis(a.id)}>
-                                      View Analysis
-                                    </button>
-                                  ) : (
-                                    <button type="button" className="cbt-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenTest(a.test_id)}>
-                                      Resume
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                  {attempts.some((a) => a.status === "submitted") && (
+                    <Suspense
+                      fallback={
+                        <div className="cbt-square-card" style={{ padding: 24, textAlign: "center", color: "#64748b", fontSize: 13 }}>
+                          Loading score &amp; accuracy trend charts...
+                        </div>
+                      }
+                    >
+                      <PerformanceTrends attempts={attempts} />
+                    </Suspense>
                   )}
+
+                  <div className="cbt-square-card" style={{ padding: 0, overflow: "hidden" }}>
+                    <div style={{ padding: "14px 16px", borderBottom: "1px solid #e2e8f0", fontWeight: 800, fontSize: 15 }}>
+                      Test Attempts &amp; Performance Reports
+                    </div>
+                    {attempts.length === 0 ? (
+                      <div style={{ padding: 24, color: "#64748b", fontSize: 13.5 }}>No completed attempts yet.</div>
+                    ) : (
+                      <div style={{ overflowX: "auto" }}>
+                        <table className="cbt-table">
+                          <thead>
+                            <tr>
+                              <th>Test</th>
+                              <th>Score</th>
+                              <th>Accuracy</th>
+                              <th>Percentile</th>
+                              <th>Time</th>
+                              <th>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {attempts.map((a) => {
+                              const showRank =
+                                a.category === "full" &&
+                                (a.exam_mode === "jee_main" || a.exam_mode === "jee_advanced") &&
+                                a.percentile != null;
+                              return (
+                                <tr key={a.id}>
+                                  <td style={{ fontWeight: 700 }}>
+                                    {a.test_title}
+                                    {a.attempt_number > 1 ? (
+                                      <span style={{ marginLeft: 6, fontSize: 11, color: "#64748b", fontWeight: 600 }}>
+                                        (Attempt #{a.attempt_number})
+                                      </span>
+                                    ) : null}
+                                  </td>
+                                  <td>{a.score} / {a.max_marks}</td>
+                                  <td>{a.accuracy_pct}%</td>
+                                  <td>{showRank ? `${a.percentile}%ile` : <span style={{ color: "#64748b", fontSize: 12 }}>Practice</span>}</td>
+                                  <td>{a.time_analytics?.totalTime?.formatted || `${Math.floor((a.time_spent_seconds || 0) / 60)}m ${(a.time_spent_seconds || 0) % 60}s`}</td>
+                                  <td>
+                                    {a.status === "submitted" ? (
+                                      <button type="button" className="cbt-btn cbt-btn--primary" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenAnalysis(a.id)}>
+                                        View Analysis
+                                      </button>
+                                    ) : (
+                                      <button type="button" className="cbt-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenTest(a.test_id)}>
+                                        Resume
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="cbt-square-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
