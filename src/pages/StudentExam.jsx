@@ -863,13 +863,6 @@ export default function StudentExam() {
   // ══════════════════════════════════════════════════════════════════════════
   // DASHBOARD / PRE-EXAM INSTRUCTIONS / POST-TEST ANALYSIS SHELL (LIGHT UI)
   // ══════════════════════════════════════════════════════════════════════════
-  const avatarInitials = String(profile?.studentName || user?.name || "S")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((x) => x[0]?.toUpperCase() || "")
-    .join("");
-
   return (
     <div className="cbt-root">
       <input
@@ -880,7 +873,7 @@ export default function StudentExam() {
         style={{ display: "none" }}
       />
 
-      {/* Top White Bar matching Mockup */}
+      {/* Top White Bar matching CampusPoint Navbar */}
       <header className="cbt-dash-topbar">
         <div className="cbt-brand">
           <button
@@ -893,58 +886,28 @@ export default function StudentExam() {
             {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
           </button>
           <span className="cbt-cp-badge">CP</span>
-          <span className="cbt-brand-name" style={{ color: "#0f172a" }}>CampusPoint</span>
-          <span className="cbt-btn-text-desktop" style={{ width: 1, height: 18, background: "#cbd5e1", margin: "0 4px" }} />
-          <span style={{ fontSize: 13, color: "#64748b", fontWeight: 500 }} className="cbt-btn-text-desktop">
-            Your JEE Journey, Our Guidance
-          </span>
+          <span className="cbt-brand-name cbt-brand-name--site">Campus Point</span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-          <button
-            type="button"
-            className="cbt-btn"
-            style={{ padding: "5px 10px", fontSize: 12, whiteSpace: "nowrap" }}
-            onClick={() => photoInputRef.current?.click()}
-            disabled={uploadingPhoto}
-            title="Upload or update your exam card photo"
-          >
-            <Camera size={14} color="#2563eb" />
-            <span>{uploadingPhoto ? "Uploading..." : profile?.hasPhoto ? "Update Photo" : "Upload Photo"}</span>
-          </button>
-
-          <div
-            onClick={() => photoInputRef.current?.click()}
-            style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}
-            title="Click to update photo"
-          >
-            <div
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 999,
-                overflow: "hidden",
-                background: "#e2e8f0",
-                border: "1px solid #cbd5e1",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 800,
-                fontSize: 12,
-                color: "#334155",
-              }}
-            >
-              {profile?.photoSignedUrl ? (
-                <img src={profile.photoSignedUrl} alt={profile.studentName} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-              ) : (
-                avatarInitials
-              )}
-            </div>
-            <span className="cbt-btn-text-desktop" style={{ fontSize: 13.5, fontWeight: 700, color: "#0f172a" }}>
-              {profile?.studentName || user?.name || "Student"}
-            </span>
-          </div>
+        <div className="cbt-topbar-center-line">
+          <span>Precision Mocks</span>
+          <span className="cbt-topbar-dot" />
+          <span>Deep Analytics</span>
+          <span className="cbt-topbar-dot" />
+          <span>Built for JEE Rankers</span>
         </div>
+
+        <button
+          type="button"
+          className="cbt-mentorship-console-btn cbt-mentorship-console-btn--topbar"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            navigate(`/mentorship-dashboard${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
+          }}
+        >
+          <ArrowLeft size={15} />
+          <span>Mentorship Console</span>
+        </button>
       </header>
 
       <div className="cbt-dash-layout">
@@ -1005,18 +968,6 @@ export default function StudentExam() {
               JEE 2027
             </span>
           </div>
-
-          <button
-            type="button"
-            className="cbt-mentorship-console-btn"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              navigate(`/mentorship-dashboard${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
-            }}
-          >
-            <ArrowLeft size={16} />
-            <span>Mentorship Console</span>
-          </button>
         </aside>
 
         <main style={{ minWidth: 0, overflowY: "auto" }}>
@@ -1117,8 +1068,16 @@ export default function StudentExam() {
                     <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {profile?.studentName || user?.name || "Student"}
                     </div>
-                    <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>
-                      {profile?.studentId || "Enrolled Student"}
+                    <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span>{profile?.studentId || "Enrolled Student"}</span>
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        disabled={uploadingPhoto}
+                        style={{ background: "none", border: "none", padding: 0, color: "#2563eb", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
+                      >
+                        {uploadingPhoto ? "Uploading..." : profile?.hasPhoto ? "Update Photo" : "Upload Photo"}
+                      </button>
                     </div>
                   </div>
                 </div>

@@ -64,7 +64,7 @@ export default function QuestionPanel({
     <>
       <div className="cbt-qmeta-bar">
         <span style={{ fontWeight: 700, color: "#0f172a" }}>
-          Question Type: {questionTypeLabel(qType)}
+          Q{question.qno || 1} / {totalQuestions} · {questionTypeLabel(qType)}
         </span>
         <span style={{ color: "#475569", fontWeight: 600 }}>
           Marks for correct answer:{" "}
@@ -75,30 +75,9 @@ export default function QuestionPanel({
         </span>
       </div>
 
-      <div className="cbt-qnumber-bar">
-        <span>
-          Question No. {question.qno || 1} / {totalQuestions}
-          {question.topic ? (
-            <span style={{ fontWeight: 500, fontSize: 12, color: "#475569", marginLeft: 10 }}>
-              ({question.subject} · {question.topic})
-            </span>
-          ) : null}
-        </span>
-
-        <button
-          type="button"
-          className="cbt-btn"
-          style={{ padding: "4px 10px", fontSize: 12, color: "#b45309", borderColor: "#fcd34d", background: "#fffbeb" }}
-          onClick={() => onReportQuestion(question)}
-        >
-          <AlertCircle size={13} />
-          Report Issue in Q{question.qno || 1}
-        </button>
-      </div>
-
       <div className="cbt-qscroll" style={{ fontSize: `${15 * fontScale}px` }}>
-        {question.difficulty ? (
-          <div style={{ marginBottom: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: question.difficulty ? "space-between" : "flex-end", gap: 8, marginBottom: 10 }}>
+          {question.difficulty && (
             <span
               style={{
                 display: "inline-block",
@@ -123,8 +102,17 @@ export default function QuestionPanel({
             >
               {question.difficulty}
             </span>
-          </div>
-        ) : null}
+          )}
+          <button
+            type="button"
+            className="cbt-btn"
+            style={{ padding: "3px 9px", fontSize: 11.5, color: "#b45309", borderColor: "#fcd34d", background: "#fffbeb" }}
+            onClick={() => onReportQuestion(question)}
+          >
+            <AlertCircle size={12} />
+            Report Issue in Q{question.qno || 1}
+          </button>
+        </div>
 
         <div className="cbt-question-stem">
           <MathText text={question.prompt_latex} />
