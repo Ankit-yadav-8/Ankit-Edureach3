@@ -20,7 +20,7 @@ router.use(requireAdmin);
 const publicMentor = (m) => ({
   id: String(m._id), name: m.name, email: m.email, phone: m.phone,
   college: m.college, students: m.students || [], active: m.active,
-  mustChangePassword: !!m.mustChangePassword, lastLogin: m.lastLogin, createdAt: m.createdAt,
+  mustChangePassword: !!m.mustChangePassword, cbtUploadApproved: !!m.cbtUploadApproved, cbtApprovedAt: m.cbtApprovedAt || null, lastLogin: m.lastLogin, createdAt: m.createdAt,
 });
 
 // Readable but unguessable — the admin passes this to the mentor out of band,
@@ -491,6 +491,10 @@ router.patch("/:id", async (req, res) => {
       update.active = req.body.active;
       // Revoking must take effect now, not whenever the token happens to expire.
       if (!req.body.active) update.$inc = { tokenVersion: 1 };
+    }
+    if (typeof req.body?.cbtUploadApproved === "boolean") {
+      update.cbtUploadApproved = req.body.cbtUploadApproved;
+      update.cbtApprovedAt = req.body.cbtUploadApproved ? new Date() : null;
     }
     const { $inc, ...set } = update;
     const mentor = await Mentor.findByIdAndUpdate(

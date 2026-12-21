@@ -24,6 +24,10 @@ const mentorSchema = new mongoose.Schema(
     // Admins can revoke access without deleting the account (and its history).
     active: { type: Boolean, default: true },
 
+    // Admin approval required before this mentor can upload/publish CBT tests.
+    cbtUploadApproved: { type: Boolean, default: false },
+    cbtApprovedAt: { type: Date, default: null },
+
     // Set when the admin creates or resets the account; the mentor is forced
     // through a password change before any student data is served.
     mustChangePassword: { type: Boolean, default: true },

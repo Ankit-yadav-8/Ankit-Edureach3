@@ -18,7 +18,11 @@ import adminAnalyticsRoutes from "./routes/adminAnalytics.js";
 import adminTrackerRoutes from "./routes/adminTracker.js";
 import mentorRoutes from "./routes/mentor.js";
 import aiRoutes from "./routes/ai.js";
+import cbtAdminRoutes from "./routes/cbtAdmin.js";
+import cbtStudentRoutes from "./routes/cbtStudent.js";
+import cbtMentorRoutes from "./routes/cbtMentor.js";
 import { ensureCbtDatabase, getCbtDbStatus } from "./cbt/db.js";
+import { isStorageConfigured } from "./cbt/storage.js";
 import { startWeeklyReportJob } from "./jobs/weeklyReport.js";
 import { startDailyReportJob } from "./jobs/dailyReport.js";
 import { startMentorInactivityJob } from "./jobs/mentorInactivityJob.js";
@@ -86,6 +90,10 @@ app.use("/api/mentorship", parseJson("512kb"));
 
 // Payment tracker scratchpad notes can grow larger than 16kb.
 app.use("/api/admin/tracker", parseJson("256kb"));
+
+// CBT Admin supports base64 question diagram uploads; CBT student/mentor accept autosaves & reflections.
+app.use("/api/cbt/admin", parseJson("8mb"));
+app.use("/api/cbt", parseJson("256kb"));
 
 // Reject oversized payloads early — these endpoints only ever take small JSON.
 // Captures rawBody on payment routes for webhook signature verification.
@@ -238,7 +246,11 @@ app.get("/", (_req, res) => res.send("EduReach API ✅"));
 // ── Health-check (used by Render keep-alive & external monitors) ─────────────
 app.get("/health", (_req, res) => {
   const cbt = getCbtDbStatus();
-  res.json({ status: "ok", uptime: process.uptime(), cbtDb: { ready: cbt.ready, database: cbt.database } });
+  res.json({
+    status: "ok",
+    uptime: process.uptime(),
+    cbtDb: { ready: cbt.ready, database: cbt.database, storageConfigured: isStorageConfigured() },
+  });
 });
 
 // Specific credential action rate limiting:
@@ -273,6 +285,10 @@ app.use("/api/mentorship", apiLimiter, mentorshipRoutes);
 app.use("/api/community", apiLimiter, communityRoutes);
 app.use("/api/public-community", apiLimiter, publicCommunityRoutes);
 app.use("/api/reviews", apiLimiter, reviewRoutes);
+// CBT portal routes: mount /admin and /mentor before the broader /api/cbt student mount
+app.use("/api/cbt/admin", apiLimiter, cbtAdminRoutes);
+app.use("/api/cbt/mentor", apiLimiter, cbtMentorRoutes);
+app.use("/api/cbt", apiLimiter, cbtStudentRoutes);
 // AI assistant — moderate per-minute cap (streaming replies are expensive).
 const aiLimiter = rl({ windowMs: 60 * 1000, max: 30 });
 app.use("/api/ai", aiLimiter, aiRoutes);

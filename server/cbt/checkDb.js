@@ -77,10 +77,23 @@ async function runCheck() {
          VALUES ($1, $2, $3, 1, 4, -2, TRUE)`,
         [t.rows[0].id, sec.rows[0].id, q.rows[0].id]
       );
-      const att = await client.query(
-        `INSERT INTO cbt_attempts (test_id, user_id, student_email, batch_plan, status)
-         VALUES ($1, 'u_probe', 'probe@example.com', 'mentor-jee-2027', 'submitted') RETURNING id`,
+      const codeRow = await client.query(
+        `INSERT INTO cbt_test_codes (test_id, code, created_by_role, created_by_id, max_uses)
+         VALUES ($1, 'CP-PROBE9', 'mentor', 'm_probe', 5) RETURNING id`,
         [t.rows[0].id]
+      );
+      const att = await client.query(
+        `INSERT INTO cbt_attempts
+           (test_id, user_id, student_email, batch_plan, status, access_code_id, access_code_used, ends_at)
+         VALUES ($1, 'u_probe', 'probe@example.com', 'mentor-jee-2027', 'submitted', $2, 'CP-PROBE9', NOW() + INTERVAL '3 hours')
+         RETURNING id`,
+        [t.rows[0].id, codeRow.rows[0].id]
+      );
+      await client.query(
+        `INSERT INTO cbt_question_reports
+           (question_id, test_id, attempt_id, report_category, reported_by_role, reported_by_id, reported_by_email, reason, details)
+         VALUES (NULL, $1, $2, 'slow_loading', 'student', 'u_probe', 'probe@example.com', 'slow_loading', 'Probe portal check')`,
+        [t.rows[0].id, att.rows[0].id]
       );
       await client.query(
         `INSERT INTO cbt_attempt_answers

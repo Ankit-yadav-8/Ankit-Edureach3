@@ -64,6 +64,16 @@ CREATE TABLE IF NOT EXISTS cbt_tests (
   total_marks NUMERIC(8,2) NOT NULL DEFAULT 300,
   instructions TEXT NOT NULL DEFAULT '',
   is_published BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by_role VARCHAR(20) NOT NULL DEFAULT 'admin',
+  created_by_id VARCHAR(80) NOT NULL DEFAULT '',
+  created_by_name VARCHAR(120) NOT NULL DEFAULT 'Admin',
+  approval_status VARCHAR(24) NOT NULL DEFAULT 'approved'
+    CHECK (approval_status IN ('pending_approval', 'approved', 'rejected')),
+  approved_by VARCHAR(80) NOT NULL DEFAULT '',
+  approved_at TIMESTAMPTZ,
+  rejection_reason TEXT NOT NULL DEFAULT '',
+  require_access_code BOOLEAN NOT NULL DEFAULT TRUE,
+  revision INTEGER NOT NULL DEFAULT 1,
   avg_score NUMERIC(8,2),
   top_score NUMERIC(8,2),
   total_attempts_count INTEGER NOT NULL DEFAULT 0,
@@ -71,6 +81,16 @@ CREATE TABLE IF NOT EXISTS cbt_tests (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS created_by_role VARCHAR(20) NOT NULL DEFAULT 'admin';
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS created_by_id VARCHAR(80) NOT NULL DEFAULT '';
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS created_by_name VARCHAR(120) NOT NULL DEFAULT 'Admin';
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS approval_status VARCHAR(24) NOT NULL DEFAULT 'approved'
+  CHECK (approval_status IN ('pending_approval', 'approved', 'rejected'));
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS approved_by VARCHAR(80) NOT NULL DEFAULT '';
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS rejection_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS require_access_code BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS avg_score NUMERIC(8,2);
 ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS top_score NUMERIC(8,2);
 ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS total_attempts_count INTEGER NOT NULL DEFAULT 0;
@@ -137,6 +157,9 @@ CREATE TABLE IF NOT EXISTS cbt_questions (
   question_source VARCHAR(100) NOT NULL DEFAULT '',
   source_year INTEGER,
   language VARCHAR(20) NOT NULL DEFAULT 'english',
+  created_by_role VARCHAR(20) NOT NULL DEFAULT 'admin',
+  created_by_id VARCHAR(80) NOT NULL DEFAULT '',
+  revision INTEGER NOT NULL DEFAULT 1,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -159,6 +182,9 @@ ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DE
 ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS ideal_time_seconds INTEGER NOT NULL DEFAULT 90 CHECK (ideal_time_seconds > 0);
 ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS expected_accuracy_pct NUMERIC(5,2);
+ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS created_by_role VARCHAR(20) NOT NULL DEFAULT 'admin';
+ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS created_by_id VARCHAR(80) NOT NULL DEFAULT '';
+ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
 
 CREATE INDEX IF NOT EXISTS idx_cbt_questions_hierarchy
   ON cbt_questions (subject_id, chapter_id, topic_id, difficulty, is_active);
@@ -216,6 +242,31 @@ CREATE TABLE IF NOT EXISTS cbt_question_assets (
 CREATE INDEX IF NOT EXISTS idx_cbt_assets_question
   ON cbt_question_assets (question_id, asset_role, sort_order);
 
+-- ── 5b. Test Access Codes (Created by Approved Mentors or Admin) ────────────
+CREATE TABLE IF NOT EXISTS cbt_test_codes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  test_id UUID NOT NULL REFERENCES cbt_tests(id) ON DELETE CASCADE,
+  code VARCHAR(24) NOT NULL,
+  created_by_role VARCHAR(20) NOT NULL CHECK (created_by_role IN ('mentor', 'admin')),
+  created_by_id VARCHAR(80) NOT NULL DEFAULT '',
+  created_by_name VARCHAR(120) NOT NULL DEFAULT '',
+  student_id VARCHAR(60) NOT NULL DEFAULT '',
+  student_email VARCHAR(160) NOT NULL DEFAULT '',
+  max_uses INTEGER NOT NULL DEFAULT 1 CHECK (max_uses > 0),
+  used_count INTEGER NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  expires_at TIMESTAMPTZ,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (test_id, code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cbt_test_codes_lookup
+  ON cbt_test_codes (test_id, code, is_active);
+
+CREATE INDEX IF NOT EXISTS idx_cbt_test_codes_student
+  ON cbt_test_codes (student_id, test_id, is_active);
+
 -- ── 6. Student Attempts & Evaluation Snapshots ──────────────────────────────
 CREATE TABLE IF NOT EXISTS cbt_attempts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -226,9 +277,13 @@ CREATE TABLE IF NOT EXISTS cbt_attempts (
   student_name VARCHAR(120) NOT NULL DEFAULT 'Student',
   batch_plan VARCHAR(80) NOT NULL,
   attempt_number INTEGER NOT NULL DEFAULT 1,
+  access_code_id UUID REFERENCES cbt_test_codes(id) ON DELETE SET NULL,
+  access_code_used VARCHAR(24) NOT NULL DEFAULT '',
   status VARCHAR(24) NOT NULL DEFAULT 'in_progress'
     CHECK (status IN ('in_progress', 'submitted')),
   started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ends_at TIMESTAMPTZ,
+  extra_seconds INTEGER NOT NULL DEFAULT 0,
   submitted_at TIMESTAMPTZ,
   last_saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   time_spent_seconds INTEGER NOT NULL DEFAULT 0,
@@ -259,6 +314,10 @@ CREATE TABLE IF NOT EXISTS cbt_attempts (
 );
 
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS last_saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS access_code_id UUID REFERENCES cbt_test_codes(id) ON DELETE SET NULL;
+ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS access_code_used VARCHAR(24) NOT NULL DEFAULT '';
+ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ;
+ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS extra_seconds INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS percentile NUMERIC(5,2);
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS cohort_rank INTEGER;
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS chapter_breakdown JSONB NOT NULL DEFAULT '[]'::jsonb;
@@ -480,23 +539,47 @@ CREATE TABLE IF NOT EXISTS cbt_test_assignments (
 CREATE INDEX IF NOT EXISTS idx_cbt_assignments_student
   ON cbt_test_assignments (student_id, student_email, status, due_at);
 
--- ── 11. Question Flag / Error Reports (Students & Mentors) ──────────────────
+-- ── 11. Question & Portal Issue Reports (Instant Admin Email Alerts) ────────
 CREATE TABLE IF NOT EXISTS cbt_question_reports (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  question_id UUID NOT NULL REFERENCES cbt_questions(id) ON DELETE CASCADE,
+  question_id UUID REFERENCES cbt_questions(id) ON DELETE CASCADE,
   test_id UUID REFERENCES cbt_tests(id) ON DELETE SET NULL,
   attempt_id UUID REFERENCES cbt_attempts(id) ON DELETE SET NULL,
+  report_category VARCHAR(32) NOT NULL DEFAULT 'question_issue'
+    CHECK (report_category IN ('question_issue', 'diagram_not_loading', 'timer_sync', 'portal_crash', 'slow_loading', 'other')),
+  qno INTEGER,
   reported_by_role VARCHAR(20) NOT NULL CHECK (reported_by_role IN ('student', 'mentor', 'admin')),
   reported_by_id VARCHAR(80) NOT NULL DEFAULT '',
   reported_by_email VARCHAR(160) NOT NULL DEFAULT '',
-  reason VARCHAR(60) NOT NULL,
+  student_name VARCHAR(120) NOT NULL DEFAULT '',
+  student_id VARCHAR(60) NOT NULL DEFAULT '',
+  batch_plan VARCHAR(80) NOT NULL DEFAULT '',
+  reason VARCHAR(80) NOT NULL,
   details TEXT NOT NULL DEFAULT '',
+  browser_info JSONB NOT NULL DEFAULT '{}'::jsonb,
+  admin_email_sent BOOLEAN NOT NULL DEFAULT FALSE,
+  admin_email_error TEXT NOT NULL DEFAULT '',
   status VARCHAR(24) NOT NULL DEFAULT 'open'
     CHECK (status IN ('open', 'reviewing', 'resolved', 'dismissed')),
+  resolved_by VARCHAR(80) NOT NULL DEFAULT '',
   resolved_note TEXT NOT NULL DEFAULT '',
+  live_fix_applied BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   resolved_at TIMESTAMPTZ
 );
+
+ALTER TABLE cbt_question_reports ALTER COLUMN question_id DROP NOT NULL;
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS report_category VARCHAR(32) NOT NULL DEFAULT 'question_issue'
+  CHECK (report_category IN ('question_issue', 'diagram_not_loading', 'timer_sync', 'portal_crash', 'slow_loading', 'other'));
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS qno INTEGER;
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS student_name VARCHAR(120) NOT NULL DEFAULT '';
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS student_id VARCHAR(60) NOT NULL DEFAULT '';
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS batch_plan VARCHAR(80) NOT NULL DEFAULT '';
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS browser_info JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS admin_email_sent BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS admin_email_error TEXT NOT NULL DEFAULT '';
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS resolved_by VARCHAR(80) NOT NULL DEFAULT '';
+ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS live_fix_applied BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_cbt_reports_status
   ON cbt_question_reports (status, created_at DESC);

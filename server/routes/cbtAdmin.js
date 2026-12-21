@@ -1,0 +1,1066 @@
+import express from "express";
+import { requireAdmin } from "../middleware/admin.js";
+import Mentor from "../models/Mentor.js";
+import { query, withTransaction } from "../cbt/db.js";
+import { generateAccessCode } from "../cbt/alerts.js";
+import { evaluateAttemptSnapshot } from "../cbt/evaluator.js";
+import {
+  buildAssetPath,
+  deleteAsset,
+  getBucketName,
+  hydrateQuestionsWithSignedUrls,
+  uploadImageBase64,
+} from "../cbt/storage.js";
+
+const router = express.Router();
+router.use(requireAdmin);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(v) {
+  return UUID_RE.test(String(v || "").trim());
+}
+
+async function resolveHierarchyIds(client, { subjectId, chapterId, topicId, subject, chapter, topic }) {
+  let sId = isUuid(subjectId) ? subjectId : null;
+  let cId = isUuid(chapterId) ? chapterId : null;
+  let tId = isUuid(topicId) ? topicId : null;
+
+  const sName = String(subject || "").trim();
+  const cName = String(chapter || "").trim();
+  const tName = String(topic || "").trim();
+
+  if (!sId && sName) {
+    const subRes = await client.query(
+      `INSERT INTO cbt_subjects (name) VALUES ($1)
+       ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id`,
+      [sName]
+    );
+    sId = subRes.rows[0]?.id || null;
+  }
+
+  if (!cId && sId && cName) {
+    const chRes = await client.query(
+      `INSERT INTO cbt_chapters (subject_id, name) VALUES ($1, $2)
+       ON CONFLICT (subject_id, name) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id`,
+      [sId, cName]
+    );
+    cId = chRes.rows[0]?.id || null;
+  }
+
+  if (!tId && cId && tName) {
+    const tpRes = await client.query(
+      `INSERT INTO cbt_topics (chapter_id, name) VALUES ($1, $2)
+       ON CONFLICT (chapter_id, name) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id`,
+      [cId, tName]
+    );
+    tId = tpRes.rows[0]?.id || null;
+  }
+
+  return { subjectId: sId, chapterId: cId, topicId: tId };
+}
+
+async function syncQuestionAssets(client, questionId, { promptImages = [], solutionImages = [], options = [] }) {
+  await client.query(`DELETE FROM cbt_question_assets WHERE question_id = $1`, [questionId]);
+  const bucket = getBucketName();
+
+  for (let i = 0; i < promptImages.length; i += 1) {
+    const img = promptImages[i];
+    if (!img?.path) continue;
+    await client.query(
+      `INSERT INTO cbt_question_assets
+         (question_id, asset_role, storage_bucket, storage_path, alt_text, caption, sort_order)
+       VALUES ($1, 'prompt', $2, $3, $4, $5, $6)`,
+      [questionId, bucket, img.path, img.alt || "", img.caption || "", img.sort_order || i + 1]
+    );
+  }
+
+  for (let i = 0; i < solutionImages.length; i += 1) {
+    const img = solutionImages[i];
+    if (!img?.path) continue;
+    await client.query(
+      `INSERT INTO cbt_question_assets
+         (question_id, asset_role, storage_bucket, storage_path, alt_text, caption, sort_order)
+       VALUES ($1, 'solution', $2, $3, $4, $5, $6)`,
+      [questionId, bucket, img.path, img.alt || "", img.caption || "", img.sort_order || i + 1]
+    );
+  }
+
+  for (let i = 0; i < options.length; i += 1) {
+    const opt = options[i];
+    if (!opt?.image_path) continue;
+    await client.query(
+      `INSERT INTO cbt_question_assets
+         (question_id, asset_role, option_key, storage_bucket, storage_path, sort_order)
+       VALUES ($1, 'option', $2, $3, $4, $5)`,
+      [questionId, String(opt.key || ""), bucket, opt.image_path, i + 1]
+    );
+  }
+}
+
+// ── Taxonomy (Subject -> Chapter -> Topic) ───────────────────────────────────
+router.get("/taxonomy", async (_req, res) => {
+  try {
+    const [subs, chs, tps] = await Promise.all([
+      query(`SELECT id, name, sort_order FROM cbt_subjects ORDER BY sort_order, name`),
+      query(`SELECT id, subject_id, name, class_level, sort_order FROM cbt_chapters ORDER BY sort_order, name`),
+      query(`SELECT id, chapter_id, name, sort_order FROM cbt_topics ORDER BY sort_order, name`),
+    ]);
+    res.json({ subjects: subs.rows, chapters: chs.rows, topics: tps.rows });
+  } catch (e) {
+    console.error("[cbtAdmin/taxonomy]", e.message);
+    res.status(500).json({ error: "Failed to load taxonomy" });
+  }
+});
+
+router.post("/chapters", async (req, res) => {
+  try {
+    const { subject_id, name, class_level = "", sort_order = 1 } = req.body || {};
+    if (!isUuid(subject_id) || !String(name || "").trim()) {
+      return res.status(400).json({ error: "subject_id and chapter name are required" });
+    }
+    const r = await query(
+      `INSERT INTO cbt_chapters (subject_id, name, class_level, sort_order)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (subject_id, name)
+       DO UPDATE SET class_level = EXCLUDED.class_level, sort_order = EXCLUDED.sort_order
+       RETURNING *`,
+      [subject_id, String(name).trim(), String(class_level).trim(), Number(sort_order) || 1]
+    );
+    res.status(201).json({ chapter: r.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/chapters]", e.message);
+    res.status(500).json({ error: "Failed to save chapter" });
+  }
+});
+
+router.post("/topics", async (req, res) => {
+  try {
+    const { chapter_id, name, sort_order = 1 } = req.body || {};
+    if (!isUuid(chapter_id) || !String(name || "").trim()) {
+      return res.status(400).json({ error: "chapter_id and topic name are required" });
+    }
+    const r = await query(
+      `INSERT INTO cbt_topics (chapter_id, name, sort_order)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (chapter_id, name)
+       DO UPDATE SET sort_order = EXCLUDED.sort_order
+       RETURNING *`,
+      [chapter_id, String(name).trim(), Number(sort_order) || 1]
+    );
+    res.status(201).json({ topic: r.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/topics]", e.message);
+    res.status(500).json({ error: "Failed to save topic" });
+  }
+});
+
+// ── Supabase Storage Diagram Upload / Delete ─────────────────────────────────
+router.post("/assets/upload", async (req, res) => {
+  try {
+    const {
+      dataUrl,
+      base64,
+      mimeType,
+      subject = "general",
+      questionId = "bank",
+      role = "prompt",
+      optionKey = "",
+      altText = "",
+      caption = "",
+      sortOrder = 1,
+    } = req.body || {};
+
+    const payload = dataUrl || base64;
+    if (!payload) return res.status(400).json({ error: "Missing image dataUrl or base64" });
+
+    const dataMimeMatch = String(payload).match(/^data:([^;]+);base64,/i);
+    const resolvedMime = mimeType || dataMimeMatch?.[1] || "image/webp";
+
+    const storagePath = buildAssetPath({
+      subject,
+      questionId,
+      role,
+      optionKey,
+      mimeType: resolvedMime,
+    });
+
+    const uploaded = await uploadImageBase64({
+      dataUrlOrBase64: payload,
+      storagePath,
+      mimeType: resolvedMime,
+    });
+
+    if (isUuid(questionId)) {
+      await query(
+        `INSERT INTO cbt_question_assets
+           (question_id, asset_role, option_key, storage_bucket, storage_path, alt_text, caption, mime_type, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          questionId,
+          ["prompt", "solution", "option"].includes(role) ? role : "prompt",
+          String(optionKey || ""),
+          uploaded.bucket,
+          uploaded.storagePath,
+          String(altText || ""),
+          String(caption || ""),
+          uploaded.mimeType,
+          Number(sortOrder) || 1,
+        ]
+      );
+    }
+
+    res.status(201).json(uploaded);
+  } catch (e) {
+    console.error("[cbtAdmin/assets/upload]", e.message);
+    res.status(400).json({ error: e.message || "Failed to upload diagram" });
+  }
+});
+
+router.delete("/assets", async (req, res) => {
+  try {
+    const storagePath = String(req.body?.storagePath || req.query?.path || "").trim();
+    if (!storagePath) return res.status(400).json({ error: "storagePath required" });
+    const ok = await deleteAsset(storagePath);
+    await query(`DELETE FROM cbt_question_assets WHERE storage_path = $1`, [storagePath]);
+    res.json({ deleted: ok });
+  } catch (e) {
+    console.error("[cbtAdmin/assets/delete]", e.message);
+    res.status(400).json({ error: e.message || "Failed to delete asset" });
+  }
+});
+
+// ── Central Question Bank CRUD ───────────────────────────────────────────────
+router.get("/questions", async (req, res) => {
+  try {
+    const {
+      subject = "",
+      chapter = "",
+      topic = "",
+      difficulty = "",
+      question_type = "",
+      q = "",
+      active = "true",
+      limit = "50",
+      offset = "0",
+    } = req.query;
+
+    const where = [];
+    const params = [];
+
+    if (active !== "all") {
+      params.push(active !== "false");
+      where.push(`q.is_active = $${params.length}`);
+    }
+    if (subject) {
+      params.push(subject);
+      where.push(`q.subject = $${params.length}`);
+    }
+    if (chapter) {
+      params.push(chapter);
+      where.push(`q.chapter = $${params.length}`);
+    }
+    if (topic) {
+      params.push(topic);
+      where.push(`q.topic = $${params.length}`);
+    }
+    if (difficulty) {
+      params.push(difficulty);
+      where.push(`q.difficulty = $${params.length}`);
+    }
+    if (question_type) {
+      params.push(question_type);
+      where.push(`q.question_type = $${params.length}`);
+    }
+    if (String(q).trim()) {
+      params.push(`%${String(q).trim()}%`);
+      where.push(`(q.prompt_latex ILIKE $${params.length} OR q.topic ILIKE $${params.length} OR q.chapter ILIKE $${params.length} OR q.question_source ILIKE $${params.length})`);
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const lim = Math.min(100, Math.max(1, Number(limit) || 50));
+    const off = Math.max(0, Number(offset) || 0);
+
+    const [rowsRes, countRes] = await Promise.all([
+      query(
+        `SELECT q.*
+         FROM cbt_questions q
+         ${whereSql}
+         ORDER BY q.created_at DESC
+         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, lim, off]
+      ),
+      query(`SELECT COUNT(*)::int AS total FROM cbt_questions q ${whereSql}`, params),
+    ]);
+
+    const questions = await hydrateQuestionsWithSignedUrls(rowsRes.rows, { includeSolution: true });
+    res.json({ questions, total: countRes.rows[0]?.total || 0 });
+  } catch (e) {
+    console.error("[cbtAdmin/questions/list]", e.message);
+    res.status(500).json({ error: "Failed to load questions" });
+  }
+});
+
+router.post("/questions", async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (body.correct_answer === undefined || body.correct_answer === null) {
+      return res.status(400).json({ error: "correct_answer is required" });
+    }
+
+    const promptImages = Array.isArray(body.prompt_images) ? body.prompt_images : [];
+    const solutionImages = Array.isArray(body.solution_images) ? body.solution_images : [];
+    const options = Array.isArray(body.options) ? body.options : [];
+
+    const created = await withTransaction(async (client) => {
+      const ids = await resolveHierarchyIds(client, {
+        subjectId: body.subject_id,
+        chapterId: body.chapter_id,
+        topicId: body.topic_id,
+        subject: body.subject || "Physics",
+        chapter: body.chapter || "",
+        topic: body.topic || "",
+      });
+
+      const ins = await client.query(
+        `INSERT INTO cbt_questions
+           (subject_id, chapter_id, topic_id, subject, chapter, topic, difficulty, question_type,
+            prompt_latex, prompt_image_url, prompt_images, options, correct_answer,
+            marks_correct, marks_wrong, partial_marking, ideal_time_seconds, expected_accuracy_pct,
+            solution_latex, solution_image_url, solution_images, wrong_answer_explanations,
+            question_source, source_year, language)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                 $9, $10, $11::jsonb, $12::jsonb, $13::jsonb,
+                 $14, $15, $16, $17, $18,
+                 $19, $20, $21::jsonb, $22::jsonb,
+                 $23, $24, $25)
+         RETURNING *`,
+        [
+          ids.subjectId,
+          ids.chapterId,
+          ids.topicId,
+          String(body.subject || "Physics").trim(),
+          String(body.chapter || "").trim(),
+          String(body.topic || "").trim(),
+          ["easy", "moderate", "hard"].includes(body.difficulty) ? body.difficulty : "moderate",
+          ["single", "multi", "numerical", "custom"].includes(body.question_type) ? body.question_type : "single",
+          String(body.prompt_latex || ""),
+          String(body.prompt_image_url || ""),
+          JSON.stringify(promptImages),
+          JSON.stringify(options),
+          JSON.stringify(body.correct_answer),
+          Number(body.marks_correct ?? 4),
+          Number(body.marks_wrong ?? -1),
+          Boolean(body.partial_marking),
+          Math.max(15, Number(body.ideal_time_seconds || 90)),
+          body.expected_accuracy_pct != null ? Number(body.expected_accuracy_pct) : null,
+          String(body.solution_latex || ""),
+          String(body.solution_image_url || ""),
+          JSON.stringify(solutionImages),
+          JSON.stringify(body.wrong_answer_explanations || {}),
+          String(body.question_source || "").trim(),
+          body.source_year ? Number(body.source_year) : null,
+          String(body.language || "english").trim(),
+        ]
+      );
+
+      const q = ins.rows[0];
+      await syncQuestionAssets(client, q.id, { promptImages, solutionImages, options });
+      return q;
+    });
+
+    const [hydrated] = await hydrateQuestionsWithSignedUrls([created], { includeSolution: true });
+    res.status(201).json({ question: hydrated });
+  } catch (e) {
+    console.error("[cbtAdmin/questions/create]", e.message);
+    res.status(400).json({ error: e.message || "Failed to create question" });
+  }
+});
+
+router.patch("/questions/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid question id" });
+    const body = req.body || {};
+
+    const updated = await withTransaction(async (client) => {
+      const existing = await client.query(`SELECT * FROM cbt_questions WHERE id = $1`, [id]);
+      if (!existing.rows.length) return null;
+      const cur = existing.rows[0];
+
+      const nextSubject = body.subject !== undefined ? String(body.subject).trim() : cur.subject;
+      const nextChapter = body.chapter !== undefined ? String(body.chapter).trim() : cur.chapter;
+      const nextTopic = body.topic !== undefined ? String(body.topic).trim() : cur.topic;
+
+      const ids = await resolveHierarchyIds(client, {
+        subjectId: body.subject_id ?? cur.subject_id,
+        chapterId: body.chapter_id ?? cur.chapter_id,
+        topicId: body.topic_id ?? cur.topic_id,
+        subject: nextSubject,
+        chapter: nextChapter,
+        topic: nextTopic,
+      });
+
+      const promptImages = Array.isArray(body.prompt_images) ? body.prompt_images : cur.prompt_images;
+      const solutionImages = Array.isArray(body.solution_images) ? body.solution_images : cur.solution_images;
+      const options = Array.isArray(body.options) ? body.options : cur.options;
+
+      const upd = await client.query(
+        `UPDATE cbt_questions SET
+           subject_id = $1, chapter_id = $2, topic_id = $3,
+           subject = $4, chapter = $5, topic = $6,
+           difficulty = $7, question_type = $8,
+           prompt_latex = $9, prompt_image_url = $10, prompt_images = $11::jsonb,
+           options = $12::jsonb, correct_answer = $13::jsonb,
+           marks_correct = $14, marks_wrong = $15, partial_marking = $16,
+           ideal_time_seconds = $17, expected_accuracy_pct = $18,
+           solution_latex = $19, solution_image_url = $20, solution_images = $21::jsonb,
+           wrong_answer_explanations = $22::jsonb,
+           question_source = $23, source_year = $24, is_active = $25,
+           revision = cbt_questions.revision + 1,
+           updated_at = NOW()
+         WHERE id = $26
+         RETURNING *`,
+        [
+          ids.subjectId,
+          ids.chapterId,
+          ids.topicId,
+          nextSubject,
+          nextChapter,
+          nextTopic,
+          body.difficulty ?? cur.difficulty,
+          body.question_type ?? cur.question_type,
+          body.prompt_latex ?? cur.prompt_latex,
+          body.prompt_image_url ?? cur.prompt_image_url,
+          JSON.stringify(promptImages),
+          JSON.stringify(options),
+          JSON.stringify(body.correct_answer !== undefined ? body.correct_answer : cur.correct_answer),
+          Number(body.marks_correct ?? cur.marks_correct),
+          Number(body.marks_wrong ?? cur.marks_wrong),
+          body.partial_marking !== undefined ? Boolean(body.partial_marking) : cur.partial_marking,
+          Math.max(15, Number(body.ideal_time_seconds ?? cur.ideal_time_seconds)),
+          body.expected_accuracy_pct !== undefined ? body.expected_accuracy_pct : cur.expected_accuracy_pct,
+          body.solution_latex ?? cur.solution_latex,
+          body.solution_image_url ?? cur.solution_image_url,
+          JSON.stringify(solutionImages),
+          JSON.stringify(body.wrong_answer_explanations ?? cur.wrong_answer_explanations),
+          body.question_source ?? cur.question_source,
+          body.source_year !== undefined ? body.source_year : cur.source_year,
+          body.is_active !== undefined ? Boolean(body.is_active) : cur.is_active,
+          id,
+        ]
+      );
+
+      await syncQuestionAssets(client, id, { promptImages, solutionImages, options });
+
+      // Bump revision on every test referencing this question so active student sessions pull the fix immediately
+      await client.query(
+        `UPDATE cbt_tests SET revision = revision + 1, updated_at = NOW()
+         WHERE id IN (
+           SELECT test_id FROM cbt_test_questions WHERE question_id = $1
+           UNION
+           SELECT test_id FROM cbt_questions WHERE id = $1 AND test_id IS NOT NULL
+         )`,
+        [id]
+      );
+
+      return upd.rows[0];
+    });
+
+    if (!updated) return res.status(404).json({ error: "Question not found" });
+
+    let regradedCount = 0;
+    if (body.regradeSubmitted) {
+      const affectedTests = await query(
+        `SELECT DISTINCT test_id FROM cbt_test_questions WHERE question_id = $1`,
+        [id]
+      );
+      for (const row of affectedTests.rows) {
+        regradedCount += await regradeSubmittedAttemptsForTest(row.test_id);
+      }
+    }
+
+    const [hydrated] = await hydrateQuestionsWithSignedUrls([updated], { includeSolution: true });
+    res.json({ question: hydrated, regradedCount });
+  } catch (e) {
+    console.error("[cbtAdmin/questions/update]", e.message);
+    res.status(400).json({ error: e.message || "Failed to update question" });
+  }
+});
+
+router.delete("/questions/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid question id" });
+    const r = await query(
+      `UPDATE cbt_questions SET is_active = FALSE, updated_at = NOW() WHERE id = $1 RETURNING id`,
+      [id]
+    );
+    if (!r.rows.length) return res.status(404).json({ error: "Question not found" });
+    res.json({ deactivated: true, id });
+  } catch (e) {
+    console.error("[cbtAdmin/questions/delete]", e.message);
+    res.status(500).json({ error: "Failed to archive question" });
+  }
+});
+
+// ── Tests & Paper Assembly ───────────────────────────────────────────────────
+router.get("/tests", async (_req, res) => {
+  try {
+    const r = await query(
+      `SELECT t.*,
+              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count
+       FROM cbt_tests t
+       ORDER BY t.created_at DESC`
+    );
+    res.json({ tests: r.rows });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/list]", e.message);
+    res.status(500).json({ error: "Failed to load tests" });
+  }
+});
+
+router.post("/tests", async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (!String(b.title || "").trim()) return res.status(400).json({ error: "Test title is required" });
+
+    const r = await query(
+      `INSERT INTO cbt_tests
+         (title, batch_plan, category, exam_mode, subject, chapter,
+          duration_minutes, total_marks, instructions, is_published)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING *`,
+      [
+        String(b.title).trim(),
+        String(b.batch_plan || "mentor-jee-2027").trim(),
+        ["daily", "weekly", "full", "chapter"].includes(b.category) ? b.category : "full",
+        ["jee_main", "jee_advanced", "chapter", "custom"].includes(b.exam_mode) ? b.exam_mode : "jee_main",
+        String(b.subject || "").trim(),
+        String(b.chapter || "").trim(),
+        Math.min(600, Math.max(1, Number(b.duration_minutes || 180))),
+        Number(b.total_marks || 300),
+        String(b.instructions || ""),
+        Boolean(b.is_published),
+      ]
+    );
+    res.status(201).json({ test: r.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/create]", e.message);
+    res.status(400).json({ error: e.message || "Failed to create test" });
+  }
+});
+
+router.get("/tests/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+
+    const [testRes, secRes, qRes] = await Promise.all([
+      query(`SELECT * FROM cbt_tests WHERE id = $1`, [id]),
+      query(`SELECT * FROM cbt_sections WHERE test_id = $1 ORDER BY sort_order, name`, [id]),
+      query(
+        `SELECT tq.id AS mapping_id, tq.section_id, tq.qno,
+                COALESCE(tq.marks_correct, q.marks_correct) AS marks_correct,
+                COALESCE(tq.marks_wrong, q.marks_wrong) AS marks_wrong,
+                COALESCE(tq.partial_marking, q.partial_marking) AS partial_marking,
+                COALESCE(tq.ideal_time_seconds, q.ideal_time_seconds) AS ideal_time_seconds,
+                tq.cohort_attempt_count, tq.cohort_correct_count, tq.cohort_avg_time_seconds,
+                q.*
+         FROM cbt_test_questions tq
+         JOIN cbt_questions q ON q.id = tq.question_id
+         WHERE tq.test_id = $1
+         ORDER BY tq.qno ASC`,
+        [id]
+      ),
+    ]);
+
+    if (!testRes.rows.length) return res.status(404).json({ error: "Test not found" });
+    const questions = await hydrateQuestionsWithSignedUrls(qRes.rows, { includeSolution: true });
+    res.json({ test: testRes.rows[0], sections: secRes.rows, questions });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/get]", e.message);
+    res.status(500).json({ error: "Failed to load test paper" });
+  }
+});
+
+router.patch("/tests/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+    const b = req.body || {};
+    const curRes = await query(`SELECT * FROM cbt_tests WHERE id = $1`, [id]);
+    if (!curRes.rows.length) return res.status(404).json({ error: "Test not found" });
+    const cur = curRes.rows[0];
+
+    const approvalStatus = ["pending_approval", "approved", "rejected"].includes(b.approval_status)
+      ? b.approval_status
+      : cur.approval_status;
+
+    const r = await query(
+      `UPDATE cbt_tests SET
+         title = $1, batch_plan = $2, category = $3, exam_mode = $4,
+         subject = $5, chapter = $6, duration_minutes = $7, total_marks = $8,
+         instructions = $9, is_published = $10, require_access_code = $11,
+         approval_status = $12,
+         approved_by = CASE WHEN $12 = 'approved' THEN 'admin' ELSE approved_by END,
+         approved_at = CASE WHEN $12 = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END,
+         rejection_reason = $13,
+         revision = cbt_tests.revision + 1,
+         updated_at = NOW()
+       WHERE id = $14
+       RETURNING *`,
+      [
+        b.title !== undefined ? String(b.title).trim() : cur.title,
+        b.batch_plan !== undefined ? String(b.batch_plan).trim() : cur.batch_plan,
+        b.category ?? cur.category,
+        b.exam_mode ?? cur.exam_mode,
+        b.subject !== undefined ? String(b.subject).trim() : cur.subject,
+        b.chapter !== undefined ? String(b.chapter).trim() : cur.chapter,
+        b.duration_minutes !== undefined ? Math.min(600, Math.max(1, Number(b.duration_minutes))) : cur.duration_minutes,
+        b.total_marks !== undefined ? Number(b.total_marks) : cur.total_marks,
+        b.instructions !== undefined ? String(b.instructions) : cur.instructions,
+        b.is_published !== undefined ? Boolean(b.is_published) : cur.is_published,
+        b.require_access_code !== undefined ? Boolean(b.require_access_code) : cur.require_access_code,
+        approvalStatus,
+        b.rejection_reason !== undefined ? String(b.rejection_reason) : cur.rejection_reason,
+        id,
+      ]
+    );
+    res.json({ test: r.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/patch]", e.message);
+    res.status(400).json({ error: e.message || "Failed to update test" });
+  }
+});
+
+// Replace sections and question mapping for a test
+router.put("/tests/:id/questions", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+    const { sections = [], items = [] } = req.body || {};
+
+    const result = await withTransaction(async (client) => {
+      const testExists = await client.query(`SELECT id FROM cbt_tests WHERE id = $1`, [id]);
+      if (!testExists.rows.length) return null;
+
+      await client.query(`DELETE FROM cbt_test_questions WHERE test_id = $1`, [id]);
+      await client.query(`DELETE FROM cbt_sections WHERE test_id = $1`, [id]);
+
+      const secMap = new Map();
+      for (let i = 0; i < sections.length; i += 1) {
+        const s = sections[i];
+        const secIns = await client.query(
+          `INSERT INTO cbt_sections (test_id, name, subject_id, sort_order, marks_correct, marks_wrong, partial_marking)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING *`,
+          [
+            id,
+            String(s.name || `Section ${i + 1}`).trim(),
+            isUuid(s.subject_id) ? s.subject_id : null,
+            Number(s.sort_order ?? i + 1),
+            Number(s.marks_correct ?? 4),
+            Number(s.marks_wrong ?? -1),
+            Boolean(s.partial_marking),
+          ]
+        );
+        const createdSec = secIns.rows[0];
+        if (s.tempKey) secMap.set(String(s.tempKey), createdSec.id);
+        secMap.set(createdSec.name.toLowerCase(), createdSec.id);
+      }
+
+      let totalMaxMarks = 0;
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        if (!isUuid(item.question_id)) throw new Error(`Invalid question_id at index ${i}`);
+        const resolvedSectionId = isUuid(item.section_id)
+          ? item.section_id
+          : secMap.get(String(item.sectionKey || item.sectionName || "").toLowerCase()) || null;
+
+        const qRow = await client.query(`SELECT marks_correct FROM cbt_questions WHERE id = $1`, [item.question_id]);
+        if (!qRow.rows.length) throw new Error(`Question not found: ${item.question_id}`);
+        const effectiveMarks = Number(item.marks_correct ?? qRow.rows[0].marks_correct ?? 4);
+        totalMaxMarks += effectiveMarks;
+
+        await client.query(
+          `INSERT INTO cbt_test_questions
+             (test_id, section_id, question_id, qno, marks_correct, marks_wrong, partial_marking, ideal_time_seconds)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            id,
+            resolvedSectionId,
+            item.question_id,
+            Number(item.qno || i + 1),
+            item.marks_correct != null ? Number(item.marks_correct) : null,
+            item.marks_wrong != null ? Number(item.marks_wrong) : null,
+            item.partial_marking != null ? Boolean(item.partial_marking) : null,
+            item.ideal_time_seconds != null ? Number(item.ideal_time_seconds) : null,
+          ]
+        );
+      }
+
+      if (items.length > 0 && req.body?.recomputeTotalMarks !== false) {
+        await client.query(
+          `UPDATE cbt_tests SET total_marks = $1, revision = revision + 1, updated_at = NOW() WHERE id = $2`,
+          [totalMaxMarks, id]
+        );
+      } else {
+        await client.query(`UPDATE cbt_tests SET revision = revision + 1, updated_at = NOW() WHERE id = $1`, [id]);
+      }
+
+      return { questionCount: items.length, totalMarks: totalMaxMarks };
+    });
+
+    if (!result) return res.status(404).json({ error: "Test not found" });
+    res.json(result);
+  } catch (e) {
+    console.error("[cbtAdmin/tests/assemble]", e.message);
+    res.status(400).json({ error: e.message || "Failed to assemble test questions" });
+  }
+});
+
+// ── Helper: Re-evaluate Submitted Attempts After Live Fix ────────────────────
+async function regradeSubmittedAttemptsForTest(testId) {
+  return withTransaction(async (client) => {
+    const qRes = await client.query(
+      `SELECT tq.section_id, tq.qno,
+              COALESCE(tq.marks_correct, q.marks_correct) AS marks_correct,
+              COALESCE(tq.marks_wrong, q.marks_wrong) AS marks_wrong,
+              COALESCE(tq.partial_marking, q.partial_marking) AS partial_marking,
+              COALESCE(tq.ideal_time_seconds, q.ideal_time_seconds) AS ideal_time_seconds,
+              q.id, q.subject_id, q.chapter_id, q.topic_id,
+              q.subject, q.chapter, q.topic, q.difficulty, q.question_type, q.correct_answer
+       FROM cbt_test_questions tq
+       JOIN cbt_questions q ON q.id = tq.question_id
+       WHERE tq.test_id = $1
+       ORDER BY tq.qno ASC`,
+      [testId]
+    );
+    if (!qRes.rows.length) return 0;
+
+    const attRes = await client.query(
+      `SELECT id FROM cbt_attempts WHERE test_id = $1 AND status = 'submitted' FOR UPDATE`,
+      [testId]
+    );
+    if (!attRes.rows.length) return 0;
+
+    for (const att of attRes.rows) {
+      const ansRes = await client.query(`SELECT * FROM cbt_attempt_answers WHERE attempt_id = $1`, [att.id]);
+      const evaluation = evaluateAttemptSnapshot({ questions: qRes.rows, answerRows: ansRes.rows });
+
+      for (const ea of evaluation.evaluatedAnswers) {
+        await client.query(
+          `UPDATE cbt_attempt_answers SET
+             awarded_marks = $3,
+             outcome = $4,
+             time_efficiency = $5,
+             answer_switch_outcome = $6,
+             updated_at = NOW()
+           WHERE attempt_id = $1 AND question_id = $2`,
+          [att.id, ea.question_id, ea.awarded_marks, ea.outcome, ea.time_efficiency, ea.answer_switch_outcome]
+        );
+      }
+
+      await client.query(
+        `UPDATE cbt_attempts SET
+           score = $2, max_marks = $3, correct_count = $4, partial_count = $5,
+           wrong_count = $6, skipped_count = $7, accuracy_pct = $8,
+           subject_breakdown = $9::jsonb, chapter_breakdown = $10::jsonb,
+           topic_breakdown = $11::jsonb, difficulty_breakdown = $12::jsonb,
+           time_analytics = $13::jsonb, changed_answer_summary = $14::jsonb
+         WHERE id = $1`,
+        [
+          att.id,
+          evaluation.score,
+          evaluation.max_marks,
+          evaluation.correct_count,
+          evaluation.partial_count,
+          evaluation.wrong_count,
+          evaluation.skipped_count,
+          evaluation.accuracy_pct,
+          JSON.stringify(evaluation.subject_breakdown),
+          JSON.stringify(evaluation.chapter_breakdown),
+          JSON.stringify(evaluation.topic_breakdown),
+          JSON.stringify(evaluation.difficulty_breakdown),
+          JSON.stringify(evaluation.time_analytics),
+          JSON.stringify(evaluation.changed_answer_summary),
+        ]
+      );
+    }
+
+    await client.query(
+      `UPDATE cbt_tests t SET
+         avg_score = sub.avg_s,
+         top_score = sub.max_s,
+         total_attempts_count = sub.cnt
+       FROM (
+         SELECT COALESCE(AVG(score), 0)::numeric(8,2) AS avg_s,
+                COALESCE(MAX(score), 0)::numeric(8,2) AS max_s,
+                COUNT(*)::int AS cnt
+         FROM cbt_attempts WHERE test_id = $1 AND status = 'submitted'
+       ) sub
+       WHERE t.id = $1`,
+      [testId]
+    );
+
+    return attRes.rows.length;
+  });
+}
+
+router.post("/tests/:id/approve", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+    const approved = req.body?.approved !== false;
+    const publish = req.body?.publish !== undefined ? Boolean(req.body.publish) : approved;
+    const rejectionReason = String(req.body?.rejection_reason || "");
+
+    const r = await query(
+      `UPDATE cbt_tests SET
+         approval_status = $1,
+         is_published = $2,
+         approved_by = 'admin',
+         approved_at = CASE WHEN $1 = 'approved' THEN NOW() ELSE approved_at END,
+         rejection_reason = $3,
+         revision = revision + 1,
+         updated_at = NOW()
+       WHERE id = $4
+       RETURNING *`,
+      [approved ? "approved" : "rejected", publish, rejectionReason, id]
+    );
+    if (!r.rows.length) return res.status(404).json({ error: "Test not found" });
+    res.json({ test: r.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/approve]", e.message);
+    res.status(400).json({ error: "Failed to update test approval" });
+  }
+});
+
+router.post("/tests/:id/regrade", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+    const regradedCount = await regradeSubmittedAttemptsForTest(id);
+    res.json({ ok: true, regradedCount });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/regrade]", e.message);
+    res.status(500).json({ error: "Failed to regrade submitted attempts" });
+  }
+});
+
+// ── Mentor Upload Approval Management ────────────────────────────────────────
+router.get("/mentors", async (_req, res) => {
+  try {
+    const mentors = await Mentor.find()
+      .select("name email phone college students active cbtUploadApproved cbtApprovedAt createdAt")
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({
+      mentors: mentors.map((m) => ({
+        id: String(m._id),
+        name: m.name,
+        email: m.email,
+        college: m.college,
+        active: m.active,
+        studentsCount: (m.students || []).length,
+        cbtUploadApproved: !!m.cbtUploadApproved,
+        cbtApprovedAt: m.cbtApprovedAt || null,
+      })),
+    });
+  } catch (e) {
+    console.error("[cbtAdmin/mentors]", e.message);
+    res.status(500).json({ error: "Failed to load mentors" });
+  }
+});
+
+router.patch("/mentors/:mentorId/approval", async (req, res) => {
+  try {
+    const approved = Boolean(req.body?.approved);
+    const mentor = await Mentor.findByIdAndUpdate(
+      req.params.mentorId,
+      { cbtUploadApproved: approved, cbtApprovedAt: approved ? new Date() : null },
+      { new: true }
+    )
+      .select("name email active cbtUploadApproved cbtApprovedAt")
+      .lean();
+    if (!mentor) return res.status(404).json({ error: "Mentor not found" });
+    res.json({
+      mentor: {
+        id: String(mentor._id),
+        name: mentor.name,
+        email: mentor.email,
+        active: mentor.active,
+        cbtUploadApproved: !!mentor.cbtUploadApproved,
+        cbtApprovedAt: mentor.cbtApprovedAt,
+      },
+    });
+  } catch (e) {
+    console.error("[cbtAdmin/mentors/approval]", e.message);
+    res.status(400).json({ error: "Failed to update mentor CBT approval" });
+  }
+});
+
+// ── Admin Test Access Codes (Create, View All, Revoke) ───────────────────────
+router.get("/codes", async (req, res) => {
+  try {
+    const testId = String(req.query.test_id || "").trim();
+    const r = await query(
+      `SELECT c.*, t.title AS test_title, t.batch_plan
+       FROM cbt_test_codes c
+       JOIN cbt_tests t ON t.id = c.test_id
+       WHERE ($1 = '' OR c.test_id::text = $1)
+       ORDER BY c.created_at DESC
+       LIMIT 150`,
+      [testId]
+    );
+    res.json({ codes: r.rows });
+  } catch (e) {
+    console.error("[cbtAdmin/codes/list]", e.message);
+    res.status(500).json({ error: "Failed to load access codes" });
+  }
+});
+
+router.post("/tests/:id/codes", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+    const tCheck = await query(`SELECT id, title FROM cbt_tests WHERE id = $1`, [id]);
+    if (!tCheck.rows.length) return res.status(404).json({ error: "Test not found" });
+
+    const b = req.body || {};
+    const codeStr = b.code
+      ? String(b.code).trim().toUpperCase().replace(/[^A-Z0-9-]/g, "")
+      : generateAccessCode("AD");
+    if (codeStr.length < 4) return res.status(400).json({ error: "Access code must be at least 4 characters" });
+
+    const studentId = String(b.student_id || "").trim().toUpperCase();
+    const studentEmail = String(b.student_email || "").trim().toLowerCase();
+    const maxUses = Math.max(1, Number(b.max_uses || (studentId ? 1 : 50)));
+    const expiresAt = b.expires_in_hours
+      ? new Date(Date.now() + Number(b.expires_in_hours) * 3600 * 1000)
+      : b.expires_at
+        ? new Date(b.expires_at)
+        : null;
+
+    const r = await query(
+      `INSERT INTO cbt_test_codes
+         (test_id, code, created_by_role, created_by_id, created_by_name,
+          student_id, student_email, max_uses, expires_at, note)
+       VALUES ($1, $2, 'admin', 'admin', 'Campus Point Admin', $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [id, codeStr, studentId, studentEmail, maxUses, expiresAt, String(b.note || "Issued by Admin")]
+    );
+    res.status(201).json({ code: r.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/codes/create]", e.message);
+    res.status(400).json({ error: e.message || "Failed to generate access code" });
+  }
+});
+
+router.patch("/codes/:codeId", async (req, res) => {
+  try {
+    const { codeId } = req.params;
+    if (!isUuid(codeId)) return res.status(400).json({ error: "Invalid code id" });
+    const b = req.body || {};
+    const curRes = await query(`SELECT * FROM cbt_test_codes WHERE id = $1`, [codeId]);
+    if (!curRes.rows.length) return res.status(404).json({ error: "Access code not found" });
+    const cur = curRes.rows[0];
+
+    const r = await query(
+      `UPDATE cbt_test_codes SET
+         is_active = $1,
+         max_uses = $2,
+         expires_at = $3
+       WHERE id = $4
+       RETURNING *`,
+      [
+        b.is_active !== undefined ? Boolean(b.is_active) : cur.is_active,
+        b.max_uses !== undefined ? Math.max(1, Number(b.max_uses)) : cur.max_uses,
+        b.expires_at !== undefined ? (b.expires_at ? new Date(b.expires_at) : null) : cur.expires_at,
+        codeId,
+      ]
+    );
+    res.json({ code: r.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/codes/patch]", e.message);
+    res.status(400).json({ error: "Failed to update access code" });
+  }
+});
+
+// ── Question & Portal Issue Reports (Live Fix + Extra Timer Option) ──────────
+router.get("/reports", async (req, res) => {
+  try {
+    const status = String(req.query.status || "open");
+    const r = await query(
+      `SELECT rep.*,
+              q.subject, q.chapter, q.topic, q.prompt_latex, q.revision AS question_revision,
+              t.title AS test_title
+       FROM cbt_question_reports rep
+       LEFT JOIN cbt_questions q ON q.id = rep.question_id
+       LEFT JOIN cbt_tests t ON t.id = rep.test_id
+       WHERE ($1 = 'all' OR rep.status = $1)
+       ORDER BY rep.created_at DESC
+       LIMIT 100`,
+      [status]
+    );
+    res.json({ reports: r.rows });
+  } catch (e) {
+    console.error("[cbtAdmin/reports]", e.message);
+    res.status(500).json({ error: "Failed to load reports" });
+  }
+});
+
+router.patch("/reports/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid report id" });
+    const {
+      status = "resolved",
+      resolved_note = "",
+      live_fix_applied = false,
+      grant_extra_minutes = 0,
+    } = req.body || {};
+    const validStatus = ["open", "reviewing", "resolved", "dismissed"].includes(status) ? status : "resolved";
+    const extraSecs = Math.max(0, Math.round(Number(grant_extra_minutes || 0) * 60));
+
+    const updated = await withTransaction(async (client) => {
+      const r = await client.query(
+        `UPDATE cbt_question_reports
+         SET status = $1,
+             resolved_note = $2,
+             resolved_by = 'admin',
+             live_fix_applied = $3,
+             resolved_at = CASE WHEN $1 IN ('resolved', 'dismissed') THEN NOW() ELSE NULL END
+         WHERE id = $4
+         RETURNING *`,
+        [validStatus, String(resolved_note), Boolean(live_fix_applied), id]
+      );
+      if (!r.rows.length) return null;
+      const rep = r.rows[0];
+
+      if (extraSecs > 0 && rep.attempt_id) {
+        await client.query(
+          `UPDATE cbt_attempts
+           SET extra_seconds = extra_seconds + $1,
+               ends_at = COALESCE(ends_at, started_at) + ($1 * INTERVAL '1 second')
+           WHERE id = $2 AND status = 'in_progress'`,
+          [extraSecs, rep.attempt_id]
+        );
+      }
+
+      return rep;
+    });
+
+    if (!updated) return res.status(404).json({ error: "Report not found" });
+    res.json({ report: updated, extraSecondsGranted: extraSecs });
+  } catch (e) {
+    console.error("[cbtAdmin/reports/patch]", e.message);
+    res.status(400).json({ error: "Failed to update report" });
+  }
+});
+
+export default router;
