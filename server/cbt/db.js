@@ -97,6 +97,15 @@ function targetDatabaseName() {
   return process.env.PGDATABASE || "campus_point_cbt";
 }
 
+function formatPgError(err) {
+  if (!err) return "Unknown PostgreSQL error";
+  if (err.message) return err.message;
+  if (Array.isArray(err.errors) && err.errors.length > 0) {
+    return err.errors.map((e) => e?.message || e?.code || String(e)).filter(Boolean).join("; ");
+  }
+  return err.code || String(err);
+}
+
 let pool = null;
 const dbState = {
   ready: false,
@@ -114,9 +123,10 @@ export function getPool() {
       connectionTimeoutMillis: 8000,
     });
     pool.on("error", (err) => {
-      console.error("⚠️ Unexpected idle CBT PostgreSQL error:", err.message);
+      const msg = formatPgError(err);
+      console.error("⚠️ Unexpected idle CBT PostgreSQL error:", msg);
       dbState.ready = false;
-      dbState.lastError = err.message;
+      dbState.lastError = msg;
     });
   }
   return pool;
@@ -186,10 +196,11 @@ export async function ensureCbtDatabase() {
     console.log(`✅ CBT PostgreSQL ready (db: ${dbState.database})`);
     return true;
   } catch (err) {
+    const msg = formatPgError(err);
     dbState.ready = false;
-    dbState.lastError = err.message;
+    dbState.lastError = msg;
     dbState.lastCheckedAt = new Date().toISOString();
-    console.warn("⚠️ CBT PostgreSQL unavailable:", err.message);
+    console.warn("⚠️ CBT PostgreSQL unavailable:", msg);
     return false;
   }
 }
