@@ -1066,9 +1066,22 @@
     border-right: none;
     width: min(295px, 84vw);
     height: calc(100vh - 58px);
+    height: calc(100dvh - 58px);
+    max-height: calc(100dvh - 58px);
     z-index: 70;
     box-shadow: -8px 18px 40px rgba(15, 23, 42, 0.22);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 12px;
+  }
+  .cbt-aim-card {
+    flex: 0 0 auto;
+    min-height: 0;
+    padding: 12px 12px;
+    gap: 4px;
+    margin-top: 2px;
   }
   .cbt-mobile-drawer-backdrop {
     display: block;
@@ -1076,6 +1089,8 @@
     inset: 58px 0 0 0;
     background: rgba(15, 23, 42, 0.45);
     z-index: 65;
+    touch-action: none;
+    overscroll-behavior: none;
   }
 }
 

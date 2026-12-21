@@ -205,6 +205,19 @@ export default function StudentExam() {
     [mergedTests]
   );
 
+  // Lock page background scrolling whenever mobile hamburger drawer is open
+  useEffect(() => {
+    if (!mobileMenuOpen || view === "exam") return undefined;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [mobileMenuOpen, view]);
+
   const latestAssignedDate = useMemo(() => {
     const raw = assignments[0]?.created_at || mergedTests[0]?.created_at;
     if (!raw) return new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
