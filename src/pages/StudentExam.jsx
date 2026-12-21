@@ -10,8 +10,6 @@ import {
   Calendar,
   Camera,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ClipboardList,
   Clock,
   FileText,
@@ -88,7 +86,6 @@ export default function StudentExam() {
   const [retryInputs, setRetryInputs] = useState({});
   const [retryFeedback, setRetryFeedback] = useState({});
   const [testSearch, setTestSearch] = useState("");
-  const [expandedTestId, setExpandedTestId] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoInputRef = useRef(null);
 
@@ -1170,7 +1167,6 @@ export default function StudentExam() {
                     ) : (
                       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                         {mergedTests.map((t, idx) => {
-                          const expanded = expandedTestId === t.id;
                           const tileBg = idx % 3 === 0 ? "#1d4ed8" : idx % 3 === 1 ? "#0284c7" : "#4338ca";
                           return (
                             <div key={t.id} style={{ display: "flex", flexDirection: "column" }}>
@@ -1187,21 +1183,13 @@ export default function StudentExam() {
                                   <div style={{ fontSize: 12.5, color: "#475569", marginTop: 2 }}>
                                     {t.chapter || t.subject || "Full Syllabus"} · {t.test_number}
                                   </div>
-                                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                                    <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#fef2f2", color: "#dc2626", textTransform: "capitalize" }}>
-                                      {t.category}
-                                    </span>
-                                    {t.isAssigned && (
-                                      <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8" }}>
-                                        Mentor Assigned
-                                      </span>
-                                    )}
-                                    {t.latest_attempt_status === "submitted" && (
+                                  {t.latest_attempt_status === "submitted" && (
+                                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
                                       <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#dcfce7", color: "#15803d" }}>
                                         Completed ({t.latest_score}/{t.latest_max_marks})
                                       </span>
-                                    )}
-                                  </div>
+                                    </div>
+                                  )}
                                 </div>
 
                                 <div className="cbt-test-stats-group">
@@ -1237,15 +1225,8 @@ export default function StudentExam() {
                                     {t.latest_attempt_status === "in_progress" ? "Resume Test" : "Start Test"}
                                     <ArrowRight size={14} />
                                   </button>
-                                  <div style={{ display: "flex", justifyContent: "center", gap: 10, fontSize: 12 }}>
-                                    <button
-                                      type="button"
-                                      onClick={() => setExpandedTestId(expanded ? "" : t.id)}
-                                      style={{ background: "none", border: "none", color: "#1d4ed8", fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 2, padding: 0 }}
-                                    >
-                                      View Details {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                                    </button>
-                                    {t.latest_attempt_status === "submitted" && t.latest_attempt_id && (
+                                  {t.latest_attempt_status === "submitted" && t.latest_attempt_id && (
+                                    <div style={{ display: "flex", justifyContent: "center", fontSize: 12 }}>
                                       <button
                                         type="button"
                                         onClick={() => handleOpenAnalysis(t.latest_attempt_id)}
@@ -1253,21 +1234,10 @@ export default function StudentExam() {
                                       >
                                         Analysis
                                       </button>
-                                    )}
-                                  </div>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
-
-                              {expanded && (
-                                <div style={{ marginTop: 4, padding: "10px 14px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, fontSize: 12.5, color: "#334155", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                                  <span>
-                                    <strong>Mode:</strong> {String(t.exam_mode || "jee_main").toUpperCase()} ·{" "}
-                                    <strong>Access Code:</strong> {t.require_access_code !== false ? "Required (from Mentor/Admin)" : "Open"}
-                                    {t.assignment?.note ? ` · Note: ${t.assignment.note}` : ""}
-                                  </span>
-                                  <span>Click <strong>Start Test</strong> to view full syllabus breakdown &amp; enter your code.</span>
-                                </div>
-                              )}
                             </div>
                           );
                         })}
