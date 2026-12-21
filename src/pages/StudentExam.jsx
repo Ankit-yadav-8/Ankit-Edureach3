@@ -873,15 +873,6 @@ export default function StudentExam() {
       {/* Top White Bar matching CampusPoint Navbar */}
       <header className="cbt-dash-topbar">
         <div className="cbt-brand">
-          <button
-            type="button"
-            className="cbt-hamburger-btn"
-            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-            aria-expanded={mobileMenuOpen}
-            onClick={() => setMobileMenuOpen((v) => !v)}
-          >
-            {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
-          </button>
           <span className="cbt-cp-badge">CP</span>
           <span className="cbt-brand-name cbt-brand-name--site">Campus Point</span>
         </div>
@@ -894,17 +885,29 @@ export default function StudentExam() {
           <span>Built for JEE Rankers</span>
         </div>
 
-        <button
-          type="button"
-          className="cbt-mentorship-console-btn cbt-mentorship-console-btn--topbar"
-          onClick={() => {
-            setMobileMenuOpen(false);
-            navigate(`/mentorship-dashboard${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
-          }}
-        >
-          <ArrowLeft size={15} />
-          <span>Mentorship Console</span>
-        </button>
+        <div className="cbt-topbar-right">
+          <button
+            type="button"
+            className="cbt-mentorship-console-btn cbt-mentorship-console-btn--topbar"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              navigate(`/mentorship-dashboard${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
+            }}
+          >
+            <ArrowLeft size={15} />
+            <span>Mentorship Console</span>
+          </button>
+
+          <button
+            type="button"
+            className="cbt-hamburger-btn"
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
+          </button>
+        </div>
       </header>
 
       <div className="cbt-dash-layout">
@@ -965,6 +968,18 @@ export default function StudentExam() {
               JEE 2027
             </span>
           </div>
+
+          <button
+            type="button"
+            className="cbt-mentorship-console-btn cbt-mentorship-console-btn--drawer"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              navigate(`/mentorship-dashboard${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
+            }}
+          >
+            <ArrowLeft size={15} />
+            <span>Mentorship Console</span>
+          </button>
         </aside>
 
         <main style={{ minWidth: 0, overflowY: "auto" }}>
