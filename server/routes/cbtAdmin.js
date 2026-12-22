@@ -281,7 +281,7 @@ router.get("/questions", async (req, res) => {
     }
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
-    const lim = Math.min(100, Math.max(1, Number(limit) || 50));
+    const lim = Math.min(500, Math.max(1, Number(limit) || 100));
     const off = Math.max(0, Number(offset) || 0);
 
     const [rowsRes, countRes] = await Promise.all([
@@ -528,29 +528,78 @@ router.post("/tests", async (req, res) => {
     const b = req.body || {};
     if (!String(b.title || "").trim()) return res.status(400).json({ error: "Test title is required" });
 
-    const r = await query(
-      `INSERT INTO cbt_tests
-         (title, batch_plan, category, exam_mode, subject, chapter,
-          duration_minutes, total_marks, instructions, is_published)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING *`,
-      [
-        String(b.title).trim(),
-        String(b.batch_plan || "mentor-jee-2027").trim(),
-        ["daily", "weekly", "full", "chapter"].includes(b.category) ? b.category : "full",
-        ["jee_main", "jee_advanced", "chapter", "custom"].includes(b.exam_mode) ? b.exam_mode : "jee_main",
-        String(b.subject || "").trim(),
-        String(b.chapter || "").trim(),
-        Math.min(600, Math.max(1, Number(b.duration_minutes || 180))),
-        Number(b.total_marks || 300),
-        String(b.instructions || ""),
-        Boolean(b.is_published),
-      ]
-    );
-    res.status(201).json({ test: r.rows[0] });
+    const createdTest = await withTransaction(async (client) => {
+      const r = await client.query(
+        `INSERT INTO cbt_tests
+           (title, batch_plan, category, exam_mode, subject, chapter,
+            duration_minutes, total_marks, instructions, is_published, require_access_code)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING *`,
+        [
+          String(b.title).trim(),
+          String(b.batch_plan || "mentor-jee-2027").trim(),
+          ["daily", "weekly", "full", "chapter"].includes(b.category) ? b.category : "full",
+          ["jee_main", "jee_advanced", "chapter", "custom"].includes(b.exam_mode) ? b.exam_mode : "jee_main",
+          String(b.subject || "").trim(),
+          String(b.chapter || "").trim(),
+          Math.min(600, Math.max(1, Number(b.duration_minutes || 180))),
+          Number(b.total_marks || 300),
+          String(b.instructions || ""),
+          Boolean(b.is_published),
+          b.require_access_code !== false,
+        ]
+      );
+      const t = r.rows[0];
+
+      // Create initial sections for the selected subjects cleanly
+      const subNames = Array.isArray(b.subjects) && b.subjects.length > 0
+        ? b.subjects
+        : String(b.subject || "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+
+      for (let i = 0; i < subNames.length; i += 1) {
+        const sName = subNames[i];
+        const sLookup = await client.query(
+          `SELECT id FROM cbt_subjects WHERE LOWER(name) = LOWER($1) LIMIT 1`,
+          [sName]
+        );
+        await client.query(
+          `INSERT INTO cbt_sections (test_id, name, subject_id, sort_order, marks_correct, marks_wrong, partial_marking)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            t.id,
+            sName,
+            sLookup.rows[0]?.id || null,
+            i + 1,
+            Number(b.marks_correct ?? 4),
+            Number(b.marks_wrong ?? -1),
+            t.exam_mode === "jee_advanced",
+          ]
+        );
+      }
+
+      return { ...t, question_count: 0 };
+    });
+
+    res.status(201).json({ test: createdTest });
   } catch (e) {
     console.error("[cbtAdmin/tests/create]", e.message);
     res.status(400).json({ error: e.message || "Failed to create test" });
+  }
+});
+
+router.delete("/tests/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+    const del = await query(`DELETE FROM cbt_tests WHERE id = $1 RETURNING id, title`, [id]);
+    if (!del.rows.length) return res.status(404).json({ error: "Test not found" });
+    res.json({ deleted: true, test: del.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/delete]", e.message);
+    res.status(500).json({ error: "Failed to delete test" });
   }
 });
 

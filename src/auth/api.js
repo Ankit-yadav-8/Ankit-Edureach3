@@ -276,6 +276,8 @@ export const apiCbtAdminCreateTest = (adminToken, body) =>
   adminReq("/api/cbt/admin/tests", adminToken, { method: "POST", body });
 export const apiCbtAdminUpdateTest = (adminToken, id, body) =>
   adminReq(`/api/cbt/admin/tests/${id}`, adminToken, { method: "PATCH", body });
+export const apiCbtAdminDeleteTest = (adminToken, id) =>
+  adminReq(`/api/cbt/admin/tests/${id}`, adminToken, { method: "DELETE" });
 export const apiCbtAdminAssembleTest = (adminToken, id, body) =>
   adminReq(`/api/cbt/admin/tests/${id}/questions`, adminToken, { method: "PUT", body });
 export const apiCbtAdminRegradeTest = (adminToken, id) =>

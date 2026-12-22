@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   BookOpen,
   Check,
@@ -14,8 +15,8 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  Search,
-  ShieldCheck,
+  Settings,
+  SlidersHorizontal,
   Trash2,
   Upload,
   UserCheck,
@@ -31,6 +32,7 @@ import {
   apiCbtAdminCreateTest,
   apiCbtAdminCreateTopic,
   apiCbtAdminDeleteQuestion,
+  apiCbtAdminDeleteTest,
   apiCbtAdminMentors,
   apiCbtAdminQuestions,
   apiCbtAdminRegradeTest,
@@ -86,6 +88,23 @@ const BATCH_PLANS = [
   { value: "mentor-neet", label: "NEET Mentorship" },
   { value: "all", label: "All Mentorship Batches" },
 ];
+
+function emptyNewTestForm() {
+  return {
+    title: "",
+    batch_plan: "mentor-jee-2027",
+    category: "full",
+    exam_mode: "jee_main",
+    subjects: ["Physics", "Chemistry", "Mathematics"],
+    chapter: "",
+    duration_minutes: 180,
+    total_marks: 300,
+    instructions:
+      "1. The clock will be set at the server. Countdown timer displays remaining time.\n2. Answered & Marked for Review responses will be evaluated.\n3. Use Report Issue inside any question if you spot a typo or diagram error.",
+    require_access_code: true,
+    is_published: false,
+  };
+}
 
 async function fileToCompressedDataUrl(file, maxDim = 1280) {
   const raw = await new Promise((resolve, reject) => {
@@ -148,6 +167,7 @@ export default function AdminCBT({ adminToken }) {
   const [taxonomy, setTaxonomy] = useState({ subjects: [], chapters: [], topics: [] });
   const [tests, setTests] = useState([]);
   const [questions, setQuestions] = useState([]);
+  const [loadingBank, setLoadingBank] = useState(false);
   const [mentors, setMentors] = useState([]);
   const [codes, setCodes] = useState([]);
   const [reports, setReports] = useState([]);
@@ -156,31 +176,16 @@ export default function AdminCBT({ adminToken }) {
   // Bank Filters
   const [bankFilter, setBankFilter] = useState({ subject: "", chapter: "", topic: "", difficulty: "", q: "" });
 
-  // Test Creation & Active Test Detail
-  const [newTestForm, setNewTestForm] = useState({
-    title: "",
-    batch_plan: "mentor-jee-2027",
-    category: "full",
-    exam_mode: "jee_main",
-    subject: "Physics, Chemistry, Mathematics",
-    chapter: "Full Syllabus",
-    duration_minutes: 180,
-    total_marks: 300,
-    instructions:
-      "1. The clock will be set at the server. Countdown timer displays remaining time.\n2. Answered & Marked for Review responses will be evaluated.\n3. Use Report Issue inside any question if you spot a typo or diagram error.",
-    require_access_code: true,
-    is_published: false,
-  });
+  // Test Creation & Active Test Detail (Starts clean with NO auto-selected old test!)
+  const [newTestForm, setNewTestForm] = useState(emptyNewTestForm);
   const [showNewTestForm, setShowNewTestForm] = useState(false);
   const [selectedTestId, setSelectedTestId] = useState("");
+  const [testStep, setTestStep] = useState("paper"); // details | paper
   const [testDetail, setTestDetail] = useState(null); // { test, sections, questions }
-  const [sectionsDraft, setSectionsDraft] = useState([
-    { tempKey: "Physics", name: "Physics", sort_order: 1, marks_correct: 4, marks_wrong: -1, partial_marking: false },
-    { tempKey: "Chemistry", name: "Chemistry", sort_order: 2, marks_correct: 4, marks_wrong: -1, partial_marking: false },
-    { tempKey: "Mathematics", name: "Mathematics", sort_order: 3, marks_correct: 4, marks_wrong: -1, partial_marking: false },
-  ]);
+  const [sectionsDraft, setSectionsDraft] = useState([]);
   const [paperItems, setPaperItems] = useState([]); // [{ question_id, question, sectionKey, qno, marks_correct, marks_wrong }]
   const [savingTest, setSavingTest] = useState(false);
+  const [autoPickCount, setAutoPickCount] = useState(10);
 
   // Question Editor Modal / Form
   const [qDraft, setQDraft] = useState(null);
@@ -208,13 +213,18 @@ export default function AdminCBT({ adminToken }) {
     if (type === "ok") setTimeout(() => setBanner({ type: "", text: "" }), 4500);
   };
 
+  const subjectList = useMemo(() => {
+    if (taxonomy.subjects?.length) return taxonomy.subjects.map((s) => s.name);
+    return ["Physics", "Chemistry", "Mathematics"];
+  }, [taxonomy.subjects]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [taxRes, tRes, qRes, mRes, cRes, rRes] = await Promise.all([
         apiCbtAdminTaxonomy(adminToken),
         apiCbtAdminTests(adminToken),
-        apiCbtAdminQuestions(adminToken, { limit: 100 }),
+        apiCbtAdminQuestions(adminToken, { limit: 300 }),
         apiCbtAdminMentors(adminToken),
         apiCbtAdminCodes(adminToken),
         apiCbtAdminReports(adminToken, reportFilter),
@@ -226,9 +236,6 @@ export default function AdminCBT({ adminToken }) {
       setCodes(cRes.codes || []);
       setReports(rRes.reports || []);
 
-      if (!selectedTestId && tRes.tests?.[0]?.id) {
-        setSelectedTestId(tRes.tests[0].id);
-      }
       if (!codeForm.test_id && tRes.tests?.[0]?.id) {
         setCodeForm((prev) => ({ ...prev, test_id: tRes.tests[0].id }));
       }
@@ -243,10 +250,39 @@ export default function AdminCBT({ adminToken }) {
     loadAll();
   }, [loadAll]);
 
+  // Live server-side Question Bank lookup whenever filters change (never capped at 100!)
+  const fetchFilteredBank = useCallback(async () => {
+    if (!adminToken) return;
+    setLoadingBank(true);
+    try {
+      const res = await apiCbtAdminQuestions(adminToken, {
+        subject: bankFilter.subject || undefined,
+        chapter: bankFilter.chapter || undefined,
+        topic: bankFilter.topic || undefined,
+        difficulty: bankFilter.difficulty || undefined,
+        q: bankFilter.q.trim() || undefined,
+        limit: 500,
+      });
+      setQuestions(res.questions || []);
+    } catch {
+      // Soft fallback keeps currently visible items
+    } finally {
+      setLoadingBank(false);
+    }
+  }, [adminToken, bankFilter]);
+
+  useEffect(() => {
+    if (loading) return undefined;
+    const t = setTimeout(fetchFilteredBank, 220);
+    return () => clearTimeout(t);
+  }, [fetchFilteredBank, loading]);
+
   const loadTestDetail = useCallback(
     async (tid) => {
       if (!tid) {
         setTestDetail(null);
+        setSectionsDraft([]);
+        setPaperItems([]);
         return;
       }
       try {
@@ -265,11 +301,21 @@ export default function AdminCBT({ adminToken }) {
             }))
           );
         } else {
-          setSectionsDraft([
-            { tempKey: "Physics", name: "Physics", sort_order: 1, marks_correct: 4, marks_wrong: -1, partial_marking: false },
-            { tempKey: "Chemistry", name: "Chemistry", sort_order: 2, marks_correct: 4, marks_wrong: -1, partial_marking: false },
-            { tempKey: "Mathematics", name: "Mathematics", sort_order: 3, marks_correct: 4, marks_wrong: -1, partial_marking: false },
-          ]);
+          const parsedSubs = String(d.test?.subject || "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const fallback = parsedSubs.length ? parsedSubs : ["Physics"];
+          setSectionsDraft(
+            fallback.map((name, idx) => ({
+              tempKey: name,
+              name,
+              sort_order: idx + 1,
+              marks_correct: 4,
+              marks_wrong: -1,
+              partial_marking: d.test?.exam_mode === "jee_advanced",
+            }))
+          );
         }
         const secIdToName = new Map((d.sections || []).map((s) => [s.id, s.name]));
         setPaperItems(
@@ -291,29 +337,12 @@ export default function AdminCBT({ adminToken }) {
   );
 
   useEffect(() => {
-    if (selectedTestId) loadTestDetail(selectedTestId);
+    loadTestDetail(selectedTestId);
   }, [selectedTestId, loadTestDetail]);
 
   const reloadQuestions = async () => {
-    const res = await apiCbtAdminQuestions(adminToken, { ...bankFilter, limit: 100 });
-    setQuestions(res.questions || []);
+    await fetchFilteredBank();
   };
-
-  // Filtered Chapter-Wise Question Bank
-  const filteredBankQuestions = useMemo(() => {
-    return questions.filter((q) => {
-      if (bankFilter.subject && q.subject !== bankFilter.subject) return false;
-      if (bankFilter.chapter && q.chapter !== bankFilter.chapter) return false;
-      if (bankFilter.topic && q.topic !== bankFilter.topic) return false;
-      if (bankFilter.difficulty && q.difficulty !== bankFilter.difficulty) return false;
-      if (bankFilter.q.trim()) {
-        const needle = bankFilter.q.trim().toLowerCase();
-        const hay = `${q.prompt_latex} ${q.topic} ${q.chapter} ${q.question_source}`.toLowerCase();
-        if (!hay.includes(needle)) return false;
-      }
-      return true;
-    });
-  }, [questions, bankFilter]);
 
   const paperQuestionIds = useMemo(() => new Set(paperItems.map((p) => p.question_id)), [paperItems]);
 
@@ -322,21 +351,101 @@ export default function AdminCBT({ adminToken }) {
     [paperItems]
   );
 
-  // ── Create Test (Initial Window) ─────────────────────────────────────────
+  const paperSubjectCounts = useMemo(() => {
+    const map = {};
+    for (const p of paperItems) {
+      const k = p.sectionKey || p.question?.subject || "General";
+      map[k] = (map[k] || 0) + 1;
+    }
+    return map;
+  }, [paperItems]);
+
+  // ── Toggle Subject Selection in New Test Form ────────────────────────────
+  const toggleNewFormSubject = (subName) => {
+    setNewTestForm((prev) => {
+      const exists = prev.subjects.includes(subName);
+      const next = exists ? prev.subjects.filter((s) => s !== subName) : [...prev.subjects, subName];
+      return { ...prev, subjects: next };
+    });
+  };
+
+  // ── Toggle Subject Section in Active Test Settings ───────────────────────
+  const toggleActiveTestSubject = (subName) => {
+    setSectionsDraft((prev) => {
+      const exists = prev.some((s) => s.name.toLowerCase() === subName.toLowerCase());
+      let next;
+      if (exists) {
+        if (prev.length <= 1) return prev;
+        next = prev.filter((s) => s.name.toLowerCase() !== subName.toLowerCase());
+      } else {
+        next = [
+          ...prev,
+          {
+            tempKey: subName,
+            name: subName,
+            sort_order: prev.length + 1,
+            marks_correct: 4,
+            marks_wrong: -1,
+            partial_marking: testDetail?.test?.exam_mode === "jee_advanced",
+          },
+        ];
+      }
+      setTestDetail((td) =>
+        td?.test ? { ...td, test: { ...td.test, subject: next.map((s) => s.name).join(", ") } } : td
+      );
+      return next;
+    });
+  };
+
+  // ── Create Blank New Test ────────────────────────────────────────────────
   const handleCreateTest = async (e) => {
     e.preventDefault();
+    if (!newTestForm.title.trim()) {
+      return notify("err", "Please enter a Test Title.");
+    }
+    if (!newTestForm.subjects.length) {
+      return notify("err", "Select at least one Subject (Physics / Chemistry / Mathematics).");
+    }
     setSavingTest(true);
     try {
-      const res = await apiCbtAdminCreateTest(adminToken, newTestForm);
-      notify("ok", `Created test "${res.test.title}". Now pick questions from the Question Bank below.`);
+      const payload = {
+        ...newTestForm,
+        subject: newTestForm.subjects.join(", "),
+        subjects: newTestForm.subjects,
+      };
+      const res = await apiCbtAdminCreateTest(adminToken, payload);
+      notify("ok", `Blank test "${res.test.title}" created! Now pick your questions below.`);
       setShowNewTestForm(false);
+      setNewTestForm(emptyNewTestForm());
       setTests((prev) => [res.test, ...prev]);
       setSelectedTestId(res.test.id);
+      setTestStep("paper");
       setCodeForm((prev) => ({ ...prev, test_id: res.test.id }));
+      // Default Question Bank filter to the first selected subject so relevant questions show immediately
+      if (payload.subjects[0]) {
+        setBankFilter({ subject: payload.subjects[0], chapter: "", topic: "", difficulty: "", q: "" });
+      }
     } catch (err) {
       notify("err", err?.message || "Could not create test");
     } finally {
       setSavingTest(false);
+    }
+  };
+
+  const handleDeleteTest = async (t) => {
+    if (!window.confirm(`Delete test "${t.title}" permanently? Submitted attempts for this test will also be removed.`)) {
+      return;
+    }
+    try {
+      await apiCbtAdminDeleteTest(adminToken, t.id);
+      setTests((prev) => prev.filter((x) => x.id !== t.id));
+      if (selectedTestId === t.id) {
+        setSelectedTestId("");
+        setTestDetail(null);
+      }
+      notify("ok", `Deleted "${t.title}".`);
+    } catch (err) {
+      notify("err", err?.message || "Failed to delete test");
     }
   };
 
@@ -345,12 +454,15 @@ export default function AdminCBT({ adminToken }) {
     setSavingTest(true);
     try {
       const t = testDetail.test;
+      const subjectLabel = sectionsDraft.length
+        ? sectionsDraft.map((s) => s.name).join(", ")
+        : t.subject;
       const res = await apiCbtAdminUpdateTest(adminToken, t.id, {
         title: t.title,
         batch_plan: t.batch_plan,
         category: t.category,
         exam_mode: t.exam_mode,
-        subject: t.subject,
+        subject: subjectLabel,
         chapter: t.chapter,
         duration_minutes: t.duration_minutes,
         total_marks: t.total_marks,
@@ -360,7 +472,7 @@ export default function AdminCBT({ adminToken }) {
       });
       setTestDetail((prev) => ({ ...prev, test: res.test }));
       setTests((prev) => prev.map((x) => (x.id === res.test.id ? { ...x, ...res.test } : x)));
-      notify("ok", "Initial window settings saved & synced.");
+      notify("ok", "Test settings saved & synced.");
     } catch (err) {
       notify("err", err?.message || "Failed to save test settings");
     } finally {
@@ -368,19 +480,24 @@ export default function AdminCBT({ adminToken }) {
     }
   };
 
-  // Toggle question in/out of active test paper
+  // Toggle single question in/out of active test paper
   const toggleQuestionInPaper = (q) => {
     if (paperQuestionIds.has(q.id)) {
       setPaperItems((prev) =>
         prev.filter((p) => p.question_id !== q.id).map((p, i) => ({ ...p, qno: i + 1 }))
       );
     } else {
+      const matchingSec =
+        sectionsDraft.find((s) => s.name.toLowerCase() === String(q.subject || "").toLowerCase())?.name ||
+        sectionsDraft[0]?.name ||
+        q.subject ||
+        "Physics";
       setPaperItems((prev) => [
         ...prev,
         {
           question_id: q.id,
           question: q,
-          sectionKey: q.subject || sectionsDraft[0]?.name || "Physics",
+          sectionKey: matchingSec,
           qno: prev.length + 1,
           marks_correct: q.marks_correct,
           marks_wrong: q.marks_wrong,
@@ -390,11 +507,50 @@ export default function AdminCBT({ adminToken }) {
     }
   };
 
+  // Optional Admin quick helper: add up to N currently visible matching questions not yet in paper
+  const handleAutoPickMatching = () => {
+    const n = Math.max(1, Math.min(100, Number(autoPickCount) || 10));
+    const candidates = questions.filter((q) => !paperQuestionIds.has(q.id)).slice(0, n);
+    if (!candidates.length) {
+      return notify("err", "No unselected matching questions left in the current filter.");
+    }
+    setPaperItems((prev) => {
+      const next = [...prev];
+      for (const q of candidates) {
+        const matchingSec =
+          sectionsDraft.find((s) => s.name.toLowerCase() === String(q.subject || "").toLowerCase())?.name ||
+          sectionsDraft[0]?.name ||
+          q.subject ||
+          "Physics";
+        next.push({
+          question_id: q.id,
+          question: q,
+          sectionKey: matchingSec,
+          qno: next.length + 1,
+          marks_correct: q.marks_correct,
+          marks_wrong: q.marks_wrong,
+          partial_marking: Boolean(q.partial_marking),
+        });
+      }
+      return next;
+    });
+    notify("ok", `Added ${candidates.length} question(s) from the current filter.`);
+  };
+
   const movePaperItem = (idx, dir) => {
     const target = idx + dir;
     if (target < 0 || target >= paperItems.length) return;
     const copy = [...paperItems];
     [copy[idx], copy[target]] = [copy[target], copy[idx]];
+    setPaperItems(copy.map((p, i) => ({ ...p, qno: i + 1 })));
+  };
+
+  const jumpPaperItemToQno = (currentIdx, targetQno) => {
+    const targetIdx = Math.max(0, Math.min(paperItems.length - 1, Number(targetQno) - 1));
+    if (targetIdx === currentIdx) return;
+    const copy = [...paperItems];
+    const [moved] = copy.splice(currentIdx, 1);
+    copy.splice(targetIdx, 0, moved);
     setPaperItems(copy.map((p, i) => ({ ...p, qno: i + 1 })));
   };
 
@@ -422,7 +578,8 @@ export default function AdminCBT({ adminToken }) {
         recomputeTotalMarks: true,
       });
       await loadTestDetail(testDetail.test.id);
-      await loadAll();
+      const tRes = await apiCbtAdminTests(adminToken);
+      setTests(tRes.tests || []);
       notify("ok", `Test paper saved (${res.questionCount} questions, ${res.totalMarks} marks).`);
     } catch (err) {
       notify("err", err?.message || "Failed to assemble paper");
@@ -725,287 +882,274 @@ export default function AdminCBT({ adminToken }) {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════
-          TAB 1: INITIAL WINDOW + TEST PAPER BUILDER (Pick From Bank)
+          TAB 1: CLEAN TESTS LIST -> BLANK CREATE -> 2-STEP PAPER BUILDER
          ══════════════════════════════════════════════════════════════════ */}
       {subTab === "tests" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ ...CARD, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flex: 1 }}>
-              <label style={{ fontSize: 12.5, fontWeight: 700, color: "#475569" }}>Active Test:</label>
-              <select
-                value={selectedTestId}
-                onChange={(e) => setSelectedTestId(e.target.value)}
-                style={{ ...INPUT, maxWidth: 380, fontWeight: 700 }}
-              >
-                <option value="">-- Select a Test --</option>
-                {tests.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title} ({t.duration_minutes}m · {t.question_count} Qs · {t.total_marks}m){t.is_published ? " [LIVE]" : " [DRAFT]"}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <button
-              type="button"
-              style={{ ...BTN, background: "#ff693d", color: "#fff", borderColor: "#ff693d" }}
-              onClick={() => setShowNewTestForm((v) => !v)}
-            >
-              <Plus size={15} /> Create New Test &amp; Initial Window
-            </button>
-          </div>
-
-          {showNewTestForm && (
-            <form onSubmit={handleCreateTest} style={{ ...CARD, borderColor: "#93c5fd", background: "#f8fafc", display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ fontWeight: 800, fontSize: 15 }}>New Test — Initial Window Configuration</div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Test Title *</label>
-                  <input required style={INPUT} value={newTestForm.title} onChange={(e) => setNewTestForm({ ...newTestForm, title: e.target.value })} placeholder="e.g. JEE Main Full Test - 01" />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Batch Plan</label>
-                  <select style={INPUT} value={newTestForm.batch_plan} onChange={(e) => setNewTestForm({ ...newTestForm, batch_plan: e.target.value })}>
-                    {BATCH_PLANS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Category</label>
-                  <select style={INPUT} value={newTestForm.category} onChange={(e) => setNewTestForm({ ...newTestForm, category: e.target.value })}>
-                    <option value="full">Full Test</option>
-                    <option value="weekly">Weekly Test</option>
-                    <option value="daily">Daily Practice</option>
-                    <option value="chapter">Chapter Test</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Exam Mode</label>
-                  <select style={INPUT} value={newTestForm.exam_mode} onChange={(e) => setNewTestForm({ ...newTestForm, exam_mode: e.target.value })}>
-                    <option value="jee_main">JEE Main</option>
-                    <option value="jee_advanced">JEE Advanced</option>
-                    <option value="chapter">Chapter-wise</option>
-                    <option value="custom">Custom Marking</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Total Timing (Minutes)</label>
-                  <input type="number" min={1} max={600} style={INPUT} value={newTestForm.duration_minutes} onChange={(e) => setNewTestForm({ ...newTestForm, duration_minutes: Number(e.target.value) })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Total Marks</label>
-                  <input type="number" min={1} style={INPUT} value={newTestForm.total_marks} onChange={(e) => setNewTestForm({ ...newTestForm, total_marks: Number(e.target.value) })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Subjects / Syllabus Label</label>
-                  <input style={INPUT} value={newTestForm.subject} onChange={(e) => setNewTestForm({ ...newTestForm, subject: e.target.value })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Topics Covered</label>
-                  <input style={INPUT} value={newTestForm.chapter} onChange={(e) => setNewTestForm({ ...newTestForm, chapter: e.target.value })} />
-                </div>
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 700 }}>Pre-Exam Instructions (Shown on Student Initial Window)</label>
-                <textarea rows={3} style={INPUT} value={newTestForm.instructions} onChange={(e) => setNewTestForm({ ...newTestForm, instructions: e.target.value })} />
-              </div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 600 }}>
-                  <input type="checkbox" checked={newTestForm.require_access_code} onChange={(e) => setNewTestForm({ ...newTestForm, require_access_code: e.target.checked })} />
-                  Require Specific Access Code (from Mentor/Admin) to Start
-                </label>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button type="button" style={BTN} onClick={() => setShowNewTestForm(false)}>Cancel</button>
-                  <button type="submit" style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }} disabled={savingTest}>
-                    {savingTest ? "Creating..." : "Create Test"}
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
-
-          {testDetail?.test && (
+          {/* VIEW A: NO TEST OPEN -> Show clean list of tests + Create New Blank Test */}
+          {!selectedTestId && (
             <>
-              {/* Edit Initial Window Settings */}
-              <div style={CARD}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
-                  <div style={{ fontWeight: 800, fontSize: 15 }}>
-                    Initial Window Settings — {testDetail.test.title}
+              <div style={{ ...CARD, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 16, color: "#0f172a" }}>
+                    Manage CBT Tests ({tests.length})
                   </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      type="button"
-                      style={BTN}
-                      onClick={() => apiCbtAdminRegradeTest(adminToken, testDetail.test.id).then((r) => notify("ok", `Regraded ${r.regradedCount} submitted attempts.`))}
-                    >
-                      Re-evaluate Submitted Attempts
-                    </button>
-                    <button
-                      type="button"
-                      style={{ ...BTN, background: "#15803d", color: "#fff", borderColor: "#15803d" }}
-                      onClick={handleSaveInitialWindow}
-                      disabled={savingTest}
-                    >
-                      Save Initial Window
-                    </button>
+                  <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 2 }}>
+                    Create a fresh blank test or select an existing test below to pick subject-wise questions.
                   </div>
                 </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
-                  <div>
-                    <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Title</label>
-                    <input style={INPUT} value={testDetail.test.title} onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, title: e.target.value } }))} />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Batch Plan</label>
-                    <select style={INPUT} value={testDetail.test.batch_plan} onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, batch_plan: e.target.value } }))}>
-                      {BATCH_PLANS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Duration (Minutes)</label>
-                    <input type="number" style={INPUT} value={testDetail.test.duration_minutes} onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, duration_minutes: Number(e.target.value) } }))} />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Total Marks</label>
-                    <input type="number" style={INPUT} value={testDetail.test.total_marks} onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, total_marks: Number(e.target.value) } }))} />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Topics Label</label>
-                    <input style={INPUT} value={testDetail.test.chapter || ""} onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, chapter: e.target.value } }))} />
-                  </div>
-                </div>
-
-                <div style={{ marginTop: 10 }}>
-                  <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Pre-Exam Instructions</label>
-                  <textarea rows={2} style={INPUT} value={testDetail.test.instructions || ""} onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, instructions: e.target.value } }))} />
-                </div>
-
-                <div style={{ marginTop: 10, display: "flex", gap: 18, flexWrap: "wrap", fontSize: 13, fontWeight: 600 }}>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <input type="checkbox" checked={Boolean(testDetail.test.is_published)} onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, is_published: e.target.checked } }))} />
-                    Published to Student Dashboard (when uploaded with Mentor Code or directly)
-                  </label>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <input type="checkbox" checked={testDetail.test.require_access_code !== false} onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, require_access_code: e.target.checked } }))} />
-                    Require Access Code to Start
-                  </label>
-                </div>
+                <button
+                  type="button"
+                  style={{ ...BTN, background: "#ff693d", color: "#fff", borderColor: "#ff693d", padding: "9px 16px", fontWeight: 700 }}
+                  onClick={() => {
+                    setNewTestForm(emptyNewTestForm());
+                    setShowNewTestForm((v) => !v);
+                  }}
+                >
+                  {showNewTestForm ? <X size={15} /> : <Plus size={15} />}
+                  {showNewTestForm ? "Close Form" : "Create New Blank Test"}
+                </button>
               </div>
 
-              {/* Section Marking & Assembled Paper */}
-              <div style={CARD}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+              {/* Clean Blank Test Creation Form */}
+              {showNewTestForm && (
+                <form
+                  onSubmit={handleCreateTest}
+                  style={{ ...CARD, borderColor: "#93c5fd", background: "#f8fafc", display: "flex", flexDirection: "column", gap: 14 }}
+                >
+                  <div style={{ fontWeight: 800, fontSize: 15.5, color: "#0f172a" }}>
+                    Create New Test (Starts Blank — Zero Auto-Filled Questions)
+                  </div>
+
+                  {/* Subject Picker Chips */}
                   <div>
-                    <div style={{ fontWeight: 800, fontSize: 15 }}>
-                      Assembled Test Paper ({paperItems.length} Questions · Calculated Total Marks: {paperTotalMarks})
-                    </div>
-                    <div style={{ fontSize: 12, color: "#64748b" }}>
-                      Configure section marking schemes and pick chapter-wise questions below.
+                    <label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 6 }}>
+                      Select Subjects Included in This Test *
+                    </label>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {subjectList.map((subName) => {
+                        const active = newTestForm.subjects.includes(subName);
+                        return (
+                          <button
+                            key={subName}
+                            type="button"
+                            onClick={() => toggleNewFormSubject(subName)}
+                            style={{
+                              ...BTN,
+                              borderRadius: 999,
+                              padding: "7px 14px",
+                              background: active ? "#1d4ed8" : "#ffffff",
+                              color: active ? "#ffffff" : "#334155",
+                              borderColor: active ? "#1d4ed8" : "#cbd5e1",
+                            }}
+                          >
+                            {active ? <Check size={14} /> : <Plus size={14} />}
+                            {subName}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
-                    onClick={handleSavePaper}
-                    disabled={savingTest}
-                  >
-                    {savingTest ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                    Save &amp; Sync Test Paper
-                  </button>
-                </div>
 
-                {/* Sections Strip */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, marginBottom: 14 }}>
-                  {sectionsDraft.map((sec, idx) => (
-                    <div key={sec.tempKey || idx} style={{ padding: 10, border: "1px solid #e2e8f0", borderRadius: 8, background: "#f8fafc", fontSize: 12 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700 }}>Test Title *</label>
                       <input
-                        style={{ ...INPUT, fontWeight: 700, marginBottom: 6 }}
-                        value={sec.name}
-                        onChange={(e) =>
-                          setSectionsDraft((prev) => prev.map((s, i) => (i === idx ? { ...s, name: e.target.value, tempKey: e.target.value } : s)))
-                        }
+                        required
+                        style={INPUT}
+                        value={newTestForm.title}
+                        onChange={(e) => setNewTestForm({ ...newTestForm, title: e.target.value })}
+                        placeholder="Enter test title, e.g. Physics Test - 01"
                       />
-                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <span>+</span>
-                        <input
-                          type="number"
-                          style={{ ...INPUT, width: 58, padding: "4px 6px" }}
-                          value={sec.marks_correct}
-                          onChange={(e) =>
-                            setSectionsDraft((prev) => prev.map((s, i) => (i === idx ? { ...s, marks_correct: Number(e.target.value) } : s)))
-                          }
-                        />
-                        <span>/</span>
-                        <input
-                          type="number"
-                          style={{ ...INPUT, width: 58, padding: "4px 6px" }}
-                          value={sec.marks_wrong}
-                          onChange={(e) =>
-                            setSectionsDraft((prev) => prev.map((s, i) => (i === idx ? { ...s, marks_wrong: Number(e.target.value) } : s)))
-                          }
-                        />
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          <input
-                            type="checkbox"
-                            checked={sec.partial_marking}
-                            onChange={(e) =>
-                              setSectionsDraft((prev) => prev.map((s, i) => (i === idx ? { ...s, partial_marking: e.target.checked } : s)))
-                            }
-                          />
-                          Partial
-                        </label>
-                      </div>
                     </div>
-                  ))}
-                </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700 }}>Batch Plan</label>
+                      <select
+                        style={INPUT}
+                        value={newTestForm.batch_plan}
+                        onChange={(e) => setNewTestForm({ ...newTestForm, batch_plan: e.target.value })}
+                      >
+                        {BATCH_PLANS.map((b) => (
+                          <option key={b.value} value={b.value}>{b.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700 }}>Test Type</label>
+                      <select
+                        style={INPUT}
+                        value={newTestForm.category}
+                        onChange={(e) => {
+                          const cat = e.target.value;
+                          setNewTestForm((prev) => ({
+                            ...prev,
+                            category: cat,
+                            exam_mode: cat === "chapter" ? "chapter" : prev.exam_mode === "chapter" ? "jee_main" : prev.exam_mode,
+                            subjects: cat === "chapter" && prev.subjects.length > 1 ? [prev.subjects[0]] : prev.subjects,
+                            duration_minutes: cat === "chapter" ? 60 : 180,
+                            total_marks: cat === "chapter" ? 100 : 300,
+                          }));
+                        }}
+                      >
+                        <option value="full">Full Syllabus Test (Rank Shown)</option>
+                        <option value="chapter">Chapter Test (No Rank)</option>
+                        <option value="weekly">Weekly Test (No Rank)</option>
+                        <option value="daily">Daily Practice (No Rank)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700 }}>Exam Pattern</label>
+                      <select
+                        style={INPUT}
+                        value={newTestForm.exam_mode}
+                        onChange={(e) => setNewTestForm({ ...newTestForm, exam_mode: e.target.value })}
+                      >
+                        <option value="jee_main">JEE Main</option>
+                        <option value="jee_advanced">JEE Advanced (Partial Marking)</option>
+                        <option value="chapter">Chapter-wise</option>
+                        <option value="custom">Custom Marking</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700 }}>Duration (Minutes)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={600}
+                        style={INPUT}
+                        value={newTestForm.duration_minutes}
+                        onChange={(e) => setNewTestForm({ ...newTestForm, duration_minutes: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700 }}>Target Total Marks</label>
+                      <input
+                        type="number"
+                        min={1}
+                        style={INPUT}
+                        value={newTestForm.total_marks}
+                        onChange={(e) => setNewTestForm({ ...newTestForm, total_marks: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700 }}>Topics Covered (Optional)</label>
+                      <input
+                        style={INPUT}
+                        value={newTestForm.chapter}
+                        onChange={(e) => setNewTestForm({ ...newTestForm, chapter: e.target.value })}
+                        placeholder="e.g. Kinematics, Electrostatics or Full Syllabus"
+                      />
+                    </div>
+                  </div>
 
-                {/* Selected Paper Questions */}
-                {paperItems.length === 0 ? (
-                  <div style={{ padding: 18, border: "1px dashed #cbd5e1", borderRadius: 8, textAlign: "center", color: "#64748b", fontSize: 13 }}>
-                    No questions added to this test yet. Click <strong>"+ Add to Test"</strong> in the Chapter-wise Question Bank right below!
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 700 }}>Pre-Exam Instructions</label>
+                    <textarea
+                      rows={2}
+                      style={INPUT}
+                      value={newTestForm.instructions}
+                      onChange={(e) => setNewTestForm({ ...newTestForm, instructions: e.target.value })}
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 600 }}>
+                      <input
+                        type="checkbox"
+                        checked={newTestForm.require_access_code}
+                        onChange={(e) => setNewTestForm({ ...newTestForm, require_access_code: e.target.checked })}
+                      />
+                      Require Specific Mentor/Student Access Code to Start
+                    </label>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button type="button" style={BTN} onClick={() => setShowNewTestForm(false)}>Cancel</button>
+                      <button
+                        type="submit"
+                        style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
+                        disabled={savingTest}
+                      >
+                        {savingTest ? "Creating..." : "Create Blank Test & Pick Questions →"}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {/* Existing Tests Clean Cards List */}
+              <div style={CARD}>
+                {tests.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: 30, color: "#64748b", fontSize: 13.5 }}>
+                    No CBT tests created yet. Click <strong>"+ Create New Blank Test"</strong> above to start.
                   </div>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto" }}>
-                    {paperItems.map((item, idx) => (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {tests.map((t) => (
                       <div
-                        key={item.question_id}
+                        key={t.id}
                         style={{
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
-                          gap: 10,
-                          padding: "9px 12px",
-                          border: "1px solid #e2e8f0",
-                          borderRadius: 7,
-                          background: "#ffffff",
                           flexWrap: "wrap",
+                          gap: 12,
+                          padding: "13px 15px",
+                          border: "1px solid #e2e8f0",
+                          borderRadius: 9,
+                          background: "#fcfcfd",
                         }}
                       >
-                        <div style={{ flex: 1, minWidth: 220 }}>
-                          <div style={{ fontSize: 12, fontWeight: 700, color: "#1d4ed8" }}>
-                            Q{idx + 1} · {item.question?.subject} → {item.question?.chapter || "General"} → {item.question?.topic || "General"} ({item.question?.question_type})
+                        <div style={{ minWidth: 220, flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: 15, color: "#0f172a" }}>{t.title}</strong>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: "2px 8px",
+                                borderRadius: 999,
+                                background: t.is_published ? "#dcfce7" : "#fef3c7",
+                                color: t.is_published ? "#15803d" : "#92400e",
+                              }}
+                            >
+                              {t.is_published ? "LIVE" : "DRAFT"}
+                            </span>
+                            <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", textTransform: "capitalize" }}>
+                              {t.category} · {String(t.exam_mode || "jee_main").toUpperCase()}
+                            </span>
                           </div>
-                          <div style={{ fontSize: 12.5, color: "#334155", marginTop: 2 }}>
-                            <MathText text={(item.question?.prompt_latex || "").slice(0, 140)} />
+                          <div style={{ fontSize: 12.5, color: "#475569", marginTop: 4 }}>
+                            Subjects: <strong>{t.subject || "Not set"}</strong> · {t.question_count || 0} Qs · {Number(t.total_marks || 0)} Marks · {t.duration_minutes} mins
                           </div>
                         </div>
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <select
-                            style={{ ...INPUT, width: 130, padding: "5px 8px", fontSize: 12 }}
-                            value={item.sectionKey}
-                            onChange={(e) =>
-                              setPaperItems((prev) => prev.map((p, i) => (i === idx ? { ...p, sectionKey: e.target.value } : p)))
-                            }
+                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <button
+                            type="button"
+                            style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
+                            onClick={() => {
+                              setSelectedTestId(t.id);
+                              setTestStep("paper");
+                            }}
                           >
-                            {sectionsDraft.map((s) => (
-                              <option key={s.name} value={s.name}>{s.name}</option>
-                            ))}
-                          </select>
-                          <button type="button" style={{ ...BTN, padding: "5px 7px" }} onClick={() => movePaperItem(idx, -1)}><ArrowUp size={13} /></button>
-                          <button type="button" style={{ ...BTN, padding: "5px 7px" }} onClick={() => movePaperItem(idx, 1)}><ArrowDown size={13} /></button>
-                          <button type="button" style={{ ...BTN, padding: "5px 9px", color: "#dc2626", borderColor: "#fecaca" }} onClick={() => toggleQuestionInPaper(item.question || { id: item.question_id })}>
-                            Remove
+                            <Layers size={14} /> Open Paper Builder
+                          </button>
+                          <button
+                            type="button"
+                            style={BTN}
+                            onClick={() => {
+                              setSelectedTestId(t.id);
+                              setTestStep("details");
+                            }}
+                          >
+                            <Settings size={14} /> Settings
+                          </button>
+                          <button
+                            type="button"
+                            style={{ ...BTN, color: "#dc2626", borderColor: "#fecaca" }}
+                            onClick={() => handleDeleteTest(t)}
+                            title="Delete Test"
+                          >
+                            <Trash2 size={14} />
                           </button>
                         </div>
                       </div>
@@ -1013,83 +1157,527 @@ export default function AdminCBT({ adminToken }) {
                   </div>
                 )}
               </div>
+            </>
+          )}
 
-              {/* Pick Chapter-Wise Questions from Database */}
-              <div style={CARD}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
-                  <div style={{ fontWeight: 800, fontSize: 15 }}>
-                    Chapter-Wise Question Bank (Pick to Add / Remove)
-                  </div>
+          {/* VIEW B: INSIDE A SELECTED TEST (Clean 2-Step Tabs) */}
+          {selectedTestId && testDetail?.test && (
+            <>
+              {/* Active Test Bar */}
+              <div style={{ ...CARD, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                   <button
                     type="button"
-                    style={{ ...BTN, background: "#0f172a", color: "#fff" }}
-                    onClick={() => { setQDraft(emptyQuestionDraft(bankFilter.subject || "Physics")); setSubTab("bank"); }}
+                    style={BTN}
+                    onClick={() => {
+                      setSelectedTestId("");
+                      setTestDetail(null);
+                    }}
                   >
-                    <Plus size={14} /> New Bank Question
+                    <ArrowLeft size={14} /> All Tests
+                  </button>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 16, color: "#0f172a" }}>
+                      {testDetail.test.title}
+                    </div>
+                    <div style={{ fontSize: 12, color: "#475569" }}>
+                      {paperItems.length} Qs selected · {paperTotalMarks} Marks · {testDetail.test.duration_minutes} mins · Subjects: <strong>{sectionsDraft.map((s) => s.name).join(", ") || testDetail.test.subject}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => setTestStep("details")}
+                    style={{
+                      ...BTN,
+                      background: testStep === "details" ? "#0f2447" : "#f8fafc",
+                      color: testStep === "details" ? "#ffffff" : "#334155",
+                      borderColor: testStep === "details" ? "#0f2447" : "#cbd5e1",
+                    }}
+                  >
+                    <SlidersHorizontal size={14} /> 1. Settings &amp; Subjects
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTestStep("paper")}
+                    style={{
+                      ...BTN,
+                      background: testStep === "paper" ? "#0f2447" : "#f8fafc",
+                      color: testStep === "paper" ? "#ffffff" : "#334155",
+                      borderColor: testStep === "paper" ? "#0f2447" : "#cbd5e1",
+                    }}
+                  >
+                    <Layers size={14} /> 2. Pick &amp; Order Questions ({paperItems.length})
                   </button>
                 </div>
+              </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, marginBottom: 12 }}>
-                  <select style={INPUT} value={bankFilter.subject} onChange={(e) => setBankFilter({ ...bankFilter, subject: e.target.value, chapter: "", topic: "" })}>
-                    <option value="">All Subjects</option>
-                    {taxonomy.subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-                  </select>
-                  <select style={INPUT} value={bankFilter.chapter} onChange={(e) => setBankFilter({ ...bankFilter, chapter: e.target.value, topic: "" })}>
-                    <option value="">All Chapters</option>
-                    {availableChapters.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-                  </select>
-                  <select style={INPUT} value={bankFilter.topic} onChange={(e) => setBankFilter({ ...bankFilter, topic: e.target.value })}>
-                    <option value="">All Topics</option>
-                    {availableTopics.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
-                  </select>
-                  <input style={INPUT} placeholder="Search question text..." value={bankFilter.q} onChange={(e) => setBankFilter({ ...bankFilter, q: e.target.value })} />
-                </div>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 380, overflowY: "auto" }}>
-                  {filteredBankQuestions.map((q) => {
-                    const added = paperQuestionIds.has(q.id);
-                    return (
-                      <div
-                        key={q.id}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 10,
-                          padding: "10px 12px",
-                          border: `1px solid ${added ? "#86efac" : "#e2e8f0"}`,
-                          background: added ? "#f0fdf4" : "#ffffff",
-                          borderRadius: 7,
-                        }}
+              {/* STEP 1: TEST SETTINGS, SUBJECTS & MARKING */}
+              {testStep === "details" && (
+                <div style={{ ...CARD, display: "flex", flexDirection: "column", gap: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                    <div style={{ fontWeight: 800, fontSize: 15 }}>Initial Window &amp; Subject Sections</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button
+                        type="button"
+                        style={BTN}
+                        onClick={() =>
+                          apiCbtAdminRegradeTest(adminToken, testDetail.test.id).then((r) =>
+                            notify("ok", `Regraded ${r.regradedCount} submitted attempts.`)
+                          )
+                        }
                       >
-                        <div style={{ flex: 1, minWidth: 200 }}>
-                          <div style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
-                            {q.subject} · {q.chapter || "General"} · {q.topic || "General"} · <span style={{ textTransform: "uppercase" }}>{q.difficulty}</span> · +{q.marks_correct}/{q.marks_wrong}
-                          </div>
-                          <div style={{ fontSize: 13, color: "#0f172a", marginTop: 3 }}>
-                            <MathText text={(q.prompt_latex || "").slice(0, 180)} />
-                          </div>
-                        </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <button type="button" style={BTN} onClick={() => openEditQuestion(q)}><Edit3 size={13} /> Edit</button>
+                        Re-evaluate Submitted Attempts
+                      </button>
+                      <button
+                        type="button"
+                        style={{ ...BTN, background: "#15803d", color: "#fff", borderColor: "#15803d" }}
+                        onClick={handleSaveInitialWindow}
+                        disabled={savingTest}
+                      >
+                        Save Test Settings
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Selectable Subject Chips */}
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 6 }}>
+                      Subjects in This Test (Click to Add/Remove Section)
+                    </label>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {subjectList.map((subName) => {
+                        const active = sectionsDraft.some((s) => s.name.toLowerCase() === subName.toLowerCase());
+                        return (
                           <button
+                            key={subName}
                             type="button"
+                            onClick={() => toggleActiveTestSubject(subName)}
                             style={{
                               ...BTN,
-                              background: added ? "#15803d" : "#1d4ed8",
-                              color: "#ffffff",
-                              borderColor: added ? "#15803d" : "#1d4ed8",
+                              borderRadius: 999,
+                              padding: "6px 14px",
+                              background: active ? "#1d4ed8" : "#ffffff",
+                              color: active ? "#ffffff" : "#334155",
+                              borderColor: active ? "#1d4ed8" : "#cbd5e1",
                             }}
-                            onClick={() => toggleQuestionInPaper(q)}
                           >
-                            {added ? "Added ✓" : "+ Add to Test"}
+                            {active ? <Check size={14} /> : <Plus size={14} />}
+                            {subName}
                           </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Test Title</label>
+                      <input
+                        style={INPUT}
+                        value={testDetail.test.title}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, title: e.target.value } }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Batch Plan</label>
+                      <select
+                        style={INPUT}
+                        value={testDetail.test.batch_plan}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, batch_plan: e.target.value } }))}
+                      >
+                        {BATCH_PLANS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Category</label>
+                      <select
+                        style={INPUT}
+                        value={testDetail.test.category}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, category: e.target.value } }))}
+                      >
+                        <option value="full">Full Syllabus (Rank Shown)</option>
+                        <option value="chapter">Chapter Test (No Rank)</option>
+                        <option value="weekly">Weekly Test (No Rank)</option>
+                        <option value="daily">Daily Practice (No Rank)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Exam Mode</label>
+                      <select
+                        style={INPUT}
+                        value={testDetail.test.exam_mode}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, exam_mode: e.target.value } }))}
+                      >
+                        <option value="jee_main">JEE Main</option>
+                        <option value="jee_advanced">JEE Advanced</option>
+                        <option value="chapter">Chapter-wise</option>
+                        <option value="custom">Custom Marking</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Duration (Minutes)</label>
+                      <input
+                        type="number"
+                        style={INPUT}
+                        value={testDetail.test.duration_minutes}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, duration_minutes: Number(e.target.value) } }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Total Marks</label>
+                      <input
+                        type="number"
+                        style={INPUT}
+                        value={testDetail.test.total_marks}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, total_marks: Number(e.target.value) } }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Topics Label</label>
+                      <input
+                        style={INPUT}
+                        value={testDetail.test.chapter || ""}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, chapter: e.target.value } }))}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Section Marking Cards */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                    {sectionsDraft.map((sec, idx) => (
+                      <div key={sec.tempKey || idx} style={{ padding: 10, border: "1px solid #e2e8f0", borderRadius: 8, background: "#f8fafc", fontSize: 12 }}>
+                        <input
+                          style={{ ...INPUT, fontWeight: 700, marginBottom: 6 }}
+                          value={sec.name}
+                          onChange={(e) =>
+                            setSectionsDraft((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, name: e.target.value, tempKey: e.target.value } : s))
+                            )
+                          }
+                        />
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <span>+</span>
+                          <input
+                            type="number"
+                            style={{ ...INPUT, width: 58, padding: "4px 6px" }}
+                            value={sec.marks_correct}
+                            onChange={(e) =>
+                              setSectionsDraft((prev) =>
+                                prev.map((s, i) => (i === idx ? { ...s, marks_correct: Number(e.target.value) } : s))
+                              )
+                            }
+                          />
+                          <span>/</span>
+                          <input
+                            type="number"
+                            style={{ ...INPUT, width: 58, padding: "4px 6px" }}
+                            value={sec.marks_wrong}
+                            onChange={(e) =>
+                              setSectionsDraft((prev) =>
+                                prev.map((s, i) => (i === idx ? { ...s, marks_wrong: Number(e.target.value) } : s))
+                              )
+                            }
+                          />
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <input
+                              type="checkbox"
+                              checked={sec.partial_marking}
+                              onChange={(e) =>
+                                setSectionsDraft((prev) =>
+                                  prev.map((s, i) => (i === idx ? { ...s, partial_marking: e.target.checked } : s))
+                                )
+                              }
+                            />
+                            Partial
+                          </label>
                         </div>
                       </div>
-                    );
-                  })}
+                    ))}
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Pre-Exam Instructions</label>
+                    <textarea
+                      rows={3}
+                      style={INPUT}
+                      value={testDetail.test.instructions || ""}
+                      onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, instructions: e.target.value } }))}
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", gap: 18, flexWrap: "wrap", fontSize: 13, fontWeight: 600 }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(testDetail.test.is_published)}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, is_published: e.target.checked } }))}
+                      />
+                      Published to Student Dashboard
+                    </label>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={testDetail.test.require_access_code !== false}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, require_access_code: e.target.checked } }))}
+                      />
+                      Require Access Code to Start
+                    </label>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {/* STEP 2: SIDE-BY-SIDE QUESTION PICKER & ASSEMBLED PAPER */}
+              {testStep === "paper" && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16, alignItems: "start" }}>
+                  {/* Left: Question Bank Picker (Filter by Subject -> Chapter -> Topic) */}
+                  <div style={{ ...CARD, display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14.5 }}>
+                        1. Pick Questions From Bank ({questions.length})
+                      </div>
+                      <button
+                        type="button"
+                        style={{ ...BTN, padding: "5px 10px", fontSize: 12, background: "#0f172a", color: "#fff", borderColor: "#0f172a" }}
+                        onClick={() => {
+                          setQDraft(emptyQuestionDraft(bankFilter.subject || "Physics"));
+                          setSubTab("bank");
+                        }}
+                      >
+                        <Plus size={13} /> Upload New Question
+                      </button>
+                    </div>
+
+                    {/* Subject Quick Tabs */}
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {["", ...subjectList].map((sub) => {
+                        const active = bankFilter.subject === sub;
+                        return (
+                          <button
+                            key={sub || "ALL"}
+                            type="button"
+                            onClick={() => setBankFilter({ ...bankFilter, subject: sub, chapter: "", topic: "" })}
+                            style={{
+                              ...BTN,
+                              padding: "5px 11px",
+                              borderRadius: 999,
+                              fontSize: 12,
+                              background: active ? "#1d4ed8" : "#f8fafc",
+                              color: active ? "#ffffff" : "#334155",
+                              borderColor: active ? "#1d4ed8" : "#cbd5e1",
+                            }}
+                          >
+                            {sub || "All Subjects"}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                      <select
+                        style={INPUT}
+                        value={bankFilter.chapter}
+                        onChange={(e) => setBankFilter({ ...bankFilter, chapter: e.target.value, topic: "" })}
+                      >
+                        <option value="">All Chapters</option>
+                        {availableChapters.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                      </select>
+                      <select
+                        style={INPUT}
+                        value={bankFilter.topic}
+                        onChange={(e) => setBankFilter({ ...bankFilter, topic: e.target.value })}
+                      >
+                        <option value="">All Topics</option>
+                        {availableTopics.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
+                      </select>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <input
+                        style={{ ...INPUT, flex: 1, minWidth: 150 }}
+                        placeholder="Search prompt, chapter or topic..."
+                        value={bankFilter.q}
+                        onChange={(e) => setBankFilter({ ...bankFilter, q: e.target.value })}
+                      />
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={autoPickCount}
+                          onChange={(e) => setAutoPickCount(Number(e.target.value))}
+                          style={{ ...INPUT, width: 54, padding: "6px 6px", textAlign: "center" }}
+                          title="How many matching questions to add"
+                        />
+                        <button
+                          type="button"
+                          style={{ ...BTN, padding: "6px 10px", fontSize: 12, background: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }}
+                          onClick={handleAutoPickMatching}
+                        >
+                          Add Next {autoPickCount}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 460, overflowY: "auto" }}>
+                      {loadingBank ? (
+                        <div style={{ padding: 24, textAlign: "center", color: "#64748b", fontSize: 13 }}>
+                          Loading matching questions...
+                        </div>
+                      ) : questions.length === 0 ? (
+                        <div style={{ padding: 24, textAlign: "center", color: "#64748b", fontSize: 13, border: "1px dashed #cbd5e1", borderRadius: 8 }}>
+                          No questions found for this subject/chapter filter.
+                        </div>
+                      ) : (
+                        questions.map((q) => {
+                          const added = paperQuestionIds.has(q.id);
+                          return (
+                            <div
+                              key={q.id}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 10,
+                                padding: "9px 11px",
+                                border: `1px solid ${added ? "#86efac" : "#e2e8f0"}`,
+                                background: added ? "#f0fdf4" : "#ffffff",
+                                borderRadius: 8,
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: 160 }}>
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
+                                  {q.subject} · {q.chapter || "General"} · <span style={{ textTransform: "uppercase" }}>{q.difficulty}</span> (+{q.marks_correct}/{q.marks_wrong})
+                                </div>
+                                <div style={{ fontSize: 12.5, color: "#0f172a", marginTop: 2 }}>
+                                  <MathText text={(q.prompt_latex || "").slice(0, 140)} />
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
+                                <button type="button" style={{ ...BTN, padding: "5px 8px", fontSize: 11.5 }} onClick={() => openEditQuestion(q)}>
+                                  <Edit3 size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  style={{
+                                    ...BTN,
+                                    padding: "5px 10px",
+                                    fontSize: 12,
+                                    background: added ? "#15803d" : "#1d4ed8",
+                                    color: "#ffffff",
+                                    borderColor: added ? "#15803d" : "#1d4ed8",
+                                  }}
+                                  onClick={() => toggleQuestionInPaper(q)}
+                                >
+                                  {added ? "Added ✓" : "+ Add"}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: Selected Paper & Question Number Ordering */}
+                  <div style={{ ...CARD, display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 14.5 }}>
+                          2. Selected Paper ({paperItems.length} Qs · {paperTotalMarks} Marks)
+                        </div>
+                        <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 2 }}>
+                          {Object.entries(paperSubjectCounts).map(([s, c]) => `${s}: ${c}`).join(" · ") || "Pick questions from the left"}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        style={{ ...BTN, background: "#15803d", color: "#fff", borderColor: "#15803d", fontWeight: 700 }}
+                        onClick={handleSavePaper}
+                        disabled={savingTest}
+                      >
+                        {savingTest ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                        Save Test Paper
+                      </button>
+                    </div>
+
+                    {paperItems.length === 0 ? (
+                      <div style={{ padding: 28, border: "1px dashed #cbd5e1", borderRadius: 8, textAlign: "center", color: "#64748b", fontSize: 13 }}>
+                        Your paper is blank. Pick questions from the left panel using <strong>+ Add</strong> or <strong>Add Next {autoPickCount}</strong>.
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 500, overflowY: "auto" }}>
+                        {paperItems.map((item, idx) => (
+                          <div
+                            key={item.question_id}
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 6,
+                              padding: "9px 11px",
+                              border: "1px solid #e2e8f0",
+                              borderRadius: 8,
+                              background: "#fcfcfd",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                <label style={{ fontSize: 12, fontWeight: 800, color: "#1d4ed8", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                  Q#
+                                  <select
+                                    value={idx + 1}
+                                    onChange={(e) => jumpPaperItemToQno(idx, e.target.value)}
+                                    style={{ ...INPUT, width: 58, padding: "3px 5px", fontWeight: 800, fontSize: 12 }}
+                                    title="Change Question Number"
+                                  >
+                                    {paperItems.map((_, n) => (
+                                      <option key={n + 1} value={n + 1}>{n + 1}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
+                                  {item.question?.subject} · {item.question?.chapter || "General"}
+                                </span>
+                              </div>
+
+                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                                <select
+                                  style={{ ...INPUT, width: 115, padding: "4px 6px", fontSize: 11.5 }}
+                                  value={item.sectionKey}
+                                  onChange={(e) =>
+                                    setPaperItems((prev) =>
+                                      prev.map((p, i) => (i === idx ? { ...p, sectionKey: e.target.value } : p))
+                                    )
+                                  }
+                                >
+                                  {sectionsDraft.map((s) => (
+                                    <option key={s.name} value={s.name}>{s.name}</option>
+                                  ))}
+                                </select>
+                                <button type="button" style={{ ...BTN, padding: "4px 6px" }} onClick={() => movePaperItem(idx, -1)}><ArrowUp size={12} /></button>
+                                <button type="button" style={{ ...BTN, padding: "4px 6px" }} onClick={() => movePaperItem(idx, 1)}><ArrowDown size={12} /></button>
+                                <button
+                                  type="button"
+                                  style={{ ...BTN, padding: "4px 8px", fontSize: 11.5, color: "#dc2626", borderColor: "#fecaca" }}
+                                  onClick={() => toggleQuestionInPaper(item.question || { id: item.question_id })}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+
+                            <div style={{ fontSize: 12.5, color: "#334155" }}>
+                              <MathText text={(item.question?.prompt_latex || "").slice(0, 140)} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -1101,13 +1689,17 @@ export default function AdminCBT({ adminToken }) {
       {subTab === "bank" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ ...CARD, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-            <div style={{ fontWeight: 800, fontSize: 16 }}>Chapter-Wise Question Bank ({filteredBankQuestions.length})</div>
+            <div style={{ fontWeight: 800, fontSize: 16 }}>Chapter-Wise Question Bank ({questions.length})</div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <input style={{ ...INPUT, width: 150 }} placeholder="New Chapter..." value={newChapName} onChange={(e) => setNewChapName(e.target.value)} />
               <button type="button" style={BTN} onClick={handleAddChapter}>+ Chapter</button>
               <input style={{ ...INPUT, width: 150 }} placeholder="New Topic..." value={newTopicName} onChange={(e) => setNewTopicName(e.target.value)} />
               <button type="button" style={BTN} onClick={handleAddTopic}>+ Topic</button>
-              <button type="button" style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }} onClick={() => setQDraft(emptyQuestionDraft("Physics"))}>
+              <button
+                type="button"
+                style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
+                onClick={() => setQDraft(emptyQuestionDraft(bankFilter.subject || "Physics"))}
+              >
                 <Plus size={14} /> Add Question
               </button>
             </div>
@@ -1299,28 +1891,32 @@ export default function AdminCBT({ adminToken }) {
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {filteredBankQuestions.map((q) => (
-                <div key={q.id} style={{ padding: 12, border: "1px solid #e2e8f0", borderRadius: 8, display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  <div style={{ flex: 1, minWidth: 220 }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: "#1d4ed8" }}>
-                      {q.subject} → {q.chapter || "General"} → {q.topic || "General"} · Rev #{q.revision || 1}
+              {loadingBank ? (
+                <div style={{ padding: 24, textAlign: "center", color: "#64748b", fontSize: 13 }}>Loading questions...</div>
+              ) : (
+                questions.map((q) => (
+                  <div key={q.id} style={{ padding: 12, border: "1px solid #e2e8f0", borderRadius: 8, display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: "#1d4ed8" }}>
+                        {q.subject} → {q.chapter || "General"} → {q.topic || "General"} · Rev #{q.revision || 1}
+                      </div>
+                      <div style={{ fontSize: 13.5, marginTop: 3 }}>
+                        <MathText text={(q.prompt_latex || "").slice(0, 220)} />
+                      </div>
                     </div>
-                    <div style={{ fontSize: 13.5, marginTop: 3 }}>
-                      <MathText text={(q.prompt_latex || "").slice(0, 220)} />
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button type="button" style={BTN} onClick={() => openEditQuestion(q)}><Edit3 size={13} /> Edit</button>
+                      <button
+                        type="button"
+                        style={{ ...BTN, color: "#dc2626", borderColor: "#fecaca" }}
+                        onClick={() => apiCbtAdminDeleteQuestion(adminToken, q.id).then(reloadQuestions)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button type="button" style={BTN} onClick={() => openEditQuestion(q)}><Edit3 size={13} /> Edit</button>
-                    <button
-                      type="button"
-                      style={{ ...BTN, color: "#dc2626", borderColor: "#fecaca" }}
-                      onClick={() => apiCbtAdminDeleteQuestion(adminToken, q.id).then(reloadQuestions)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>
