@@ -594,9 +594,70 @@ router.delete("/tests/:id", async (req, res) => {
   try {
     const { id } = req.params;
     if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
-    const del = await query(`DELETE FROM cbt_tests WHERE id = $1 RETURNING id, title`, [id]);
-    if (!del.rows.length) return res.status(404).json({ error: "Test not found" });
-    res.json({ deleted: true, test: del.rows[0] });
+
+    const deleted = await withTransaction(async (client) => {
+      const attUsers = await client.query(
+        `SELECT DISTINCT user_id FROM cbt_attempts WHERE test_id = $1`,
+        [id]
+      );
+      const userIds = attUsers.rows.map((r) => r.user_id).filter(Boolean);
+
+      await client.query(`DELETE FROM cbt_question_reports WHERE test_id = $1`, [id]);
+      await client.query(`DELETE FROM cbt_mistake_notebook WHERE source_test_id = $1`, [id]);
+
+      const del = await client.query(`DELETE FROM cbt_tests WHERE id = $1 RETURNING id, title`, [id]);
+      if (!del.rows.length) return null;
+
+      // Refresh cumulative topic mastery stats for students whose attempts were removed
+      if (userIds.length > 0) {
+        await client.query(`DELETE FROM cbt_student_topic_stats WHERE user_id = ANY($1::text[])`, [userIds]);
+        await client.query(
+          `INSERT INTO cbt_student_topic_stats
+             (user_id, student_id, subject_id, chapter_id, topic_id,
+              subject, chapter, topic, total_questions, correct_count, partial_count,
+              wrong_count, skipped_count, total_time_seconds, avg_time_seconds,
+              overtime_count, accuracy_pct, mastery_status, last_attempted_at)
+           SELECT
+             ats.user_id,
+             MAX(a.student_id) AS student_id,
+             (ARRAY_AGG(ats.subject_id) FILTER (WHERE ats.subject_id IS NOT NULL))[1],
+             (ARRAY_AGG(ats.chapter_id) FILTER (WHERE ats.chapter_id IS NOT NULL))[1],
+             (ARRAY_AGG(ats.topic_id) FILTER (WHERE ats.topic_id IS NOT NULL))[1],
+             ats.subject,
+             ats.chapter,
+             ats.topic,
+             SUM(ats.total_questions)::int,
+             SUM(ats.correct_count)::int,
+             SUM(ats.partial_count)::int,
+             SUM(ats.wrong_count)::int,
+             SUM(ats.skipped_count)::int,
+             SUM(ats.total_time_seconds)::int,
+             ROUND(SUM(ats.total_time_seconds)::numeric / NULLIF(SUM(ats.total_questions), 0), 2),
+             SUM(ats.overtime_count)::int,
+             COALESCE(ROUND(
+               100.0 * SUM(ats.correct_count) /
+               NULLIF(SUM(ats.correct_count) + SUM(ats.partial_count) + SUM(ats.wrong_count), 0), 2
+             ), 0),
+             CASE
+               WHEN SUM(ats.correct_count) + SUM(ats.partial_count) + SUM(ats.wrong_count) = 0 THEN 'average'
+               WHEN (100.0 * SUM(ats.correct_count) / (SUM(ats.correct_count) + SUM(ats.partial_count) + SUM(ats.wrong_count))) >= 75 THEN 'strong'
+               WHEN (100.0 * SUM(ats.correct_count) / (SUM(ats.correct_count) + SUM(ats.partial_count) + SUM(ats.wrong_count))) >= 45 THEN 'average'
+               ELSE 'weak'
+             END,
+             MAX(ats.created_at)
+           FROM cbt_attempt_topic_stats ats
+           JOIN cbt_attempts a ON a.id = ats.attempt_id
+           WHERE ats.user_id = ANY($1::text[])
+           GROUP BY ats.user_id, ats.subject, ats.chapter, ats.topic`,
+          [userIds]
+        );
+      }
+
+      return del.rows[0];
+    });
+
+    if (!deleted) return res.status(404).json({ error: "Test not found" });
+    res.json({ deleted: true, test: deleted });
   } catch (e) {
     console.error("[cbtAdmin/tests/delete]", e.message);
     res.status(500).json({ error: "Failed to delete test" });

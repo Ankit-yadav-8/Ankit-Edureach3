@@ -433,17 +433,27 @@ export default function AdminCBT({ adminToken }) {
   };
 
   const handleDeleteTest = async (t) => {
-    if (!window.confirm(`Delete test "${t.title}" permanently? Submitted attempts for this test will also be removed.`)) {
+    if (
+      !window.confirm(
+        `Delete "${t.title}" permanently?\n\nThis will immediately remove the test, all its access codes, mentor assignments, student attempts, reports, and mistake entries from Admin, Mentors, Students, and Database.`
+      )
+    ) {
       return;
     }
     try {
       await apiCbtAdminDeleteTest(adminToken, t.id);
-      setTests((prev) => prev.filter((x) => x.id !== t.id));
+      const remainingTests = tests.filter((x) => x.id !== t.id);
+      setTests(remainingTests);
+      setCodes((prev) => prev.filter((c) => c.test_id !== t.id));
+      setReports((prev) => prev.filter((r) => r.test_id !== t.id));
+      if (codeForm.test_id === t.id) {
+        setCodeForm((prev) => ({ ...prev, test_id: remainingTests[0]?.id || "" }));
+      }
       if (selectedTestId === t.id) {
         setSelectedTestId("");
         setTestDetail(null);
       }
-      notify("ok", `Deleted "${t.title}".`);
+      notify("ok", `Deleted "${t.title}" from Admin, Mentors, Students & Database.`);
     } catch (err) {
       notify("err", err?.message || "Failed to delete test");
     }
@@ -1075,8 +1085,16 @@ export default function AdminCBT({ adminToken }) {
                 </form>
               )}
 
-              {/* Existing Tests Clean Cards List */}
+              {/* Previous Tests Clean Cards List */}
               <div style={CARD}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                  <div style={{ fontWeight: 800, fontSize: 15, color: "#0f172a" }}>
+                    Previous Tests ({tests.length})
+                  </div>
+                  <div style={{ fontSize: 12, color: "#64748b" }}>
+                    Deleting a test removes it from Admin, Mentor Dashboard, Student Dashboard &amp; Database.
+                  </div>
+                </div>
                 {tests.length === 0 ? (
                   <div style={{ textAlign: "center", padding: 30, color: "#64748b", fontSize: 13.5 }}>
                     No CBT tests created yet. Click <strong>"+ Create New Blank Test"</strong> above to start.
@@ -1122,7 +1140,7 @@ export default function AdminCBT({ adminToken }) {
                           </div>
                         </div>
 
-                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                           <button
                             type="button"
                             style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
@@ -1145,11 +1163,11 @@ export default function AdminCBT({ adminToken }) {
                           </button>
                           <button
                             type="button"
-                            style={{ ...BTN, color: "#dc2626", borderColor: "#fecaca" }}
+                            style={{ ...BTN, background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" }}
                             onClick={() => handleDeleteTest(t)}
-                            title="Delete Test"
+                            title="Delete Test From Admin, Mentors, Students & Database"
                           >
-                            <Trash2 size={14} />
+                            <Trash2 size={14} /> Delete
                           </button>
                         </div>
                       </div>
@@ -1210,6 +1228,13 @@ export default function AdminCBT({ adminToken }) {
                     }}
                   >
                     <Layers size={14} /> 2. Pick &amp; Order Questions ({paperItems.length})
+                  </button>
+                  <button
+                    type="button"
+                    style={{ ...BTN, background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" }}
+                    onClick={() => handleDeleteTest(testDetail.test)}
+                  >
+                    <Trash2 size={14} /> Delete Test
                   </button>
                 </div>
               </div>
