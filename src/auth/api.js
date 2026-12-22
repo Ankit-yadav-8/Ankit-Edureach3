@@ -212,6 +212,8 @@ export const apiCbtSyncAttempt = (token, attemptId, plan, sinceRevision = 0, ref
   );
 export const apiCbtAutosaveAnswer = (token, attemptId, plan, body) =>
   req(`/api/cbt/attempts/${attemptId}/answer${batchQ(plan)}`, { method: "PUT", body, token });
+export const apiCbtProctorAttempt = (token, attemptId, plan, body) =>
+  req(`/api/cbt/attempts/${attemptId}/proctor${batchQ(plan)}`, { method: "POST", body, token });
 export const apiCbtSubmitAttempt = (token, attemptId, plan, body) =>
   req(`/api/cbt/attempts/${attemptId}/submit${batchQ(plan)}`, { method: "POST", body, token });
 export const apiCbtAttempts = (token, plan) =>

@@ -213,13 +213,13 @@ router.get("/tests", async (req, res) => {
     const plan = String(req.query.plan || "").trim();
     const r = await query(
       `SELECT id, title, batch_plan, category, exam_mode, subject, chapter, duration_minutes,
-              total_marks, is_published, approval_status, require_access_code, created_by_role,
+              total_marks, is_published, published_to_mentors, approval_status, require_access_code, created_by_role,
               created_by_id, created_by_name, revision,
               (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = cbt_tests.id) AS question_count
        FROM cbt_tests
        WHERE ($1 = '' OR batch_plan = $1)
          AND (
-           (is_published = TRUE AND approval_status = 'approved')
+           ((published_to_mentors = TRUE OR is_published = TRUE) AND approval_status = 'approved')
            OR (created_by_role = 'mentor' AND created_by_id = $2)
          )
        ORDER BY created_at DESC`,

@@ -58,9 +58,15 @@ export default function PostSubmitOverview({
       {/* Clean Single-Page Header */}
       <div className="cbt-hero-banner" style={{ minHeight: 104, padding: "18px 24px" }}>
         <div style={{ position: "relative", zIndex: 2, minWidth: 0 }}>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 10px", borderRadius: 999, background: "#dcfce7", color: "#15803d", fontSize: 11.5, fontWeight: 800, marginBottom: 6 }}>
-            <CheckCircle2 size={13} /> Test Submitted Successfully
-          </div>
+          {attempt.auto_submit_reason === "window_switch_limit" ? (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 11px", borderRadius: 999, background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: 11.5, fontWeight: 800, marginBottom: 6 }}>
+              Auto-Submitted · Repeated Window / Tab Switching Detected
+            </div>
+          ) : (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 10px", borderRadius: 999, background: "#dcfce7", color: "#15803d", fontSize: 11.5, fontWeight: 800, marginBottom: 6 }}>
+              <CheckCircle2 size={13} /> {attempt.auto_submit_reason === "timer_expired" ? "Auto-Submitted · Time Expired" : "Test Submitted Successfully"}
+            </div>
+          )}
           <h1 style={{ margin: 0, fontSize: 23, fontWeight: 800, color: "#0f2447", letterSpacing: "-0.02em" }}>
             Overview — {attempt.test_title || "CBT Mock Test"}
           </h1>

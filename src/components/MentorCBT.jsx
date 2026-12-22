@@ -12,6 +12,7 @@ import {
   apiCbtMentorReviewAttempt,
   apiCbtMentorStatus,
   apiCbtMentorStudentOverview,
+  apiCbtMentorTests,
   apiCbtMentorUploadTestWithCode,
 } from "../auth/api.js";
 import ExamAnalysis from "./CBT/ExamAnalysis.jsx";
@@ -73,6 +74,7 @@ const BTN = {
 
 export default function MentorCBT({ token, students = [], activeStudentId = "" }) {
   const [status, setStatus] = useState(null);
+  const [mentorTests, setMentorTests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState({ type: "", text: "" });
 
@@ -97,8 +99,12 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
   const loadMentorCbt = useCallback(async () => {
     setLoading(true);
     try {
-      const st = await apiCbtMentorStatus(token);
+      const [st, tRes] = await Promise.all([
+        apiCbtMentorStatus(token),
+        apiCbtMentorTests(token).catch(() => ({ tests: [] })),
+      ]);
       setStatus(st);
+      setMentorTests(tRes?.tests || []);
     } catch (e) {
       setMsg({ type: "err", text: e?.message || "Failed to load Mentor CBT portal" });
     } finally {
@@ -338,6 +344,42 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
           </button>
         </div>
       </form>
+
+      {/* Tests Released to Mentor Dashboard by Admin (Codes kept confidential) */}
+      {mentorTests.length > 0 && (
+        <div style={CARD}>
+          <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15, letterSpacing: "-0.015em", color: "#0f172a", marginBottom: 4 }}>
+            Available CBT Tests Released by Admin ({mentorTests.length})
+          </div>
+          <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "#64748b" }}>
+            Ask Admin privately for the confidential code for any test below, then enter it above to release that test to your students.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
+            {mentorTests.map((t) => (
+              <div
+                key={t.id}
+                style={{
+                  border: "1px solid #e2e8f0",
+                  borderRadius: 9,
+                  padding: "11px 13px",
+                  background: "#f8fafc",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 13.5, color: "#0f2447" }}>{t.title}</div>
+                <div style={{ fontSize: 12, color: "#475569" }}>
+                  {t.subject || "JEE"} · {t.question_count || 0} Qs · {Number(t.total_marks || 0)} Marks · {t.duration_minutes} mins
+                </div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: t.is_published ? "#15803d" : "#1d4ed8", marginTop: 2 }}>
+                  {t.is_published ? "Live for Student Access" : "Ready for Mentor Upload (Ask Admin for Code)"}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Mentee CBT Performance & Attempt Review */}
       <div style={CARD}>

@@ -17,6 +17,46 @@ import {
 } from "lucide-react";
 import StudentInfo from "./StudentInfo.jsx";
 
+export const JEE_MAIN_INSTRUCTIONS = `JEE Main – Online Mock Test Instructions
+1. Exam Duration: The test duration will be 3 hours. Manage your time effectively across all sections.
+2. Question Pattern: Questions will include Multiple Choice Questions (MCQs) and Numerical Value Questions.
+3. Marking Scheme: For standard JEE Main papers, +4 marks for a correct answer, -1 for an incorrect MCQ or numerical answer, and 0 for unanswered questions.
+4. Question Navigation: You can move between questions, mark questions for review and change answers before final submission.
+5. Submission: The test will automatically submit once the timer reaches zero. Ensure you submit before the deadline.`;
+
+export const JEE_ADVANCED_INSTRUCTIONS = `JEE Advanced – Online Mock Test Instructions
+1. Exam Duration: Each paper will have a duration of 3 hours. If the mock includes both Paper 1 and Paper 2, manage each paper separately.
+2. Question Pattern: Questions may include Single Correct Answer, Multiple Correct Answers, Numerical Value, Matching List and other formats.
+3. Marking Scheme: Marking schemes may vary across sections. Read the instructions provided with each question carefully.
+4. Partial Marking: Some questions may award partial marks for partially correct responses, while incorrect answers may attract negative marking.
+5. Submission: You can review and modify answers during the test. The test will automatically submit when the allotted time expires.`;
+
+const LEGACY_DEFAULT_MARKER = "1. The clock will be set at the server.";
+
+export function isPresetExamInstructions(text) {
+  const s = String(text || "").trim();
+  return (
+    !s ||
+    s === JEE_MAIN_INSTRUCTIONS.trim() ||
+    s === JEE_ADVANCED_INSTRUCTIONS.trim() ||
+    s.startsWith(LEGACY_DEFAULT_MARKER)
+  );
+}
+
+export function getDefaultExamInstructions(examMode) {
+  return String(examMode || "").toLowerCase() === "jee_advanced"
+    ? JEE_ADVANCED_INSTRUCTIONS
+    : JEE_MAIN_INSTRUCTIONS;
+}
+
+export function resolveExamInstructions(savedText, examMode) {
+  const s = String(savedText || "").trim();
+  if (!s || s.startsWith(LEGACY_DEFAULT_MARKER)) {
+    return getDefaultExamInstructions(examMode);
+  }
+  return s;
+}
+
 export default function ExamInstructions({
   data,
   starting,
@@ -46,10 +86,7 @@ export default function ExamInstructions({
   const totalDetailQ = detailedBreakdown.reduce((s, r) => s + Number(r.questions || 0), 0);
   const totalDetailMarks = detailedBreakdown.reduce((s, r) => s + Number(r.marks || 0), 0);
 
-  const instructionLines = String(
-    test.instructions ||
-      "1. The countdown timer at the top tracks remaining time synchronized with the server.\n2. Use Save & Next to record your answer; Answered & Marked for Review responses are also evaluated.\n3. You can switch between subjects anytime without losing saved responses.\n4. Report any diagram or question error immediately using Report Issue."
-  )
+  const instructionLines = resolveExamInstructions(test.instructions, test.exam_mode)
     .split(/\n+/)
     .map((l) => l.trim())
     .filter(Boolean);
@@ -337,12 +374,25 @@ export default function ExamInstructions({
 
         <div className="cbt-tables-2col" style={{ padding: 16 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 9, fontSize: 13, color: "#334155", lineHeight: 1.55 }}>
-            {instructionLines.map((line, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                <CheckCircle2 size={15} color="#2563eb" style={{ flexShrink: 0, marginTop: 3 }} />
-                <span>{line.replace(/^\d+\.\s*/, "")}</span>
-              </div>
-            ))}
+            {instructionLines.map((line, i) => {
+              const isHeading = i === 0 && !/^\d+\.\s*/.test(line);
+              if (isHeading) {
+                return (
+                  <div key={i} style={{ fontSize: 14, fontWeight: 800, color: "#0f2447", marginBottom: 2 }}>
+                    {line}
+                  </div>
+                );
+              }
+              return (
+                <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                  <CheckCircle2 size={15} color="#2563eb" style={{ flexShrink: 0, marginTop: 3 }} />
+                  <span>{line}</span>
+                </div>
+              );
+            })}
+            <div style={{ marginTop: 4, padding: "8px 10px", borderRadius: 7, background: "#fef2f2", border: "1px solid #fecaca", fontSize: 12.5, fontWeight: 700, color: "#991b1b" }}>
+              Proctoring Rule: Reloading resumes your active question, while shifting windows/tabs triggers 1 final warning and auto-submits on the 2nd shift.
+            </div>
           </div>
 
           <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: 14 }}>

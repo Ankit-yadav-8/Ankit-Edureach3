@@ -28,12 +28,14 @@ import {
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import {
+  API_BASE,
   apiCbtAnnotateAnswer,
   apiCbtAttemptAnalysis,
   apiCbtAttempts,
   apiCbtAutosaveAnswer,
   apiCbtInstructions,
   apiCbtMistakeNotebook,
+  apiCbtProctorAttempt,
   apiCbtReportIssue,
   apiCbtRetryMistake,
   apiCbtSaveReflection,
@@ -51,7 +53,7 @@ import QuestionStatus from "../components/CBT/QuestionStatus.jsx";
 import QuestionPalette from "../components/CBT/QuestionPalette.jsx";
 import QuestionPanel from "../components/CBT/QuestionPanel.jsx";
 import ExamFooter from "../components/CBT/ExamFooter.jsx";
-import ExamInstructions from "../components/CBT/ExamInstructions.jsx";
+import ExamInstructions, { resolveExamInstructions } from "../components/CBT/ExamInstructions.jsx";
 import ExamAnalysis from "../components/CBT/ExamAnalysis.jsx";
 import PostSubmitOverview from "../components/CBT/PostSubmitOverview.jsx";
 import IssueReportModal from "../components/CBT/IssueReportModal.jsx";
@@ -64,6 +66,36 @@ function isAnswerEmpty(qType, val) {
   if (val === null || val === undefined) return true;
   if (qType === "multi") return !Array.isArray(val) || val.length === 0;
   return String(val).trim() === "";
+}
+
+const EXAM_CACHE_PREFIX = "cp_cbt_attempt_state_v1_";
+
+function readAttemptCache(attemptId) {
+  if (typeof window === "undefined" || !attemptId) return null;
+  try {
+    const raw = window.localStorage.getItem(`${EXAM_CACHE_PREFIX}${attemptId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAttemptCache(attemptId, snapshot) {
+  if (typeof window === "undefined" || !attemptId) return;
+  try {
+    window.localStorage.setItem(`${EXAM_CACHE_PREFIX}${attemptId}`, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+function clearAttemptCache(attemptId) {
+  if (typeof window === "undefined" || !attemptId) return;
+  try {
+    window.localStorage.removeItem(`${EXAM_CACHE_PREFIX}${attemptId}`);
+  } catch {
+    // Ignore
+  }
 }
 
 export default function StudentExam() {
@@ -114,6 +146,9 @@ export default function StudentExam() {
   const [zoomPct, setZoomPct] = useState(100);
   const [savingAnswer, setSavingAnswer] = useState(false);
   const [syncNotice, setSyncNotice] = useState("");
+  const [autoResuming, setAutoResuming] = useState(false);
+  const [tabSwitchCount, setTabSwitchCount] = useState(0);
+  const [switchAlertModal, setSwitchAlertModal] = useState({ open: false, count: 0 });
 
   // Modals
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
@@ -128,8 +163,16 @@ export default function StudentExam() {
   const [analysisData, setAnalysisData] = useState(null);
   const [loadingAnalysis, setLoadingAnalysis] = useState(false);
 
-  // Ref for exact active-question elapsed tracking without stale closures
+  // Ref for exact active-question elapsed tracking & anti-cheat state without stale closures
   const activeStartRef = useRef(Date.now());
+  const autoResumedOnBootRef = useRef(false);
+  const tabSwitchCountRef = useRef(0);
+  const awayActiveRef = useRef(false);
+  const lastViolationAtRef = useRef(0);
+  const unloadingRef = useRef(false);
+  const tabAutoSubmittingRef = useRef(false);
+  const submitInFlightRef = useRef(false);
+  const launchExamSessionRef = useRef(null);
   const stateRef = useRef({});
   stateRef.current = {
     examAttempt,
@@ -140,6 +183,8 @@ export default function StudentExam() {
     timeSpent,
     activeQId,
     testRevision,
+    tabSwitchCount,
+    zoomPct,
   };
 
   const loadMistakes = useCallback(async () => {
@@ -169,6 +214,20 @@ export default function StudentExam() {
       setTests(tData.tests || []);
       setAssignments(tData.assignments || []);
       setAttempts(attData.attempts || []);
+      const inProgress = (tData.tests || []).find((t) => t.latest_attempt_status === "in_progress");
+      if (!autoResumedOnBootRef.current) {
+        autoResumedOnBootRef.current = true;
+        if (inProgress && launchExamSessionRef.current) {
+          setAutoResuming(true);
+          try {
+            await launchExamSessionRef.current(inProgress.id, "");
+          } catch {
+            // Fallback to dashboard Resume Test button
+          } finally {
+            setAutoResuming(false);
+          }
+        }
+      }
     } catch (e) {
       setDashError(e?.message || "Could not load CBT Test Portal");
     } finally {
@@ -310,14 +369,13 @@ export default function StudentExam() {
     }
   };
 
-  // ── Start or Resume Exam Session ─────────────────────────────────────────
-  const handleStartExam = async (accessCode) => {
-    if (!instData?.test?.id) return;
-    setStartingExam(true);
-    setStartError("");
-    try {
-      const session = await apiCbtStartTest(token, instData.test.id, urlPlan, accessCode);
+  // ── Launch or Resume Exam Session (Preserves exact Question, Answers & Proctoring Count)
+  const launchExamSession = useCallback(
+    async (testId, accessCode = "") => {
+      const session = await apiCbtStartTest(token, testId, urlPlan, accessCode);
       const qs = session.questions || [];
+      const cached = readAttemptCache(session.attempt?.id);
+
       const ansMap = {};
       const palMap = {};
       const timeMap = {};
@@ -332,10 +390,33 @@ export default function StudentExam() {
         timeMap[saved.question_id] = Number(saved.time_spent_seconds || 0);
       }
 
-      const firstQ = qs[0];
-      if (firstQ && (!palMap[firstQ.id] || palMap[firstQ.id] === "not_visited")) {
-        palMap[firstQ.id] = isAnswerEmpty(firstQ.question_type, ansMap[firstQ.id]) ? "not_answered" : "answered";
+      if (cached) {
+        for (const q of qs) {
+          if (cached.answers && cached.answers[q.id] !== undefined) {
+            const cVal = cached.answers[q.id];
+            if (!isAnswerEmpty(q.question_type, cVal) || isAnswerEmpty(q.question_type, ansMap[q.id])) {
+              ansMap[q.id] = cVal;
+            }
+          }
+          if (cached.paletteStates?.[q.id] && cached.paletteStates[q.id] !== "not_visited") {
+            palMap[q.id] = cached.paletteStates[q.id];
+          }
+          if (cached.timeSpent?.[q.id] != null) {
+            timeMap[q.id] = Math.max(Number(timeMap[q.id] || 0), Number(cached.timeSpent[q.id] || 0));
+          }
+        }
       }
+
+      const preferredQId = cached?.activeQId || session.attempt?.last_question_id || "";
+      const resumeQ = qs.find((q) => q.id === preferredQId) || qs[0] || null;
+      if (resumeQ && (!palMap[resumeQ.id] || palMap[resumeQ.id] === "not_visited")) {
+        palMap[resumeQ.id] = isAnswerEmpty(resumeQ.question_type, ansMap[resumeQ.id]) ? "not_answered" : "answered";
+      }
+
+      const restoredSwitchCount = Math.max(
+        Number(session.attempt?.tab_switch_count || 0),
+        Number(cached?.tabSwitchCount || 0)
+      );
 
       setExamTest(session.test);
       setExamSections(session.sections || []);
@@ -344,9 +425,20 @@ export default function StudentExam() {
       setAnswers(ansMap);
       setPaletteStates(palMap);
       setTimeSpent(timeMap);
-      setActiveQId(firstQ?.id || "");
-      setActiveSectionKey(firstQ ? firstQ.section_id || firstQ.subject || "General" : "");
+      setActiveQId(resumeQ?.id || "");
+      setActiveSectionKey(resumeQ ? resumeQ.section_id || resumeQ.subject || "General" : "");
       setTestRevision(Number(session.test?.revision || 1));
+      if (cached?.zoomPct) setZoomPct(Number(cached.zoomPct));
+
+      tabSwitchCountRef.current = restoredSwitchCount;
+      setTabSwitchCount(restoredSwitchCount);
+      awayActiveRef.current = false;
+      tabAutoSubmittingRef.current = false;
+      setSwitchAlertModal(
+        restoredSwitchCount === 1
+          ? { open: true, count: 1 }
+          : { open: false, count: 0 }
+      );
 
       const ends = session.timer?.ends_at ? new Date(session.timer.ends_at).getTime() : Date.now() + 180 * 60000;
       setEndsAtMs(ends);
@@ -376,12 +468,41 @@ export default function StudentExam() {
           img.src = u;
         });
       }
+
+      return { session, restoredSwitchCount };
+    },
+    [token, urlPlan]
+  );
+  launchExamSessionRef.current = launchExamSession;
+
+  // ── Start or Resume Exam from Instructions Page ──────────────────────────
+  const handleStartExam = async (accessCode) => {
+    if (!instData?.test?.id) return;
+    setStartingExam(true);
+    setStartError("");
+    try {
+      await launchExamSession(instData.test.id, accessCode);
     } catch (e) {
       setStartError(e?.message || "Could not start test");
     } finally {
       setStartingExam(false);
     }
   };
+
+  // ── Persist Local Snapshot Whenever Exam State Changes ────────────────────
+  useEffect(() => {
+    if (view !== "exam" || !examAttempt?.id || submitting) return;
+    writeAttemptCache(examAttempt.id, {
+      testId: examTest?.id,
+      activeQId,
+      answers,
+      paletteStates,
+      timeSpent,
+      tabSwitchCount,
+      zoomPct,
+      updatedAt: Date.now(),
+    });
+  }, [view, examAttempt?.id, examTest?.id, activeQId, answers, paletteStates, timeSpent, tabSwitchCount, zoomPct, submitting]);
 
   // ── Compute Active Question Elapsed Time Helper ──────────────────────────
   const flushCurrentQuestionSeconds = useCallback((qid) => {
@@ -427,11 +548,13 @@ export default function StudentExam() {
   );
 
   // ── Final Submit to Backend Evaluator ────────────────────────────────────
-  const handleConfirmSubmit = useCallback(async () => {
+  const handleConfirmSubmit = useCallback(async (autoReason = "") => {
     const { examAttempt: att, questions: qs, answers: ansMap, paletteStates: palMap, timeSpent: tMap, activeQId: curId } =
       stateRef.current;
-    if (!att?.id || submitting) return;
+    if (!att?.id || submitInFlightRef.current) return;
 
+    const cleanReason = typeof autoReason === "string" ? autoReason : "";
+    submitInFlightRef.current = true;
     setSubmitting(true);
     try {
       const curSecs = curId ? flushCurrentQuestionSeconds(curId) : 0;
@@ -451,18 +574,22 @@ export default function StudentExam() {
       const subRes = await apiCbtSubmitAttempt(token, att.id, urlPlan, {
         answers: payload,
         total_elapsed_seconds: totalElapsed,
+        auto_submit_reason: cleanReason,
       });
 
+      clearAttemptCache(att.id);
       setSubmitModalOpen(false);
+      setSwitchAlertModal({ open: false, count: 0 });
       setOverviewAttempt(subRes?.attempt || null);
       setView("overview");
       loadDashboard();
     } catch (e) {
       setSyncNotice(e?.message || "Submit failed — retrying autosave...");
     } finally {
+      submitInFlightRef.current = false;
       setSubmitting(false);
     }
-  }, [token, urlPlan, submitting, flushCurrentQuestionSeconds, loadDashboard]);
+  }, [token, urlPlan, flushCurrentQuestionSeconds, loadDashboard]);
 
   // ── Live Countdown Timer + Auto-Submit at Zero ───────────────────────────
   const autoSubmitFiredRef = useRef(false);
@@ -475,13 +602,204 @@ export default function StudentExam() {
       setRemainingSeconds(left);
       if (left === 0 && !autoSubmitFiredRef.current) {
         autoSubmitFiredRef.current = true;
-        handleConfirmSubmit();
+        handleConfirmSubmit("timer_expired");
       }
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [view, endsAtMs, handleConfirmSubmit]);
+
+  // ── If Resumed Right After a 2nd Window Switch Violation, Submit Immediately
+  useEffect(() => {
+    if (view !== "exam" || !examAttempt?.id) return;
+    if (tabSwitchCountRef.current >= 2 && !tabAutoSubmittingRef.current && !submitInFlightRef.current) {
+      tabAutoSubmittingRef.current = true;
+      autoSubmitFiredRef.current = true;
+      setSyncNotice("Repeated window switch detected — auto-submitting your test...");
+      handleConfirmSubmit("window_switch_limit");
+    }
+  }, [view, examAttempt?.id, handleConfirmSubmit]);
+
+  // ── Persist Exact Question & Draft State on Page Reload / Tab Close ─────
+  useEffect(() => {
+    if (view !== "exam" || !examAttempt?.id) return undefined;
+
+    const flushSnapshotBeforeUnload = () => {
+      unloadingRef.current = true;
+      setTimeout(() => {
+        unloadingRef.current = false;
+      }, 1500);
+
+      const {
+        examAttempt: att,
+        examTest: tst,
+        answers: ansMap,
+        paletteStates: palMap,
+        timeSpent: tMap,
+        activeQId: curId,
+        tabSwitchCount: swCnt,
+        zoomPct: zp,
+      } = stateRef.current;
+
+      if (!att?.id || submitInFlightRef.current) return;
+      const curSecs = curId ? flushCurrentQuestionSeconds(curId) : 0;
+      const mergedTime = curId ? { ...tMap, [curId]: curSecs } : tMap;
+
+      writeAttemptCache(att.id, {
+        testId: tst?.id,
+        activeQId: curId,
+        answers: ansMap,
+        paletteStates: palMap,
+        timeSpent: mergedTime,
+        tabSwitchCount: swCnt,
+        zoomPct: zp,
+        updatedAt: Date.now(),
+      });
+
+      if (curId && token) {
+        const qs = urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : "";
+        fetch(`${API_BASE}/api/cbt/attempts/${att.id}/proctor${qs}`, {
+          method: "POST",
+          keepalive: true,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ event: "ping", last_question_id: curId }),
+        }).catch(() => {});
+      }
+    };
+
+    window.addEventListener("beforeunload", flushSnapshotBeforeUnload);
+    window.addEventListener("pagehide", flushSnapshotBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", flushSnapshotBeforeUnload);
+      window.removeEventListener("pagehide", flushSnapshotBeforeUnload);
+    };
+  }, [view, examAttempt?.id, token, urlPlan, flushCurrentQuestionSeconds]);
+
+  // ── Anti-Cheat Window / Tab Switch Enforcement (1st = Alert, 2nd = Auto-Submit)
+  useEffect(() => {
+    if (view !== "exam" || !examAttempt?.id) return undefined;
+
+    let hiddenCheckTimer = null;
+    let blurCheckTimer = null;
+    let focusClearTimer = null;
+
+    const recordViolation = () => {
+      if (
+        unloadingRef.current ||
+        awayActiveRef.current ||
+        submitInFlightRef.current ||
+        tabAutoSubmittingRef.current ||
+        stateRef.current.examAttempt?.status === "submitted"
+      ) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastViolationAtRef.current < 900) return;
+
+      awayActiveRef.current = true;
+      lastViolationAtRef.current = now;
+
+      const att = stateRef.current.examAttempt;
+      const curId = stateRef.current.activeQId;
+      const nextCount = Number(tabSwitchCountRef.current || 0) + 1;
+
+      tabSwitchCountRef.current = nextCount;
+      setTabSwitchCount(nextCount);
+
+      if (att?.id) {
+        writeAttemptCache(att.id, {
+          testId: stateRef.current.examTest?.id,
+          activeQId: curId,
+          answers: stateRef.current.answers,
+          paletteStates: stateRef.current.paletteStates,
+          timeSpent: stateRef.current.timeSpent,
+          tabSwitchCount: nextCount,
+          zoomPct: stateRef.current.zoomPct,
+          updatedAt: now,
+        });
+
+        apiCbtProctorAttempt(token, att.id, urlPlan, {
+          event: "window_switch",
+          last_question_id: curId,
+        })
+          .then((res) => {
+            const srvCount = Number(res?.tab_switch_count || nextCount);
+            if (srvCount > tabSwitchCountRef.current) {
+              tabSwitchCountRef.current = srvCount;
+              setTabSwitchCount(srvCount);
+            }
+            if ((res?.should_auto_submit || srvCount >= 2) && !tabAutoSubmittingRef.current) {
+              tabAutoSubmittingRef.current = true;
+              autoSubmitFiredRef.current = true;
+              setSwitchAlertModal({ open: false, count: srvCount });
+              setSyncNotice("2nd window/tab switch detected — auto-submitting your test now...");
+              handleConfirmSubmit("window_switch_limit");
+            }
+          })
+          .catch(() => {});
+      }
+
+      if (nextCount === 1) {
+        setSwitchAlertModal({ open: true, count: 1 });
+      } else {
+        tabAutoSubmittingRef.current = true;
+        autoSubmitFiredRef.current = true;
+        setSwitchAlertModal({ open: false, count: nextCount });
+        setSyncNotice("2nd window/tab switch detected — auto-submitting your test now...");
+        handleConfirmSubmit("window_switch_limit");
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden" || document.hidden) {
+        clearTimeout(hiddenCheckTimer);
+        hiddenCheckTimer = setTimeout(() => {
+          if (!unloadingRef.current && (document.hidden || document.visibilityState === "hidden")) {
+            recordViolation();
+          }
+        }, 180);
+      } else {
+        clearTimeout(hiddenCheckTimer);
+        clearTimeout(focusClearTimer);
+        focusClearTimer = setTimeout(() => {
+          awayActiveRef.current = false;
+        }, 150);
+      }
+    };
+
+    const onWindowBlur = () => {
+      clearTimeout(blurCheckTimer);
+      blurCheckTimer = setTimeout(() => {
+        if (!unloadingRef.current && (document.hidden || !document.hasFocus())) {
+          recordViolation();
+        }
+      }, 260);
+    };
+
+    const onWindowFocus = () => {
+      clearTimeout(blurCheckTimer);
+      clearTimeout(focusClearTimer);
+      focusClearTimer = setTimeout(() => {
+        awayActiveRef.current = false;
+      }, 150);
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
+    return () => {
+      clearTimeout(hiddenCheckTimer);
+      clearTimeout(blurCheckTimer);
+      clearTimeout(focusClearTimer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
+    };
+  }, [view, examAttempt?.id, token, urlPlan, handleConfirmSubmit]);
 
   // ── Sync Timer & Live Question/Diagram Fixes From Server Every 20s ────────
   const runLiveSync = useCallback(async () => {
@@ -792,8 +1110,48 @@ export default function StudentExam() {
                 <button type="button" className="cbt-btn" onClick={() => setSubmitModalOpen(false)} disabled={submitting}>
                   Continue Test
                 </button>
-                <button type="button" className="cbt-btn cbt-btn--success" onClick={handleConfirmSubmit} disabled={submitting}>
+                <button type="button" className="cbt-btn cbt-btn--success" onClick={() => handleConfirmSubmit("")} disabled={submitting}>
                   {submitting ? "Evaluating & Submitting..." : "Confirm Final Submit"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Anti-Cheat Window/Tab Switch Warning Modal (1st Warning = Final Alert) */}
+        {switchAlertModal.open && (
+          <div className="cbt-modal-backdrop" role="alertdialog" aria-modal="true" style={{ zIndex: 1200 }}>
+            <div className="cbt-modal" style={{ maxWidth: 470, borderTop: "5px solid #dc2626" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+                <div style={{ width: 40, height: 40, borderRadius: 999, background: "#fef2f2", border: "1px solid #fecaca", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                  <AlertTriangle size={22} color="#dc2626" />
+                </div>
+                <div>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: "#dc2626", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    Warning 1 of 1 · Anti-Cheat Alert
+                  </div>
+                  <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "#0f172a" }}>
+                    Window / Tab Switch Detected
+                  </h3>
+                </div>
+              </div>
+
+              <p style={{ margin: "0 0 12px", fontSize: 13.5, color: "#334155", lineHeight: 1.55 }}>
+                You switched away from the exam window. Switching tabs, apps, or windows during an active CBT test is strictly prohibited.
+              </p>
+
+              <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "10px 12px", fontSize: 13, color: "#991b1b", fontWeight: 700, marginBottom: 16 }}>
+                Final Warning: If you shift away from this exam window one more time, your test will be automatically submitted immediately!
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="cbt-btn cbt-btn--primary"
+                  style={{ fontWeight: 800, padding: "9px 18px" }}
+                  onClick={() => setSwitchAlertModal({ open: false, count: tabSwitchCount })}
+                >
+                  I Understand · Return to Test
                 </button>
               </div>
             </div>
@@ -884,8 +1242,7 @@ export default function StudentExam() {
                   <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 12, background: "#ffffff" }}>
                     <div style={{ fontWeight: 800, fontSize: 13.5, color: "#0f2447", marginBottom: 8 }}>General Instructions</div>
                     <div style={{ fontSize: 13, color: "#334155", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
-                      {examTest.instructions ||
-                        "1. Use Save & Next to record answers.\n2. Answered & Marked for Review responses are evaluated.\n3. Timer is synced with the backend server and auto-submits at 00:00:00.\n4. Use Report Issue inside any question if you notice a typo or missing diagram."}
+                      {resolveExamInstructions(examTest.instructions, examTest.exam_mode)}
                     </div>
                   </div>
 
@@ -1095,14 +1452,16 @@ export default function StudentExam() {
         </aside>
 
         <main className="cbt-dash-main">
-          {(loadingInst || loadingAnalysis) && (
+          {(loadingInst || loadingAnalysis || autoResuming) && (
             <div style={{ padding: 48, textAlign: "center", color: "#475569" }}>
               <Loader2 size={24} className="animate-spin" style={{ margin: "0 auto 10px" }} />
-              <div style={{ fontSize: 14, fontWeight: 600 }}>Loading...</div>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>
+                {autoResuming ? "Resuming your active exam session..." : "Loading..."}
+              </div>
             </div>
           )}
 
-          {!loadingInst && !loadingAnalysis && view === "instructions" && instData && (
+          {!loadingInst && !loadingAnalysis && !autoResuming && view === "instructions" && instData && (
             <ExamInstructions
               data={instData}
               starting={startingExam}
@@ -1113,7 +1472,7 @@ export default function StudentExam() {
             />
           )}
 
-          {!loadingInst && !loadingAnalysis && view === "overview" && overviewAttempt && (
+          {!loadingInst && !loadingAnalysis && !autoResuming && view === "overview" && overviewAttempt && (
             <PostSubmitOverview
               attempt={overviewAttempt}
               onBackToTests={() => {
@@ -1127,7 +1486,7 @@ export default function StudentExam() {
             />
           )}
 
-          {!loadingInst && !loadingAnalysis && view === "analysis" && analysisData && (
+          {!loadingInst && !loadingAnalysis && !autoResuming && view === "analysis" && analysisData && (
             <ExamAnalysis
               analysis={analysisData}
               onBack={() => setView("dashboard")}
@@ -1136,7 +1495,7 @@ export default function StudentExam() {
             />
           )}
 
-          {!loadingInst && !loadingAnalysis && view === "dashboard" && (
+          {!loadingInst && !loadingAnalysis && !autoResuming && view === "dashboard" && (
             <div className="cbt-dash-content-wrap">
               {/* Hero Banner with Real IIT Roorkee Image */}
               <div className="cbt-hero-banner">
@@ -1386,8 +1745,8 @@ export default function StudentExam() {
                         {[
                           "Click Start Test to view detailed test instructions, marking scheme & topic breakdown.",
                           "Enter the specific access code provided by your Mentor or Admin and tick the readiness box.",
-                          "Read all questions carefully; mark for review and switch subjects anytime.",
-                          "The test automatically saves responses and submits when the timer ends.",
+                          "Anti-Cheat Rule: Switching windows or tabs triggers a 1st-time warning alert; a 2nd switch auto-submits the test.",
+                          "Progress & active question state resume automatically if the page reloads; timer auto-submits at zero.",
                         ].map((line, i) => (
                           <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 9 }}>
                             <CheckCircle2 size={16} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} />

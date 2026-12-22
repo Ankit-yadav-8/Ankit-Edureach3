@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS cbt_tests (
   total_marks NUMERIC(8,2) NOT NULL DEFAULT 300,
   instructions TEXT NOT NULL DEFAULT '',
   is_published BOOLEAN NOT NULL DEFAULT FALSE,
+  published_to_mentors BOOLEAN NOT NULL DEFAULT FALSE,
   created_by_role VARCHAR(20) NOT NULL DEFAULT 'admin',
   created_by_id VARCHAR(80) NOT NULL DEFAULT '',
   created_by_name VARCHAR(120) NOT NULL DEFAULT 'Admin',
@@ -81,6 +82,7 @@ CREATE TABLE IF NOT EXISTS cbt_tests (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS published_to_mentors BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS created_by_role VARCHAR(20) NOT NULL DEFAULT 'admin';
 ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS created_by_id VARCHAR(80) NOT NULL DEFAULT '';
 ALTER TABLE cbt_tests ADD COLUMN IF NOT EXISTS created_by_name VARCHAR(120) NOT NULL DEFAULT 'Admin';
@@ -317,6 +319,9 @@ CREATE TABLE IF NOT EXISTS cbt_attempts (
   started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ends_at TIMESTAMPTZ,
   extra_seconds INTEGER NOT NULL DEFAULT 0,
+  last_question_id UUID,
+  tab_switch_count INTEGER NOT NULL DEFAULT 0,
+  auto_submit_reason VARCHAR(64) NOT NULL DEFAULT '',
   submitted_at TIMESTAMPTZ,
   last_saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   time_spent_seconds INTEGER NOT NULL DEFAULT 0,
@@ -351,6 +356,9 @@ ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS access_code_id UUID REFERENCES
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS access_code_used VARCHAR(24) NOT NULL DEFAULT '';
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ;
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS extra_seconds INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS last_question_id UUID;
+ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS tab_switch_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS auto_submit_reason VARCHAR(64) NOT NULL DEFAULT '';
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS percentile NUMERIC(5,2);
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS cohort_rank INTEGER;
 ALTER TABLE cbt_attempts ADD COLUMN IF NOT EXISTS chapter_breakdown JSONB NOT NULL DEFAULT '[]'::jsonb;

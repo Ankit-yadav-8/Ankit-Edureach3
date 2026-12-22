@@ -50,6 +50,11 @@ import {
   apiCbtAdminUploadAsset,
 } from "../auth/api.js";
 import MathText from "./CBT/MathText.jsx";
+import {
+  getDefaultExamInstructions,
+  isPresetExamInstructions,
+  resolveExamInstructions,
+} from "./CBT/ExamInstructions.jsx";
 
 const CARD = {
   background: "#ffffff",
@@ -102,9 +107,9 @@ function emptyNewTestForm() {
     chapter: "",
     duration_minutes: 180,
     total_marks: 300,
-    instructions:
-      "1. The clock will be set at the server. Countdown timer displays remaining time.\n2. Answered & Marked for Review responses will be evaluated.\n3. Use Report Issue inside any question if you spot a typo or diagram error.",
+    instructions: getDefaultExamInstructions("jee_main"),
     require_access_code: true,
+    published_to_mentors: true,
     is_published: false,
   };
 }
@@ -357,6 +362,14 @@ export default function AdminCBT({ adminToken }) {
     note: "",
   });
   const [copiedCode, setCopiedCode] = useState("");
+  const [inlineCodeForm, setInlineCodeForm] = useState({
+    mentor_id: "",
+    student_id: "",
+    code: "",
+    max_uses: 25,
+    expires_in_hours: 72,
+  });
+  const [creatingInlineCode, setCreatingInlineCode] = useState(false);
   const [extraMinByReport, setExtraMinByReport] = useState({});
   const [resolveNoteByReport, setResolveNoteByReport] = useState({});
 
@@ -442,7 +455,15 @@ export default function AdminCBT({ adminToken }) {
       }
       try {
         const d = await apiCbtAdminTestDetail(adminToken, tid);
-        setTestDetail(d);
+        setTestDetail({
+          ...d,
+          test: d.test
+            ? {
+                ...d.test,
+                instructions: resolveExamInstructions(d.test.instructions, d.test.exam_mode),
+              }
+            : d.test,
+        });
         if (d.sections?.length) {
           setSectionsDraft(
             d.sections.map((s) => ({
@@ -633,7 +654,9 @@ export default function AdminCBT({ adminToken }) {
         total_marks: t.total_marks,
         instructions: t.instructions,
         require_access_code: t.require_access_code,
-        is_published: t.is_published,
+        published_to_mentors: Boolean(t.published_to_mentors),
+        is_published: Boolean(t.is_published),
+        approval_status: t.approval_status || "approved",
       });
       setTestDetail((prev) => ({ ...prev, test: res.test }));
       setTests((prev) => prev.map((x) => (x.id === res.test.id ? { ...x, ...res.test } : x)));
@@ -642,6 +665,30 @@ export default function AdminCBT({ adminToken }) {
       notify("err", err?.message || "Failed to save test settings");
     } finally {
       setSavingTest(false);
+    }
+  };
+
+  const handleCreateInlineTestCode = async () => {
+    if (!testDetail?.test?.id) return;
+    setCreatingInlineCode(true);
+    try {
+      const res = await apiCbtAdminCreateCode(adminToken, testDetail.test.id, {
+        mentor_id: inlineCodeForm.mentor_id || "",
+        student_id: inlineCodeForm.student_id || "",
+        code: inlineCodeForm.code || undefined,
+        max_uses: Number(inlineCodeForm.max_uses || 25),
+        expires_in_hours: inlineCodeForm.expires_in_hours ? Number(inlineCodeForm.expires_in_hours) : null,
+      });
+      setCodes((prev) => [res.code, ...prev]);
+      setInlineCodeForm((prev) => ({ ...prev, code: "", student_id: "" }));
+      notify(
+        "ok",
+        `Generated code ${res.code.code} for "${testDetail.test.title}". Share it confidentially with your approved Mentor.`
+      );
+    } catch (err) {
+      notify("err", err?.message || "Could not generate test access code");
+    } finally {
+      setCreatingInlineCode(false);
     }
   };
 
@@ -1256,14 +1303,20 @@ export default function AdminCBT({ adminToken }) {
                         value={newTestForm.category}
                         onChange={(e) => {
                           const cat = e.target.value;
-                          setNewTestForm((prev) => ({
-                            ...prev,
-                            category: cat,
-                            exam_mode: cat === "chapter" ? "chapter" : prev.exam_mode === "chapter" ? "jee_main" : prev.exam_mode,
-                            subjects: cat === "chapter" && prev.subjects.length > 1 ? [prev.subjects[0]] : prev.subjects,
-                            duration_minutes: cat === "chapter" ? 60 : 180,
-                            total_marks: cat === "chapter" ? 100 : 300,
-                          }));
+                          setNewTestForm((prev) => {
+                            const nextMode = cat === "chapter" ? "chapter" : prev.exam_mode === "chapter" ? "jee_main" : prev.exam_mode;
+                            return {
+                              ...prev,
+                              category: cat,
+                              exam_mode: nextMode,
+                              subjects: cat === "chapter" && prev.subjects.length > 1 ? [prev.subjects[0]] : prev.subjects,
+                              duration_minutes: cat === "chapter" ? 60 : 180,
+                              total_marks: cat === "chapter" ? 100 : 300,
+                              instructions: isPresetExamInstructions(prev.instructions)
+                                ? getDefaultExamInstructions(nextMode)
+                                : prev.instructions,
+                            };
+                          });
                         }}
                       >
                         <option value="full">Full Syllabus Test (Rank Shown)</option>
@@ -1277,7 +1330,16 @@ export default function AdminCBT({ adminToken }) {
                       <select
                         style={INPUT}
                         value={newTestForm.exam_mode}
-                        onChange={(e) => setNewTestForm({ ...newTestForm, exam_mode: e.target.value })}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          setNewTestForm((prev) => ({
+                            ...prev,
+                            exam_mode: mode,
+                            instructions: isPresetExamInstructions(prev.instructions)
+                              ? getDefaultExamInstructions(mode)
+                              : prev.instructions,
+                          }));
+                        }}
                       >
                         <option value="jee_main">JEE Main</option>
                         <option value="jee_advanced">JEE Advanced (Partial Marking)</option>
@@ -1320,7 +1382,7 @@ export default function AdminCBT({ adminToken }) {
                   <div>
                     <label style={{ fontSize: 12, fontWeight: 700 }}>Pre-Exam Instructions</label>
                     <textarea
-                      rows={2}
+                      rows={5}
                       style={INPUT}
                       value={newTestForm.instructions}
                       onChange={(e) => setNewTestForm({ ...newTestForm, instructions: e.target.value })}
@@ -1328,14 +1390,24 @@ export default function AdminCBT({ adminToken }) {
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 600 }}>
-                      <input
-                        type="checkbox"
-                        checked={newTestForm.require_access_code}
-                        onChange={(e) => setNewTestForm({ ...newTestForm, require_access_code: e.target.checked })}
-                      />
-                      Require Specific Mentor/Student Access Code to Start
-                    </label>
+                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 13, fontWeight: 600 }}>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(newTestForm.published_to_mentors)}
+                          onChange={(e) => setNewTestForm({ ...newTestForm, published_to_mentors: e.target.checked })}
+                        />
+                        Publish to Mentor Dashboard
+                      </label>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                        <input
+                          type="checkbox"
+                          checked={newTestForm.require_access_code}
+                          onChange={(e) => setNewTestForm({ ...newTestForm, require_access_code: e.target.checked })}
+                        />
+                        Require Specific Mentor/Student Access Code to Start
+                      </label>
+                    </div>
                     <div style={{ display: "flex", gap: 8 }}>
                       <button type="button" style={BTN} onClick={() => setShowNewTestForm(false)}>Cancel</button>
                       <button
@@ -1394,8 +1466,13 @@ export default function AdminCBT({ adminToken }) {
                                 color: t.is_published ? "#15803d" : "#92400e",
                               }}
                             >
-                              {t.is_published ? "LIVE" : "DRAFT"}
+                              {t.is_published ? "LIVE STUDENTS" : "DRAFT"}
                             </span>
+                            {t.published_to_mentors && (
+                              <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#f3e8ff", color: "#7e22ce" }}>
+                                MENTOR DASHBOARD ✓
+                              </span>
+                            )}
                             <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", textTransform: "capitalize" }}>
                               {t.category} · {String(t.exam_mode || "jee_main").toUpperCase()}
                             </span>
@@ -1599,7 +1676,19 @@ export default function AdminCBT({ adminToken }) {
                       <select
                         style={INPUT}
                         value={testDetail.test.exam_mode}
-                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, exam_mode: e.target.value } }))}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          setTestDetail((p) => ({
+                            ...p,
+                            test: {
+                              ...p.test,
+                              exam_mode: mode,
+                              instructions: isPresetExamInstructions(p.test.instructions)
+                                ? getDefaultExamInstructions(mode)
+                                : p.test.instructions,
+                            },
+                          }));
+                        }}
                       >
                         <option value="jee_main">JEE Main</option>
                         <option value="jee_advanced">JEE Advanced</option>
@@ -1689,25 +1778,47 @@ export default function AdminCBT({ adminToken }) {
                   </div>
 
                   <div>
-                    <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Pre-Exam Instructions</label>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Pre-Exam Instructions</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTestDetail((p) => ({
+                            ...p,
+                            test: { ...p.test, instructions: getDefaultExamInstructions(p.test.exam_mode) },
+                          }))
+                        }
+                        style={{ background: "none", border: "none", padding: 0, fontSize: 11.5, fontWeight: 700, color: "#1d4ed8", cursor: "pointer" }}
+                      >
+                        Reset to {testDetail.test.exam_mode === "jee_advanced" ? "JEE Advanced" : "JEE Main"} Default
+                      </button>
+                    </div>
                     <textarea
-                      rows={3}
+                      rows={6}
                       style={INPUT}
                       value={testDetail.test.instructions || ""}
                       onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, instructions: e.target.value } }))}
                     />
                   </div>
 
-                  <div style={{ display: "flex", gap: 18, flexWrap: "wrap", fontSize: 13, fontWeight: 600 }}>
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <div style={{ display: "flex", gap: 18, flexWrap: "wrap", fontSize: 13, fontWeight: 600, padding: "10px 12px", borderRadius: 8, background: "#f8fafc", border: "1px solid #e2e8f0", alignItems: "center" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(testDetail.test.published_to_mentors)}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, published_to_mentors: e.target.checked } }))}
+                      />
+                      Publish to Mentor Dashboard
+                    </label>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                       <input
                         type="checkbox"
                         checked={Boolean(testDetail.test.is_published)}
                         onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, is_published: e.target.checked } }))}
                       />
-                      Published to Student Dashboard
+                      Publish Directly to Student Dashboard
                     </label>
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                       <input
                         type="checkbox"
                         checked={testDetail.test.require_access_code !== false}
@@ -1715,7 +1826,151 @@ export default function AdminCBT({ adminToken }) {
                       />
                       Require Access Code to Start
                     </label>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+                      <span style={{ fontSize: 12, color: "#475569" }}>Test Approval:</span>
+                      <select
+                        style={{ ...INPUT, width: "auto", padding: "5px 10px", fontSize: 12, fontWeight: 700 }}
+                        value={testDetail.test.approval_status || "approved"}
+                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, approval_status: e.target.value } }))}
+                      >
+                        <option value="approved">Approved</option>
+                        <option value="pending_approval">Pending Approval</option>
+                      </select>
+                    </div>
                   </div>
+
+                  {/* Quick Inline Mentor Approval & Access Code Generator for This Test */}
+                  {(() => {
+                    const selectedMentor = mentors.find((m) => m.id === inlineCodeForm.mentor_id) || null;
+                    const testCodes = codes.filter((c) => c.test_id === testDetail.test.id);
+                    return (
+                      <div style={{ padding: 14, borderRadius: 9, background: "#f8fafc", border: "1px solid #bfdbfe", display: "flex", flexDirection: "column", gap: 12 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                          <div>
+                            <div style={{ fontWeight: 800, fontSize: 14, color: "#0f2447", display: "flex", alignItems: "center", gap: 7 }}>
+                              <KeyRound size={15} color="#1d4ed8" /> Mentor Approval &amp; Confidential Test Code Release
+                            </div>
+                            <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>
+                              Approve a mentor&apos;s upload permission and generate a test code directly here. The mentor enters this code to release the test to students, and students use the same code to start.
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, alignItems: "end" }}>
+                          <div>
+                            <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Select Mentor</label>
+                            <select
+                              style={INPUT}
+                              value={inlineCodeForm.mentor_id}
+                              onChange={(e) => setInlineCodeForm((prev) => ({ ...prev, mentor_id: e.target.value }))}
+                            >
+                              <option value="">Any Approved Mentor</option>
+                              {mentors.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name} ({m.cbtUploadApproved ? "Approved ✓" : "Pending"})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {selectedMentor && (
+                            <div>
+                              <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569", display: "block", marginBottom: 4 }}>
+                                Mentor Upload Permission
+                              </label>
+                              <button
+                                type="button"
+                                style={{
+                                  ...BTN,
+                                  width: "100%",
+                                  background: selectedMentor.cbtUploadApproved ? "#dcfce7" : "#15803d",
+                                  color: selectedMentor.cbtUploadApproved ? "#15803d" : "#ffffff",
+                                  borderColor: selectedMentor.cbtUploadApproved ? "#86efac" : "#15803d",
+                                }}
+                                onClick={() => handleToggleMentorApproval(selectedMentor)}
+                              >
+                                <UserCheck size={14} />
+                                {selectedMentor.cbtUploadApproved ? "Approved (Click to Revoke)" : "Give Mentor Approval"}
+                              </button>
+                            </div>
+                          )}
+
+                          <div>
+                            <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Custom Code (Optional)</label>
+                            <input
+                              style={INPUT}
+                              placeholder="Auto e.g. MN-XXXXXX"
+                              value={inlineCodeForm.code}
+                              onChange={(e) => setInlineCodeForm((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))}
+                            />
+                          </div>
+
+                          <div>
+                            <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Max Uses</label>
+                            <input
+                              type="number"
+                              min={1}
+                              style={INPUT}
+                              value={inlineCodeForm.max_uses}
+                              onChange={(e) => setInlineCodeForm((prev) => ({ ...prev, max_uses: Number(e.target.value) }))}
+                            />
+                          </div>
+
+                          <div>
+                            <button
+                              type="button"
+                              style={{ ...BTN, width: "100%", background: "#1d4ed8", color: "#ffffff", borderColor: "#1d4ed8", padding: "9px 12px" }}
+                              disabled={creatingInlineCode}
+                              onClick={handleCreateInlineTestCode}
+                            >
+                              <KeyRound size={14} /> {creatingInlineCode ? "Generating..." : "Generate Test Code"}
+                            </button>
+                          </div>
+                        </div>
+
+                        {testCodes.length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                            {testCodes.map((c) => (
+                              <div
+                                key={c.id}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 8,
+                                  padding: "6px 10px",
+                                  borderRadius: 8,
+                                  background: "#ffffff",
+                                  border: "1px solid #cbd5e1",
+                                  fontSize: 12,
+                                }}
+                              >
+                                <strong style={{ fontFamily: "monospace", fontSize: 13, color: "#0f2447" }}>{c.code}</strong>
+                                <span style={{ color: "#64748b" }}>
+                                  {c.mentor_name || "Any"} · {c.used_count}/{c.max_uses}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(c.code)}
+                                  style={{ border: "none", background: "none", cursor: "pointer", color: "#2563eb", padding: 0, display: "inline-flex", alignItems: "center", gap: 3, fontWeight: 700 }}
+                                  title="Copy confidential code"
+                                >
+                                  {copiedCode === c.code ? <Check size={13} /> : <Copy size={13} />}
+                                  <span>{copiedCode === c.code ? "Copied" : "Copy"}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => apiCbtAdminUpdateCode(adminToken, c.id, { is_active: !c.is_active }).then(loadAll)}
+                                  style={{ border: "none", background: "none", cursor: "pointer", color: c.is_active ? "#15803d" : "#dc2626", fontWeight: 700, padding: 0 }}
+                                >
+                                  {c.is_active ? "Active" : "Revoked"}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

@@ -715,9 +715,10 @@ router.put("/attempts/:attemptId/answer", async (req, res) => {
       await client.query(
         `UPDATE cbt_attempts
          SET last_saved_at = NOW(),
+             last_question_id = $3::uuid,
              time_spent_seconds = GREATEST(time_spent_seconds, $2)
          WHERE id = $1`,
-        [attemptId, Math.max(0, Number(elapsed_seconds || 0))]
+        [attemptId, Math.max(0, Number(elapsed_seconds || 0)), question_id]
       );
 
       return { saved: upsert.rows[0] };
@@ -733,6 +734,43 @@ router.put("/attempts/:attemptId/answer", async (req, res) => {
   }
 });
 
+// ── 3b. Proctoring Telemetry: Record Window/Tab Switch & Last Active Question ─
+router.post("/attempts/:attemptId/proctor", async (req, res) => {
+  try {
+    const { attemptId } = req.params;
+    if (!isUuid(attemptId)) return res.status(400).json({ error: "Invalid attempt id" });
+
+    const event = String(req.body?.event || "ping").trim();
+    const lastQuestionId = isUuid(req.body?.last_question_id) ? req.body.last_question_id : null;
+    const isSwitch = event === "window_switch";
+
+    const upd = await query(
+      `UPDATE cbt_attempts
+       SET last_saved_at = NOW(),
+           last_question_id = COALESCE($3::uuid, last_question_id),
+           tab_switch_count = tab_switch_count + CASE WHEN $4 THEN 1 ELSE 0 END
+       WHERE id = $1 AND user_id = $2 AND status = 'in_progress'
+       RETURNING id, status, last_question_id, tab_switch_count`,
+      [attemptId, req.batch.userId, lastQuestionId, isSwitch]
+    );
+
+    if (!upd.rows.length) {
+      return res.status(404).json({ error: "Active attempt not found" });
+    }
+    const row = upd.rows[0];
+    res.json({
+      attemptId: row.id,
+      status: row.status,
+      last_question_id: row.last_question_id,
+      tab_switch_count: Number(row.tab_switch_count || 0),
+      should_auto_submit: Number(row.tab_switch_count || 0) >= 2,
+    });
+  } catch (e) {
+    console.error("[cbtStudent/proctor]", e.message);
+    res.status(500).json({ error: "Failed to record proctoring state" });
+  }
+});
+
 // ── 4. Submit Attempt -> Full Backend Evaluation + Analytics + Mistake Notebook
 router.post("/attempts/:attemptId/submit", async (req, res) => {
   try {
@@ -741,6 +779,8 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
 
     const { userId, studentId, email } = req.batch;
     const bulkAnswers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+    const rawAutoReason = String(req.body?.auto_submit_reason || "").trim().slice(0, 64);
+    const autoSubmitReason = ["window_switch_limit", "timer_expired"].includes(rawAutoReason) ? rawAutoReason : "";
 
     const finalState = await withTransaction(async (client) => {
       const attRes = await client.query(
@@ -1101,7 +1141,8 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
            time_analytics = $16::jsonb,
            changed_answer_summary = $17::jsonb,
            mistake_summary = $18::jsonb,
-           attempt_strategy = $19::jsonb
+           attempt_strategy = $19::jsonb,
+           auto_submit_reason = CASE WHEN $20 <> '' THEN $20 ELSE auto_submit_reason END
          WHERE id = $1
          RETURNING *`,
         [
@@ -1124,6 +1165,7 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
           JSON.stringify(evaluation.changed_answer_summary),
           JSON.stringify(evaluation.mistake_summary),
           JSON.stringify(evaluation.attempt_strategy),
+          autoSubmitReason,
         ]
       );
 

@@ -704,8 +704,8 @@ router.post("/tests", async (req, res) => {
       const r = await client.query(
         `INSERT INTO cbt_tests
            (title, batch_plan, category, exam_mode, subject, chapter,
-            duration_minutes, total_marks, instructions, is_published, require_access_code)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            duration_minutes, total_marks, instructions, is_published, published_to_mentors, require_access_code)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING *`,
         [
           String(b.title).trim(),
@@ -718,6 +718,7 @@ router.post("/tests", async (req, res) => {
           Number(b.total_marks || 300),
           String(b.instructions || ""),
           Boolean(b.is_published),
+          Boolean(b.published_to_mentors),
           b.require_access_code !== false,
         ]
       );
@@ -886,14 +887,15 @@ router.patch("/tests/:id", async (req, res) => {
       `UPDATE cbt_tests SET
          title = $1, batch_plan = $2, category = $3, exam_mode = $4,
          subject = $5, chapter = $6, duration_minutes = $7, total_marks = $8,
-         instructions = $9, is_published = $10, require_access_code = $11,
-         approval_status = $12,
-         approved_by = CASE WHEN $12 = 'approved' THEN 'admin' ELSE approved_by END,
-         approved_at = CASE WHEN $12 = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END,
-         rejection_reason = $13,
+         instructions = $9, is_published = $10, published_to_mentors = $11,
+         require_access_code = $12,
+         approval_status = $13::varchar,
+         approved_by = CASE WHEN $13::varchar = 'approved' THEN 'admin' ELSE approved_by END,
+         approved_at = CASE WHEN $13::varchar = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END,
+         rejection_reason = $14,
          revision = cbt_tests.revision + 1,
          updated_at = NOW()
-       WHERE id = $14
+       WHERE id = $15
        RETURNING *`,
       [
         b.title !== undefined ? String(b.title).trim() : cur.title,
@@ -906,6 +908,7 @@ router.patch("/tests/:id", async (req, res) => {
         b.total_marks !== undefined ? Number(b.total_marks) : cur.total_marks,
         b.instructions !== undefined ? String(b.instructions) : cur.instructions,
         b.is_published !== undefined ? Boolean(b.is_published) : cur.is_published,
+        b.published_to_mentors !== undefined ? Boolean(b.published_to_mentors) : Boolean(cur.published_to_mentors),
         b.require_access_code !== undefined ? Boolean(b.require_access_code) : cur.require_access_code,
         approvalStatus,
         b.rejection_reason !== undefined ? String(b.rejection_reason) : cur.rejection_reason,
@@ -1103,16 +1106,23 @@ router.post("/tests/:id/approve", async (req, res) => {
 
     const r = await query(
       `UPDATE cbt_tests SET
-         approval_status = $1,
+         approval_status = $1::varchar,
          is_published = $2,
+         published_to_mentors = COALESCE($5::boolean, published_to_mentors),
          approved_by = 'admin',
-         approved_at = CASE WHEN $1 = 'approved' THEN NOW() ELSE approved_at END,
+         approved_at = CASE WHEN $1::varchar = 'approved' THEN NOW() ELSE approved_at END,
          rejection_reason = $3,
          revision = revision + 1,
          updated_at = NOW()
        WHERE id = $4
        RETURNING *`,
-      [approved ? "approved" : "rejected", publish, rejectionReason, id]
+      [
+        approved ? "approved" : "rejected",
+        publish,
+        rejectionReason,
+        id,
+        req.body?.published_to_mentors !== undefined ? Boolean(req.body.published_to_mentors) : null,
+      ]
     );
     if (!r.rows.length) return res.status(404).json({ error: "Test not found" });
     res.json({ test: r.rows[0] });
