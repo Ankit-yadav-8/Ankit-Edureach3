@@ -185,6 +185,7 @@ export default function ExamAnalysis({
   });
   const [savingMentor, setSavingMentor] = useState(false);
   const [mentorSaved, setMentorSaved] = useState(false);
+  const [visibleOptionsMap, setVisibleOptionsMap] = useState({});
 
   const showRankAndPercentile =
     attempt.category === "full" &&
@@ -1001,10 +1002,81 @@ export default function ExamAnalysis({
                   </div>
                 )}
 
-                <div style={{ display: "flex", gap: 20, flexWrap: "wrap", fontSize: 13, background: "#ffffff", padding: "9px 12px", borderRadius: 6, border: "1px solid #e2e8f0" }}>
-                  <span>Your Answer: <strong>{fmtAns(ans.answer_payload)}</strong></span>
-                  <span style={{ color: "#15803d" }}>Correct Answer: <strong>{fmtAns(q.correct_answer)}</strong></span>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap", fontSize: 13, background: "#ffffff", padding: "9px 12px", borderRadius: 6, border: "1px solid #e2e8f0" }}>
+                  <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
+                    <span>Your Answer: <strong>{fmtAns(ans.answer_payload)}</strong></span>
+                    <span style={{ color: "#15803d" }}>Correct Answer: <strong>{fmtAns(q.correct_answer)}</strong></span>
+                  </div>
+
+                  {Array.isArray(q.options) && q.options.length > 0 && (
+                    <button
+                      type="button"
+                      className="cbt-btn cbt-btn--coral"
+                      style={{ padding: "5px 12px", fontSize: 12, fontWeight: 700, borderRadius: 6, marginLeft: "auto" }}
+                      onClick={() =>
+                        setVisibleOptionsMap((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
+                      }
+                    >
+                      {visibleOptionsMap[q.id] ? "Hide Options" : "Show Options"}
+                    </button>
+                  )}
                 </div>
+
+                {visibleOptionsMap[q.id] && Array.isArray(q.options) && q.options.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "#ffffff", padding: "10px 12px", borderRadius: 6, border: "1px solid #fed7aa" }}>
+                    {q.options.map((opt) => {
+                      const optKey = String(opt.key || "").toUpperCase();
+                      const corrKeys = Array.isArray(q.correct_answer)
+                        ? q.correct_answer.map((x) => String(x).toUpperCase())
+                        : [String(q.correct_answer || "").toUpperCase()];
+                      const userKeys = Array.isArray(ans.answer_payload)
+                        ? ans.answer_payload.map((x) => String(x).toUpperCase())
+                        : ans.answer_payload != null
+                          ? [String(ans.answer_payload).toUpperCase()]
+                          : [];
+                      const isCorrectOpt = corrKeys.includes(optKey);
+                      const isSelectedOpt = userKeys.includes(optKey);
+
+                      return (
+                        <div
+                          key={optKey}
+                          style={{
+                            display: "flex",
+                            alignItems: "flex-start",
+                            gap: 10,
+                            padding: "8px 10px",
+                            borderRadius: 6,
+                            border: `1px solid ${
+                              isCorrectOpt ? "#86efac" : isSelectedOpt ? "#fecaca" : "#e2e8f0"
+                            }`,
+                            background: isCorrectOpt ? "#f0fdf4" : isSelectedOpt ? "#fef2f2" : "#f8fafc",
+                            fontSize: 13.5,
+                          }}
+                        >
+                          <strong style={{ minWidth: 20, color: isCorrectOpt ? "#15803d" : "#0f172a" }}>
+                            {optKey}.
+                          </strong>
+                          <div style={{ flex: 1 }}>
+                            {opt.text ? <MathText text={opt.text} /> : null}
+                            {opt.signed_url ? (
+                              <img
+                                src={opt.signed_url}
+                                alt={`Option ${optKey}`}
+                                style={{ display: "block", marginTop: opt.text ? 6 : 0, maxHeight: 140, borderRadius: 4, border: "1px solid #e2e8f0" }}
+                              />
+                            ) : null}
+                          </div>
+                          {isCorrectOpt && (
+                            <span style={{ fontSize: 11, fontWeight: 700, color: "#15803d" }}>Correct</span>
+                          )}
+                          {!isCorrectOpt && isSelectedOpt && (
+                            <span style={{ fontSize: 11, fontWeight: 700, color: "#dc2626" }}>Your Pick</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {(q.solution_latex || (Array.isArray(q.solution_images) && q.solution_images.some((i) => i.signed_url))) && (
                   <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: 6, borderLeft: "3px solid #2563eb", fontSize: 13.5 }}>
