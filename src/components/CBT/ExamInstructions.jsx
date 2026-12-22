@@ -64,10 +64,13 @@ export default function ExamInstructions({
   onBack,
   onUploadPhoto,
   onStart,
+  onRequestReattempt,
+  requestingReattempt = false,
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const [accessCode, setAccessCode] = useState("");
   const [selectedTopicSub, setSelectedTopicSub] = useState("");
+  const [reqReason, setReqReason] = useState("");
 
   const {
     profile = {},
@@ -76,6 +79,7 @@ export default function ExamInstructions({
     topicDistribution = [],
     detailedBreakdown = [],
     hasActiveAttempt = false,
+    attemptPolicy = {},
   } = data || {};
 
   const activeTopicSub =
@@ -496,7 +500,7 @@ export default function ExamInstructions({
         </div>
       </div>
 
-      {/* Access Code + Declaration + Start Test Bar */}
+      {/* Access Code + Declaration + Start Test Bar (or 3-Attempt Admin Permission Request) */}
       <div
         className="cbt-an-card"
         style={{
@@ -506,75 +510,135 @@ export default function ExamInstructions({
           justifyContent: "space-between",
           gap: 18,
           flexWrap: "wrap",
-          background: "linear-gradient(135deg, #ffffff 0%, #f8fbff 100%)",
-          borderColor: "#bfdbfe",
+          background: attemptPolicy.limit_reached
+            ? "linear-gradient(135deg, #fffbeb 0%, #ffffff 100%)"
+            : "linear-gradient(135deg, #ffffff 0%, #f8fbff 100%)",
+          borderColor: attemptPolicy.limit_reached ? "#fcd34d" : "#bfdbfe",
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: 1, minWidth: 260 }}>
-          {needCode && (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <label
-                htmlFor="cbt-access-code"
-                style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, fontWeight: 800, color: "#0f2447" }}
-              >
-                <KeyRound size={16} color="#ff693d" />
-                Enter Test Access Code (from Mentor / Admin):
+        {attemptPolicy.limit_reached ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1, minWidth: 260 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ fontSize: 15, fontWeight: 800, color: "#92400e" }}>
+                Maximum Attempt Limit Reached ({attemptPolicy.attempts_used || 3} / {attemptPolicy.allowed_attempts || 3} Attempts Used)
+              </div>
+              <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 999, background: "#fef3c7", color: "#b45309" }}>
+                Admin Approval Required for Extra Attempt
+              </span>
+            </div>
+
+            {attemptPolicy.latest_request?.status === "pending" ? (
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: "#b45309", background: "#fef3c7", padding: "10px 14px", borderRadius: 8, border: "1px solid #fde68a" }}>
+                Your re-attempt request is <strong>Pending Admin Approval</strong>. Once Admin allows it, the Start Test button will unlock automatically.
+              </div>
+            ) : (
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                {attemptPolicy.latest_request?.status === "rejected" && (
+                  <div style={{ width: "100%", fontSize: 12.5, color: "#b91c1c", fontWeight: 600 }}>
+                    Previous request was declined{attemptPolicy.latest_request.admin_note ? `: "${attemptPolicy.latest_request.admin_note}"` : "."} You may submit a new request below.
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={reqReason}
+                  onChange={(e) => setReqReason(e.target.value)}
+                  placeholder="Optional reason (e.g. want to re-practice weak topics after revision)"
+                  style={{
+                    flex: 1,
+                    minWidth: 240,
+                    padding: "9px 12px",
+                    borderRadius: 8,
+                    border: "1px solid #cbd5e1",
+                    fontSize: 13,
+                    background: "#ffffff",
+                  }}
+                />
+                <button
+                  type="button"
+                  className="cbt-btn cbt-btn--primary"
+                  style={{ padding: "10px 20px", fontSize: 13.5, fontWeight: 800, borderRadius: 999 }}
+                  disabled={requestingReattempt}
+                  onClick={() => onRequestReattempt?.(test.id, reqReason)}
+                >
+                  {requestingReattempt ? "Sending Request..." : "Request Admin for Extra Attempt"}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: 1, minWidth: 260 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe" }}>
+                  Attempt {hasActiveAttempt ? (attemptPolicy.attempts_used || 1) : (attemptPolicy.attempts_used || 0) + 1} of {attemptPolicy.allowed_attempts || 3}
+                </span>
+                {needCode && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <label
+                      htmlFor="cbt-access-code"
+                      style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, fontWeight: 800, color: "#0f2447" }}
+                    >
+                      <KeyRound size={16} color="#ff693d" />
+                      Enter Test Access Code (from Mentor / Admin):
+                    </label>
+                    <input
+                      id="cbt-access-code"
+                      type="text"
+                      value={accessCode}
+                      onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. MN-7K9M2X"
+                      style={{
+                        padding: "8px 12px",
+                        border: "1.5px solid #93c5fd",
+                        borderRadius: 8,
+                        fontSize: 14,
+                        fontWeight: 800,
+                        letterSpacing: "0.06em",
+                        width: 190,
+                        textTransform: "uppercase",
+                        background: "#ffffff",
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                  style={{ marginTop: 3, width: 17, height: 17, accentColor: "#2563eb", cursor: "pointer" }}
+                />
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a" }}>
+                    Student is able to attend the test
+                  </div>
+                  <div style={{ fontSize: 12.5, color: "#64748b" }}>
+                    I have verified my details, topics covered, marking scheme, and instructions, and confirm I am ready to begin.
+                  </div>
+                </div>
               </label>
-              <input
-                id="cbt-access-code"
-                type="text"
-                value={accessCode}
-                onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                placeholder="e.g. MN-7K9M2X"
-                style={{
-                  padding: "8px 12px",
-                  border: "1.5px solid #93c5fd",
-                  borderRadius: 8,
-                  fontSize: 14,
-                  fontWeight: 800,
-                  letterSpacing: "0.06em",
-                  width: 190,
-                  textTransform: "uppercase",
-                  background: "#ffffff",
-                }}
-              />
-            </div>
-          )}
 
-          <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={confirmed}
-              onChange={(e) => setConfirmed(e.target.checked)}
-              style={{ marginTop: 3, width: 17, height: 17, accentColor: "#2563eb", cursor: "pointer" }}
-            />
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a" }}>
-                Student is able to attend the test
-              </div>
-              <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                I have verified my details, topics covered, marking scheme, and instructions, and confirm I am ready to begin.
-              </div>
+              {error && (
+                <div style={{ fontSize: 13, fontWeight: 600, color: "#dc2626", background: "#fef2f2", padding: "8px 12px", borderRadius: 6, border: "1px solid #fecaca" }}>
+                  {error}
+                </div>
+              )}
             </div>
-          </label>
 
-          {error && (
-            <div style={{ fontSize: 13, fontWeight: 600, color: "#dc2626", background: "#fef2f2", padding: "8px 12px", borderRadius: 6, border: "1px solid #fecaca" }}>
-              {error}
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          className="cbt-btn cbt-btn--coral"
-          style={{ padding: "12px 26px", fontSize: 15, fontWeight: 800, borderRadius: 999 }}
-          disabled={!confirmed || starting || (needCode && !accessCode.trim())}
-          onClick={() => onStart(accessCode.trim())}
-        >
-          {starting ? "Starting Test..." : hasActiveAttempt ? "Resume Test" : "Start Test"}
-          <ArrowRight size={17} />
-        </button>
+            <button
+              type="button"
+              className="cbt-btn cbt-btn--coral"
+              style={{ padding: "12px 26px", fontSize: 15, fontWeight: 800, borderRadius: 999 }}
+              disabled={!confirmed || starting || (needCode && !accessCode.trim())}
+              onClick={() => onStart(accessCode.trim())}
+            >
+              {starting ? "Starting Test..." : hasActiveAttempt ? "Resume Test" : "Start Test"}
+              <ArrowRight size={17} />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

@@ -37,6 +37,7 @@ import {
   apiCbtMistakeNotebook,
   apiCbtProctorAttempt,
   apiCbtReportIssue,
+  apiCbtRequestReattempt,
   apiCbtRetryMistake,
   apiCbtSaveReflection,
   apiCbtStartTest,
@@ -113,6 +114,8 @@ export default function StudentExam() {
   // Dashboard State
   const [loadingDash, setLoadingDash] = useState(true);
   const [dashError, setDashError] = useState("");
+  const [dashNotice, setDashNotice] = useState("");
+  const [requestingTestId, setRequestingTestId] = useState("");
   const [profile, setProfile] = useState(null);
   const [tests, setTests] = useState([]);
   const [assignments, setAssignments] = useState([]);
@@ -953,6 +956,44 @@ export default function StudentExam() {
     }
   };
 
+  const handleRequestReattempt = async (testId, reasonText = "") => {
+    if (!testId) return;
+    setRequestingTestId(testId);
+    setDashError("");
+    setStartError("");
+    try {
+      const res = await apiCbtRequestReattempt(token, testId, urlPlan, {
+        reason: reasonText || "Requesting permission from Admin for an additional attempt.",
+      });
+      setTests((prev) =>
+        prev.map((t) => (t.id === testId ? { ...t, reattempt_request_status: "pending" } : t))
+      );
+      setInstData((prev) =>
+        prev && prev.test?.id === testId
+          ? {
+              ...prev,
+              attemptPolicy: {
+                ...(prev.attemptPolicy || {}),
+                latest_request: res.request,
+              },
+            }
+          : prev
+      );
+      setOverviewAttempt((prev) =>
+        prev && prev.test_id === testId
+          ? { ...prev, reattempt_request_status: "pending" }
+          : prev
+      );
+      setDashNotice("Re-attempt permission request sent to Admin. Once approved, you can take another attempt.");
+    } catch (e) {
+      const msg = e?.message || "Could not submit re-attempt request";
+      setStartError(msg);
+      setDashError(msg);
+    } finally {
+      setRequestingTestId("");
+    }
+  };
+
   const handleAnnotateAnswer = async (attemptId, qId, patch) => {
     const res = await apiCbtAnnotateAnswer(token, attemptId, qId, urlPlan, patch);
     setAnalysisData((prev) => {
@@ -1544,6 +1585,8 @@ export default function StudentExam() {
               onBack={() => setView("dashboard")}
               onUploadPhoto={handleUploadPhoto}
               onStart={handleStartExam}
+              onRequestReattempt={handleRequestReattempt}
+              requestingReattempt={requestingTestId === instData?.test?.id}
             />
           )}
 
@@ -1558,6 +1601,8 @@ export default function StudentExam() {
                 setDashTab("history");
                 handleOpenAnalysis(attemptId);
               }}
+              onRequestReattempt={handleRequestReattempt}
+              requestingReattempt={requestingTestId === overviewAttempt?.test_id}
             />
           )}
 
@@ -1699,6 +1744,15 @@ export default function StudentExam() {
                 </div>
               )}
 
+              {dashNotice && (
+                <div className="cbt-square-card" style={{ borderColor: "#bbf7d0", background: "#f0fdf4", color: "#15803d", fontSize: 13.5, fontWeight: 600, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                  <span>{dashNotice}</span>
+                  <button type="button" onClick={() => setDashNotice("")} style={{ background: "none", border: "none", cursor: "pointer", color: "#15803d" }}>
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
+
               {loadingDash ? (
                 <div className="cbt-square-card" style={{ textAlign: "center", padding: 36, color: "#64748b" }}>
                   Loading your test portal...
@@ -1743,6 +1797,13 @@ export default function StudentExam() {
                       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                         {mergedTests.map((t, idx) => {
                           const tileBg = idx % 3 === 0 ? "#1d4ed8" : idx % 3 === 1 ? "#0284c7" : "#4338ca";
+                          const attemptsUsed = Number(t.attempts_used || 0);
+                          const allowedAttempts = Number(t.allowed_attempts || 3);
+                          const isAtLimit = attemptsUsed >= allowedAttempts;
+                          const isInProgress = t.latest_attempt_status === "in_progress";
+                          const reqPending = t.reattempt_request_status === "pending";
+                          const reqRejected = t.reattempt_request_status === "rejected" && isAtLimit;
+
                           return (
                             <div key={t.id} style={{ display: "flex", flexDirection: "column" }}>
                               <div className="cbt-test-row">
@@ -1758,13 +1819,35 @@ export default function StudentExam() {
                                   <div style={{ fontSize: 12.5, color: "#475569", marginTop: 2 }}>
                                     {t.chapter || t.subject || "Full Syllabus"} · {t.test_number}
                                   </div>
-                                  {t.latest_attempt_status === "submitted" && (
-                                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                                    <span
+                                      style={{
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                        padding: "2px 8px",
+                                        borderRadius: 999,
+                                        background: isAtLimit ? "#fef3c7" : "#eff6ff",
+                                        color: isAtLimit ? "#b45309" : "#1d4ed8",
+                                      }}
+                                    >
+                                      Attempts: {attemptsUsed} / {allowedAttempts}
+                                    </span>
+                                    {t.latest_attempt_status === "submitted" && (
                                       <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#dcfce7", color: "#15803d" }}>
                                         Completed ({t.latest_score}/{t.latest_max_marks})
                                       </span>
-                                    </div>
-                                  )}
+                                    )}
+                                    {reqPending && (
+                                      <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#b45309" }}>
+                                        Extra Attempt: Pending Admin
+                                      </span>
+                                    )}
+                                    {reqRejected && t.reattempt_admin_note && (
+                                      <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#fee2e2", color: "#b91c1c" }}>
+                                        Declined: {t.reattempt_admin_note}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
 
                                 <div className="cbt-test-stats-group">
@@ -1790,16 +1873,62 @@ export default function StudentExam() {
                                   </div>
                                 </div>
 
-                                <div className="cbt-test-cta-col">
-                                  <button
-                                    type="button"
-                                    className="cbt-btn cbt-btn--coral"
-                                    style={{ borderRadius: 999, padding: "9px 14px", fontWeight: 700 }}
-                                    onClick={() => handleOpenTest(t.id)}
-                                  >
-                                    {t.latest_attempt_status === "in_progress" ? "Resume Test" : "Start Test"}
-                                    <ArrowRight size={14} />
-                                  </button>
+                                <div className="cbt-test-cta-col" style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+                                  {isInProgress ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="cbt-btn cbt-btn--coral"
+                                        style={{ borderRadius: 999, padding: "9px 14px", fontWeight: 700 }}
+                                        onClick={() => handleOpenTest(t.id)}
+                                      >
+                                        Resume Test
+                                        <ArrowRight size={14} />
+                                      </button>
+                                      {isAtLimit && !reqPending && (
+                                        <button
+                                          type="button"
+                                          className="cbt-btn"
+                                          style={{ borderRadius: 999, padding: "5px 10px", fontSize: 11.5, fontWeight: 700 }}
+                                          disabled={requestingTestId === t.id}
+                                          onClick={() => handleRequestReattempt(t.id, "Requesting permission during 3rd attempt for an extra re-attempt.")}
+                                        >
+                                          {requestingTestId === t.id ? "Sending..." : "Request Extra Attempt"}
+                                        </button>
+                                      )}
+                                    </>
+                                  ) : isAtLimit ? (
+                                    reqPending ? (
+                                      <button
+                                        type="button"
+                                        className="cbt-btn"
+                                        disabled
+                                        style={{ borderRadius: 999, padding: "9px 13px", fontWeight: 700, background: "#fef3c7", color: "#b45309", borderColor: "#fde68a", cursor: "default" }}
+                                      >
+                                        Pending Approval
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="cbt-btn cbt-btn--primary"
+                                        style={{ borderRadius: 999, padding: "9px 14px", fontWeight: 700 }}
+                                        disabled={requestingTestId === t.id}
+                                        onClick={() => handleRequestReattempt(t.id, "Reached 3-attempt limit; requesting Admin permission for another attempt.")}
+                                      >
+                                        {requestingTestId === t.id ? "Requesting..." : "Request Admin Re-attempt"}
+                                      </button>
+                                    )
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="cbt-btn cbt-btn--coral"
+                                      style={{ borderRadius: 999, padding: "9px 14px", fontWeight: 700 }}
+                                      onClick={() => handleOpenTest(t.id)}
+                                    >
+                                      Start Test
+                                      <ArrowRight size={14} />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             </div>

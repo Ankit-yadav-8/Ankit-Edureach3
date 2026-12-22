@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -38,8 +39,10 @@ import {
   apiCbtAdminMentors,
   apiCbtAdminPickByNumbers,
   apiCbtAdminQuestions,
+  apiCbtAdminReattemptRequests,
   apiCbtAdminRegradeTest,
   apiCbtAdminReports,
+  apiCbtAdminResolveReattemptRequest,
   apiCbtAdminResolveReport,
   apiCbtAdminTaxonomy,
   apiCbtAdminTestDetail,
@@ -468,6 +471,11 @@ export default function AdminCBT({ adminToken }) {
   const [codes, setCodes] = useState([]);
   const [reports, setReports] = useState([]);
   const [reportFilter, setReportFilter] = useState("open");
+  const [reattemptRequests, setReattemptRequests] = useState([]);
+  const [reattemptFilter, setReattemptFilter] = useState("all");
+  const [grantCountByReq, setGrantCountByReq] = useState({});
+  const [adminNoteByReq, setAdminNoteByReq] = useState({});
+  const [resolvingReqId, setResolvingReqId] = useState("");
 
   // Bank Filters
   const [bankFilter, setBankFilter] = useState({ subject: "", chapter: "", topic: "", difficulty: "", q: "", sort: "qno_asc" });
@@ -530,13 +538,14 @@ export default function AdminCBT({ adminToken }) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [taxRes, tRes, qRes, mRes, cRes, rRes] = await Promise.all([
+      const [taxRes, tRes, qRes, mRes, cRes, rRes, rrRes] = await Promise.all([
         apiCbtAdminTaxonomy(adminToken),
         apiCbtAdminTests(adminToken),
         apiCbtAdminQuestions(adminToken, { limit: 500 }),
         apiCbtAdminMentors(adminToken),
         apiCbtAdminCodes(adminToken),
         apiCbtAdminReports(adminToken, reportFilter),
+        apiCbtAdminReattemptRequests(adminToken, "all"),
       ]);
       setTaxonomy(taxRes);
       setTests(tRes.tests || []);
@@ -552,6 +561,7 @@ export default function AdminCBT({ adminToken }) {
       setMentors(mRes.mentors || []);
       setCodes(cRes.codes || []);
       setReports(rRes.reports || []);
+      setReattemptRequests(rrRes.requests || []);
 
       if (!codeForm.test_id && tRes.tests?.[0]?.id) {
         setCodeForm((prev) => ({ ...prev, test_id: tRes.tests[0].id }));
@@ -1386,6 +1396,32 @@ export default function AdminCBT({ adminToken }) {
     }
   };
 
+  // ── Student Re-attempt Requests (3-Attempt Limit Override) ────────────────
+  const handleResolveReattempt = async (reqRow, status) => {
+    setResolvingReqId(reqRow.id);
+    const granted = Number(grantCountByReq[reqRow.id] || 1);
+    const note = String(adminNoteByReq[reqRow.id] || "").trim();
+    try {
+      await apiCbtAdminResolveReattemptRequest(adminToken, reqRow.id, {
+        status,
+        granted_attempts: status === "approved" ? granted : 0,
+        admin_note: note,
+      });
+      const rrRes = await apiCbtAdminReattemptRequests(adminToken, "all");
+      setReattemptRequests(rrRes.requests || []);
+      notify(
+        "ok",
+        status === "approved"
+          ? `Allowed +${granted} extra attempt${granted > 1 ? "s" : ""} for ${reqRow.student_name || reqRow.student_id || "student"}.`
+          : `Rejected re-attempt request for ${reqRow.student_name || reqRow.student_id || "student"}.`
+      );
+    } catch (err) {
+      notify("err", err?.message || "Failed to update re-attempt request");
+    } finally {
+      setResolvingReqId("");
+    }
+  };
+
   const availableChapters = useMemo(() => {
     const targetSub = qDraft?.subject || bankFilter.subject;
     const subId = taxonomy.subjects.find((s) => s.name === targetSub)?.id;
@@ -1408,6 +1444,11 @@ export default function AdminCBT({ adminToken }) {
             { id: "bank", label: `Question Bank (${questions.length})`, icon: BookOpen },
             { id: "codes", label: `Mentor Approval & Codes (${codes.length})`, icon: KeyRound },
             { id: "reports", label: `Live Issue Reports (${reports.filter((r) => r.status === "open").length} Open)`, icon: AlertTriangle },
+            {
+              id: "reattempts",
+              label: `Re-attempt Requests (${reattemptRequests.filter((r) => r.status === "pending").length} Pending)`,
+              icon: ShieldCheck,
+            },
           ].map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -3039,6 +3080,153 @@ export default function AdminCBT({ adminToken }) {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════
+          TAB 5: STUDENT RE-ATTEMPT PERMISSIONS (After 3-Attempt Limit)
+         ══════════════════════════════════════════════════════════════════ */}
+      {subTab === "reattempts" && (
+        <div style={CARD}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 15.5, color: "#0f172a" }}>
+                Student Extra Re-attempt Requests (3-Attempt Policy)
+              </div>
+              <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 2 }}>
+                Every student gets 3 standard attempts per test. Approve requests here to unlock extra attempts immediately.
+              </div>
+            </div>
+            <select style={{ ...INPUT, width: 175 }} value={reattemptFilter} onChange={(e) => setReattemptFilter(e.target.value)}>
+              <option value="all">All Requests ({reattemptRequests.length})</option>
+              <option value="pending">Pending ({reattemptRequests.filter((r) => r.status === "pending").length})</option>
+              <option value="approved">Approved ({reattemptRequests.filter((r) => r.status === "approved").length})</option>
+              <option value="rejected">Rejected ({reattemptRequests.filter((r) => r.status === "rejected").length})</option>
+            </select>
+          </div>
+
+          {(() => {
+            const visibleReqs =
+              reattemptFilter === "all"
+                ? reattemptRequests
+                : reattemptRequests.filter((r) => r.status === reattemptFilter);
+
+            if (visibleReqs.length === 0) {
+              return (
+                <div style={{ color: "#64748b", fontSize: 13.5, padding: "18px 8px", border: "1px dashed #cbd5e1", borderRadius: 8, textAlign: "center" }}>
+                  No {reattemptFilter === "all" ? "" : reattemptFilter} re-attempt requests yet.
+                </div>
+              );
+            }
+
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {visibleReqs.map((rr) => {
+                  const badgeBg =
+                    rr.status === "approved" ? "#dcfce7" : rr.status === "rejected" ? "#fee2e2" : "#fef3c7";
+                  const badgeColor =
+                    rr.status === "approved" ? "#15803d" : rr.status === "rejected" ? "#b91c1c" : "#b45309";
+                  const busy = resolvingReqId === rr.id;
+
+                  return (
+                    <div
+                      key={rr.id}
+                      style={{
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 9,
+                        padding: 14,
+                        background: rr.status === "pending" ? "#fffbeb" : "#f8fafc",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 9,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                        <div style={{ fontWeight: 800, fontSize: 14, color: "#0f172a" }}>
+                          {rr.student_name || "Student"} ({rr.student_id || rr.user_id}) ·{" "}
+                          <span style={{ color: "#1d4ed8" }}>{rr.test_title}</span>
+                        </div>
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 800,
+                            padding: "3px 9px",
+                            borderRadius: 999,
+                            background: badgeBg,
+                            color: badgeColor,
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          {rr.status}
+                          {rr.status === "approved" ? ` (+${rr.granted_attempts} Attempt${rr.granted_attempts > 1 ? "s" : ""})` : ""}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: 12.5, color: "#475569", display: "flex", gap: 16, flexWrap: "wrap" }}>
+                        <span>Email: <strong>{rr.student_email || "—"}</strong></span>
+                        <span>
+                          Attempts Used: <strong>{rr.current_attempts_used ?? rr.attempts_used}</strong> /{" "}
+                          <strong>{rr.current_allowed_attempts ?? 3}</strong> allowed
+                        </span>
+                        <span>Requested: {new Date(rr.created_at).toLocaleString("en-IN")}</span>
+                      </div>
+
+                      {rr.reason && (
+                        <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 6, padding: "8px 11px", fontSize: 13, color: "#1e293b" }}>
+                          <strong>Student Reason:</strong> {rr.reason}
+                        </div>
+                      )}
+
+                      {rr.status === "pending" ? (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                          <select
+                            style={{ ...INPUT, width: 175 }}
+                            value={grantCountByReq[rr.id] || 1}
+                            onChange={(e) => setGrantCountByReq({ ...grantCountByReq, [rr.id]: Number(e.target.value) })}
+                          >
+                            <option value={1}>Grant +1 Attempt</option>
+                            <option value={2}>Grant +2 Attempts</option>
+                            <option value={3}>Grant +3 Attempts</option>
+                          </select>
+
+                          <input
+                            style={{ ...INPUT, flex: 1, minWidth: 190 }}
+                            placeholder="Optional admin note for student..."
+                            value={adminNoteByReq[rr.id] || ""}
+                            onChange={(e) => setAdminNoteByReq({ ...adminNoteByReq, [rr.id]: e.target.value })}
+                          />
+
+                          <button
+                            type="button"
+                            style={{ ...BTN, background: "#15803d", color: "#fff", borderColor: "#15803d" }}
+                            disabled={busy}
+                            onClick={() => handleResolveReattempt(rr, "approved")}
+                          >
+                            <CheckCircle2 size={14} /> {busy ? "Updating..." : "Allow Re-attempt"}
+                          </button>
+
+                          <button
+                            type="button"
+                            style={{ ...BTN, background: "#fef2f2", color: "#b91c1c", borderColor: "#fecaca" }}
+                            disabled={busy}
+                            onClick={() => handleResolveReattempt(rr, "rejected")}
+                          >
+                            <X size={14} /> Reject
+                          </button>
+                        </div>
+                      ) : (
+                        rr.admin_note && (
+                          <div style={{ fontSize: 12.5, color: "#475569" }}>
+                            <strong>Admin Note:</strong> {rr.admin_note}
+                          </div>
+                        )
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 

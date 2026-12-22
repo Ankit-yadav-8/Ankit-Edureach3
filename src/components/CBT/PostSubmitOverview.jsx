@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   MinusCircle,
   Percent,
   PlusCircle,
+  ShieldCheck,
   Target,
   Trophy,
 } from "lucide-react";
@@ -22,8 +23,16 @@ export default function PostSubmitOverview({
   attempt,
   onOpenDetailedAnalysis,
   onBackToTests,
+  onRequestReattempt,
+  requestingReattempt = false,
 }) {
+  const [reqReason, setReqReason] = useState("");
   if (!attempt) return null;
+
+  const attemptsUsed = Number(attempt.attempts_used || attempt.attempt_number || 1);
+  const allowedAttempts = Number(attempt.allowed_attempts || 3);
+  const atAttemptLimit = attemptsUsed >= allowedAttempts;
+  const reqPending = attempt.reattempt_request_status === "pending";
 
   const subjects = Array.isArray(attempt.subject_breakdown) ? attempt.subject_breakdown : [];
   const strategy = attempt.attempt_strategy || {};
@@ -274,6 +283,42 @@ export default function PostSubmitOverview({
           </div>
         </div>
       </div>
+
+      {/* 3-Attempt Limit Admin Permission Card (Shown upon completing 3rd / final attempt) */}
+      {atAttemptLimit && onRequestReattempt && (
+        <div className="cbt-an-card" style={{ padding: "14px 18px", background: "#fffbeb", borderColor: "#fcd34d", display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, fontWeight: 800, color: "#92400e" }}>
+            <ShieldCheck size={17} color="#b45309" />
+            <span>
+              You have completed {attemptsUsed} of {allowedAttempts} allowed attempts for this test.
+            </span>
+          </div>
+          {reqPending ? (
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#b45309" }}>
+              Your request for an extra attempt has been sent to Admin and is pending approval.
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <input
+                type="text"
+                value={reqReason}
+                onChange={(e) => setReqReason(e.target.value)}
+                placeholder="Optional reason for extra attempt..."
+                style={{ flex: 1, minWidth: 210, padding: "8px 11px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 13, background: "#ffffff" }}
+              />
+              <button
+                type="button"
+                className="cbt-btn cbt-btn--primary"
+                style={{ borderRadius: 999, padding: "8px 16px", fontWeight: 700 }}
+                disabled={requestingReattempt}
+                onClick={() => onRequestReattempt(attempt.test_id, reqReason)}
+              >
+                {requestingReattempt ? "Sending..." : "Request Admin for Extra Attempt"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Bottom Action Bar to Performance -> Detailed Analysis */}
       <div className="cbt-an-card" style={{ padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, background: "#f8fbff" }}>
