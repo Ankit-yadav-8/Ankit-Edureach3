@@ -9,6 +9,7 @@ import {
   HelpCircle,
   KeyRound,
   ListChecks,
+  ShieldCheck,
   Star,
   Target,
   User,
@@ -45,11 +46,19 @@ export default function ExamInstructions({
   const totalDetailQ = detailedBreakdown.reduce((s, r) => s + Number(r.questions || 0), 0);
   const totalDetailMarks = detailedBreakdown.reduce((s, r) => s + Number(r.marks || 0), 0);
 
+  const instructionLines = String(
+    test.instructions ||
+      "1. The countdown timer at the top tracks remaining time synchronized with the server.\n2. Use Save & Next to record your answer; Answered & Marked for Review responses are also evaluated.\n3. You can switch between subjects anytime without losing saved responses.\n4. Report any diagram or question error immediately using Report Issue."
+  )
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
   return (
-    <div style={{ padding: "22px 24px 36px", maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* Top Breadcrumb + Test Title Bar (Screenshot 4) */}
-      <div className="cbt-square-card">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+    <div className="cbt-an-shell">
+      {/* Top IIT Roorkee Pre-Exam Hero Banner */}
+      <div className="cbt-hero-banner" style={{ minHeight: 118 }}>
+        <div style={{ position: "relative", zIndex: 2, minWidth: 0, flex: 1 }}>
           <button
             type="button"
             onClick={onBack}
@@ -58,83 +67,107 @@ export default function ExamInstructions({
               border: "none",
               padding: 0,
               color: "#475569",
-              fontSize: 13,
-              fontWeight: 600,
+              fontSize: 12.5,
+              fontWeight: 700,
               display: "inline-flex",
               alignItems: "center",
               gap: 6,
               cursor: "pointer",
+              marginBottom: 8,
             }}
           >
-            <ArrowLeft size={15} /> Back to Tests
+            <ArrowLeft size={14} /> Back to Available Tests
           </button>
 
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "4px 11px",
-              borderRadius: 999,
-              background: "#dcfce7",
-              color: "#15803d",
-              fontSize: 12,
-              fontWeight: 700,
-            }}
-          >
-            <CheckCircle2 size={14} /> {hasActiveAttempt ? "In Progress (Resume Available)" : "Test Available"}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#0f2447", letterSpacing: "-0.02em" }}>
+              {test.title}
+            </h1>
+            <span
+              style={{
+                padding: "3px 10px",
+                borderRadius: 999,
+                background: "#eff6ff",
+                color: "#1d4ed8",
+                fontSize: 11.5,
+                fontWeight: 700,
+                textTransform: "capitalize",
+              }}
+            >
+              {String(test.category || "full").replace("_", " ")} · {String(test.exam_mode || "jee_main").replace("_", " ").toUpperCase()}
+            </span>
+          </div>
+
+          {test.chapter ? (
+            <div style={{ fontSize: 13, color: "#475569", fontWeight: 600, marginTop: 4 }}>
+              Syllabus / Focus: <strong>{test.chapter}</strong>
+            </div>
+          ) : null}
         </div>
 
-        <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#0f172a" }}>{test.title}</h1>
-          <span
-            style={{
-              padding: "3px 9px",
-              borderRadius: 5,
-              background: "#eff6ff",
-              color: "#1d4ed8",
-              fontSize: 12,
-              fontWeight: 700,
-              textTransform: "capitalize",
-            }}
-          >
-            {String(test.category || "full").replace("_", " ")} Test
-          </span>
-        </div>
+        <img
+          src="/IITroorkee.png"
+          alt="IIT Roorkee"
+          className="cbt-hero-iitr-img"
+        />
 
-        {/* 4-column Student / Mentor / Test Number row */}
         <div
-          className="cbt-info-grid-4"
-          style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid #e2e8f0" }}
+          style={{
+            position: "relative",
+            zIndex: 2,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "7px 13px",
+            borderRadius: 999,
+            background: "#dcfce7",
+            border: "1px solid #bbf7d0",
+            color: "#15803d",
+            fontSize: 12.5,
+            fontWeight: 800,
+            flexShrink: 0,
+          }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <User size={18} color="#64748b" />
-            <div>
-              <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>Student Name</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a" }}>{profile.studentName || "Student"}</div>
+          <CheckCircle2 size={15} />
+          <span>{hasActiveAttempt ? "In Progress · Resume Ready" : "Ready to Attempt"}</span>
+        </div>
+      </div>
+
+      {/* 4-Column Connected Candidate Details Strip */}
+      <div className="cbt-student-strip">
+        <div className="cbt-strip-cell">
+          <User size={18} color="#2563eb" style={{ flexShrink: 0 }} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>Student Name</div>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {profile.studentName || "Student"}
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Hash size={18} color="#64748b" />
-            <div>
-              <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>Student ID</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a" }}>{profile.studentId || "CP-STUDENT"}</div>
+        </div>
+
+        <div className="cbt-strip-cell">
+          <Hash size={18} color="#2563eb" style={{ flexShrink: 0 }} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>Student ID</div>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a" }}>{profile.studentId || "CP-STUDENT"}</div>
+          </div>
+        </div>
+
+        <div className="cbt-strip-cell">
+          <UserCheck size={18} color="#2563eb" style={{ flexShrink: 0 }} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>Mentor Name</div>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {profile.mentorName || "Campus Point Mentor"}
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <UserCheck size={18} color="#2563eb" />
-            <div>
-              <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>Mentor Name</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a" }}>{profile.mentorName || "Campus Point Mentor"}</div>
-            </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Hash size={18} color="#64748b" />
-            <div>
-              <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>Test Number</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a" }}>{test.test_number}</div>
-            </div>
+        </div>
+
+        <div className="cbt-strip-cell" style={{ background: "#f8fafc" }}>
+          <Hash size={18} color="#475569" style={{ flexShrink: 0 }} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>Test Number</div>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a" }}>{test.test_number}</div>
           </div>
         </div>
       </div>
@@ -142,151 +175,218 @@ export default function ExamInstructions({
       {/* Student Photo verification strip */}
       {!profile.hasPhoto && <StudentInfo profile={profile} variant="dashboard" onUploadPhoto={onUploadPhoto} />}
 
-      {/* 4 Metric Square Cards (Duration, Total Questions, Total Marks, Marking Scheme) */}
-      <div className="cbt-info-grid-4">
-        <div className="cbt-square-card">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ width: 34, height: 34, borderRadius: 999, background: "#eff6ff", color: "#2563eb", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-              <Clock size={17} />
-            </span>
-            <div>
-              <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>Test Duration</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a" }}>
-                {hours >= 1 && mins % 60 === 0 ? `${hours} ${hours === 1 ? "Hour" : "Hours"}` : `${mins} Mins`}
-              </div>
-              <div style={{ fontSize: 11.5, color: "#64748b" }}>({mins} Minutes)</div>
+      {/* 4-Column Connected Exam Pattern Strip */}
+      <div className="cbt-an-kpi-strip">
+        <div className="cbt-an-kpi-cell">
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+              <Clock size={14} color="#2563eb" /> Test Duration
             </div>
+            <div style={{ fontSize: 21, fontWeight: 800, color: "#0f172a", marginTop: 3 }}>
+              {hours >= 1 && mins % 60 === 0 ? `${hours} ${hours === 1 ? "Hour" : "Hours"}` : `${mins} Mins`}
+            </div>
+            <div style={{ fontSize: 11.5, color: "#64748b" }}>({mins} Minutes · Auto-submits)</div>
           </div>
         </div>
 
-        <div className="cbt-square-card">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ width: 34, height: 34, borderRadius: 999, background: "#eff6ff", color: "#2563eb", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-              <HelpCircle size={17} />
-            </span>
-            <div>
-              <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>Total Questions</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a" }}>{test.question_count || totalDetailQ}</div>
-              <div style={{ fontSize: 11.5, color: "#64748b" }}>({String(test.exam_mode || "jee_main").toUpperCase()})</div>
+        <div className="cbt-an-kpi-cell">
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+              <HelpCircle size={14} color="#2563eb" /> Total Questions
             </div>
+            <div style={{ fontSize: 21, fontWeight: 800, color: "#0f172a", marginTop: 3 }}>
+              {test.question_count || totalDetailQ}
+            </div>
+            <div style={{ fontSize: 11.5, color: "#64748b" }}>({String(test.exam_mode || "jee_main").toUpperCase()})</div>
           </div>
         </div>
 
-        <div className="cbt-square-card">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ width: 34, height: 34, borderRadius: 999, background: "#fef9c3", color: "#ca8a04", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-              <Star size={17} />
-            </span>
-            <div>
-              <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>Total Marks</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a" }}>{Number(test.total_marks || totalDetailMarks)}</div>
-              <div style={{ fontSize: 11.5, color: "#64748b" }}>Backend Evaluated</div>
+        <div className="cbt-an-kpi-cell">
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+              <Star size={14} color="#ca8a04" /> Total Marks
             </div>
+            <div style={{ fontSize: 21, fontWeight: 800, color: "#0f172a", marginTop: 3 }}>
+              {Number(test.total_marks || totalDetailMarks)}
+            </div>
+            <div style={{ fontSize: 11.5, color: "#15803d", fontWeight: 600 }}>Server Evaluated</div>
           </div>
         </div>
 
-        <div className="cbt-square-card">
-          <div style={{ display: "flex", alignItems: "start", gap: 10 }}>
-            <span style={{ width: 34, height: 34, borderRadius: 999, background: "#eff6ff", color: "#2563eb", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-              <Target size={17} />
-            </span>
-            <div style={{ fontSize: 12, color: "#0f172a", lineHeight: 1.45 }}>
-              <div style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>Marking Scheme</div>
-              <div><strong>+{markingScheme.marksCorrect ?? 4}</strong> for Correct</div>
-              <div><strong>{markingScheme.marksWrong ?? -1}</strong> for Incorrect</div>
-              <div><strong>0</strong> for Unattempted</div>
+        <div className="cbt-an-kpi-cell">
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#64748b", fontWeight: 700 }}>
+              <Target size={14} color="#16a34a" /> Marking Scheme
+            </div>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f172a", marginTop: 4 }}>
+              <span style={{ color: "#15803d" }}>+{markingScheme.marksCorrect ?? 4} Correct</span>
+              {" · "}
+              <span style={{ color: "#dc2626" }}>{markingScheme.marksWrong ?? -1} Wrong</span>
+            </div>
+            <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 2 }}>
+              0 for Unattempted{markingScheme.partialMarking ? " · Partial Marking Active" : ""}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Topic-wise Distribution & Detailed Breakdown Side-by-Side Tables */}
+      {/* Navy-Headed Topics Covered & Section Breakdown */}
       <div className="cbt-tables-2col">
-        <div className="cbt-square-card" style={{ padding: 0, overflow: "hidden" }}>
-          <div style={{ padding: "12px 16px", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14 }}>
-            <BookOpen size={16} color="#2563eb" /> Topic-wise Distribution
+        <div className="cbt-an-card">
+          <div className="cbt-an-navy-head">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <BookOpen size={15} color="#93c5fd" /> Topics &amp; Syllabus Covered
+            </span>
+            <span style={{ fontSize: 11.5, color: "#cbd5e1", fontWeight: 600 }}>
+              {totalTopicQ} Qs · {totalTopicMarks} Marks
+            </span>
           </div>
-          <table className="cbt-table">
-            <thead>
-              <tr>
-                <th>Subject</th>
-                <th>Topics</th>
-                <th>Questions</th>
-                <th>Marks</th>
-              </tr>
-            </thead>
-            <tbody>
-              {topicDistribution.map((row) => (
-                <tr key={row.subject}>
-                  <td style={{ fontWeight: 600 }}>{row.subject}</td>
-                  <td style={{ color: "#475569" }}>{row.topics}</td>
-                  <td>{row.questions}</td>
-                  <td>{row.marks}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={2}>Total</td>
-                <td>{totalTopicQ}</td>
-                <td>{totalTopicMarks}</td>
-              </tr>
-            </tfoot>
-          </table>
+
+          <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+            {topicDistribution.length === 0 ? (
+              <div style={{ color: "#64748b", fontSize: 13 }}>{test.chapter || "Full Syllabus"}</div>
+            ) : (
+              topicDistribution.map((row) => {
+                const pills = Array.isArray(row.topicList) && row.topicList.length
+                  ? row.topicList
+                  : String(row.topics || "Full Syllabus").split(",").map((x) => x.trim()).filter(Boolean);
+                return (
+                  <div key={row.subject} style={{ borderBottom: "1px solid #f1f5f9", paddingBottom: 10 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                      <strong style={{ fontSize: 13.5, color: "#0f2447" }}>{row.subject}</strong>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "#475569" }}>
+                        {row.questions} Qs · {row.marks} Marks
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {pills.map((tp, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            padding: "3px 9px",
+                            borderRadius: 999,
+                            background: "#f1f5f9",
+                            color: "#334155",
+                            border: "1px solid #e2e8f0",
+                          }}
+                        >
+                          {tp}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
 
-        <div className="cbt-square-card" style={{ padding: 0, overflow: "hidden" }}>
-          <div style={{ padding: "12px 16px", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14 }}>
-            <ListChecks size={16} color="#2563eb" /> Detailed Breakdown
+        <div className="cbt-an-card">
+          <div className="cbt-an-navy-head">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <ListChecks size={15} color="#93c5fd" /> Section-Wise Paper Structure
+            </span>
           </div>
-          <table className="cbt-table">
-            <thead>
-              <tr>
-                <th>Section</th>
-                <th>Questions</th>
-                <th>Marks</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detailedBreakdown.map((row) => (
-                <tr key={row.section}>
-                  <td style={{ fontWeight: 600 }}>{row.section}</td>
-                  <td>
-                    {row.questions} {row.typeSummary ? `(${row.typeSummary})` : ""}
-                  </td>
-                  <td>{row.marks}</td>
+          <div style={{ overflowX: "auto" }}>
+            <table className="cbt-table">
+              <thead>
+                <tr>
+                  <th>Section</th>
+                  <th>Questions &amp; Types</th>
+                  <th>Marking</th>
+                  <th>Marks</th>
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td>Total</td>
-                <td>{totalDetailQ}</td>
-                <td>{totalDetailMarks}</td>
-              </tr>
-            </tfoot>
-          </table>
+              </thead>
+              <tbody>
+                {detailedBreakdown.map((row) => (
+                  <tr key={row.section}>
+                    <td style={{ fontWeight: 700 }}>{row.section}</td>
+                    <td>
+                      {row.questions} {row.typeSummary ? `(${row.typeSummary})` : ""}
+                    </td>
+                    <td style={{ fontSize: 12 }}>
+                      <strong style={{ color: "#15803d" }}>+{row.marksCorrect ?? 4}</strong> /{" "}
+                      <strong style={{ color: "#dc2626" }}>{row.marksWrong ?? -1}</strong>
+                    </td>
+                    <td style={{ fontWeight: 700 }}>{row.marks}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  <td>{totalDetailQ} Questions</td>
+                  <td>—</td>
+                  <td>{totalDetailMarks} Marks</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
       </div>
 
-      {/* General NTA Instructions */}
-      {test.instructions ? (
-        <div className="cbt-square-card" style={{ fontSize: 13, color: "#334155", lineHeight: 1.6 }}>
-          <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 6 }}>Instructions</div>
-          <div style={{ whiteSpace: "pre-wrap" }}>{test.instructions}</div>
+      {/* General NTA Instructions & Question Palette Legend */}
+      <div className="cbt-an-card">
+        <div className="cbt-an-navy-head">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <ShieldCheck size={16} color="#93c5fd" /> Important Exam Instructions &amp; Palette Symbols
+          </span>
         </div>
-      ) : null}
 
-      {/* Access Code + Student Ready Confirmation Checkbox + Start Test CTA (Screenshot 4 bottom bar) */}
+        <div className="cbt-tables-2col" style={{ padding: 16 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 9, fontSize: 13, color: "#334155", lineHeight: 1.55 }}>
+            {instructionLines.map((line, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                <CheckCircle2 size={15} color="#2563eb" style={{ flexShrink: 0, marginTop: 3 }} />
+                <span>{line.replace(/^\d+\.\s*/, "")}</span>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: 14 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#0f2447", marginBottom: 10 }}>
+              Question Palette Status Guide
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 12, color: "#334155" }}>
+              <div className="cbt-legend-item">
+                <span className="cbt-chip cbt-chip--answered">1</span>
+                <span>Answered</span>
+              </div>
+              <div className="cbt-legend-item">
+                <span className="cbt-chip cbt-chip--not_answered">2</span>
+                <span>Not Answered</span>
+              </div>
+              <div className="cbt-legend-item">
+                <span className="cbt-chip cbt-chip--not_visited">3</span>
+                <span>Not Visited</span>
+              </div>
+              <div className="cbt-legend-item">
+                <span className="cbt-chip cbt-chip--marked">4</span>
+                <span>Marked for Review</span>
+              </div>
+              <div className="cbt-legend-item" style={{ gridColumn: "span 2" }}>
+                <span className="cbt-chip cbt-chip--answered_marked">5</span>
+                <span>Answered &amp; Marked for Review (Considered for evaluation)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Access Code + Declaration + Start Test Bar */}
       <div
-        className="cbt-square-card"
+        className="cbt-an-card"
         style={{
+          padding: "18px 20px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 16,
+          gap: 18,
           flexWrap: "wrap",
-          background: "#ffffff",
+          background: "linear-gradient(135deg, #ffffff 0%, #f8fbff 100%)",
+          borderColor: "#bfdbfe",
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: 1, minWidth: 260 }}>
@@ -294,10 +394,10 @@ export default function ExamInstructions({
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <label
                 htmlFor="cbt-access-code"
-                style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: "#0f172a" }}
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, fontWeight: 800, color: "#0f2447" }}
               >
-                <KeyRound size={15} color="#2563eb" />
-                Test Access Code (from Mentor / Admin):
+                <KeyRound size={16} color="#ff693d" />
+                Enter Test Access Code (from Mentor / Admin):
               </label>
               <input
                 id="cbt-access-code"
@@ -307,13 +407,14 @@ export default function ExamInstructions({
                 placeholder="e.g. MN-7K9M2X"
                 style={{
                   padding: "8px 12px",
-                  border: "1px solid #cbd5e1",
-                  borderRadius: 6,
+                  border: "1.5px solid #93c5fd",
+                  borderRadius: 8,
                   fontSize: 14,
-                  fontWeight: 700,
+                  fontWeight: 800,
                   letterSpacing: "0.06em",
                   width: 190,
                   textTransform: "uppercase",
+                  background: "#ffffff",
                 }}
               />
             </div>
@@ -331,7 +432,7 @@ export default function ExamInstructions({
                 Student is able to attend the test
               </div>
               <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                I have verified my details, marking scheme, and instructions, and confirm I am ready to attend the test.
+                I have verified my details, topics covered, marking scheme, and instructions, and confirm I am ready to begin.
               </div>
             </div>
           </label>
@@ -345,13 +446,13 @@ export default function ExamInstructions({
 
         <button
           type="button"
-          className="cbt-btn cbt-btn--primary"
-          style={{ padding: "11px 22px", fontSize: 14.5 }}
+          className="cbt-btn cbt-btn--coral"
+          style={{ padding: "12px 26px", fontSize: 15, fontWeight: 800, borderRadius: 999 }}
           disabled={!confirmed || starting || (needCode && !accessCode.trim())}
           onClick={() => onStart(accessCode.trim())}
         >
-          {starting ? "Starting..." : hasActiveAttempt ? "Resume Test" : "Start Test"}
-          <ArrowRight size={16} />
+          {starting ? "Starting Test..." : hasActiveAttempt ? "Resume Test" : "Start Test"}
+          <ArrowRight size={17} />
         </button>
       </div>
     </div>

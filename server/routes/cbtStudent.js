@@ -304,8 +304,13 @@ router.get("/tests/:testId/instructions", async (req, res) => {
       const tb = topicMap.get(sub);
       tb.questions += 1;
       tb.marks += Number(r.marks_correct ?? 4);
-      if (r.topic) tb.topicSet.add(r.topic);
-      else if (r.chapter) tb.topicSet.add(r.chapter);
+      if (r.chapter && r.topic && r.chapter !== r.topic) {
+        tb.topicSet.add(`${r.chapter} — ${r.topic}`);
+      } else if (r.chapter) {
+        tb.topicSet.add(r.chapter);
+      } else if (r.topic) {
+        tb.topicSet.add(r.topic);
+      }
 
       const secKey = r.section_id || sub;
       const secTitle = (r.section_id && secNameById.get(r.section_id)) || sub;
@@ -325,12 +330,16 @@ router.get("/tests/:testId/instructions", async (req, res) => {
       sb.types.add(typeLabel(r.question_type));
     }
 
-    const topicDistribution = Array.from(topicMap.values()).map((t) => ({
-      subject: t.subject,
-      topics: Array.from(t.topicSet).slice(0, 4).join(", ") || "Full Syllabus",
-      questions: t.questions,
-      marks: t.marks,
-    }));
+    const topicDistribution = Array.from(topicMap.values()).map((t) => {
+      const topicList = Array.from(t.topicSet);
+      return {
+        subject: t.subject,
+        topics: topicList.join(", ") || test.chapter || "Full Syllabus",
+        topicList: topicList.length ? topicList : [test.chapter || "Full Syllabus"],
+        questions: t.questions,
+        marks: t.marks,
+      };
+    });
 
     const detailedBreakdown = Array.from(sectionMap.values()).map((s) => ({
       section: s.section,

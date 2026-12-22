@@ -800,17 +800,115 @@ export default function StudentExam() {
           </div>
         )}
 
-        {/* Instructions Quick Modal */}
+        {/* Rich Exam Instructions & Topics Covered Modal (During Exam) */}
         {instructionsModalOpen && (
-          <div className="cbt-modal-backdrop" role="dialog" aria-modal="true">
-            <div className="cbt-modal">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>Exam Instructions</h3>
-                <button type="button" onClick={() => setInstructionsModalOpen(false)} style={{ background: "none", border: "none", cursor: "pointer" }}><X size={18} /></button>
+          <div className="cbt-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setInstructionsModalOpen(false)}>
+            <div className="cbt-modal cbt-modal--wide" onClick={(e) => e.stopPropagation()} style={{ padding: 0, overflow: "hidden" }}>
+              <div className="cbt-an-navy-head" style={{ padding: "13px 18px" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 15.5 }}>
+                  <BookOpen size={17} color="#93c5fd" />
+                  Exam Instructions &amp; Topics Covered — {examTest.title}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInstructionsModalOpen(false)}
+                  style={{ background: "rgba(255,255,255,0.14)", border: "none", borderRadius: 6, padding: "4px 6px", color: "#fff", cursor: "pointer", display: "inline-flex" }}
+                >
+                  <X size={17} />
+                </button>
               </div>
-              <div style={{ fontSize: 13.5, color: "#334155", lineHeight: 1.65, whiteSpace: "pre-wrap" }}>
-                {examTest.instructions ||
-                  "1. Use Save & Next to record answers.\n2. Marked & Answered responses are evaluated.\n3. Timer is synced with the backend server and auto-submits at 00:00:00."}
+
+              <div style={{ padding: 18, maxHeight: "76vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
+                {/* Summary Strip */}
+                <div className="cbt-info-grid-4">
+                  <div style={{ padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: 8, background: "#f8fafc" }}>
+                    <div style={{ fontSize: 11, color: "#64748b", fontWeight: 700 }}>DURATION</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{examTest.duration_minutes} mins</div>
+                  </div>
+                  <div style={{ padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: 8, background: "#f8fafc" }}>
+                    <div style={{ fontSize: 11, color: "#64748b", fontWeight: 700 }}>QUESTIONS</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{questions.length} Qs</div>
+                  </div>
+                  <div style={{ padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: 8, background: "#f8fafc" }}>
+                    <div style={{ fontSize: 11, color: "#64748b", fontWeight: 700 }}>TOTAL MARKS</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{Number(examTest.total_marks || 0)}</div>
+                  </div>
+                  <div style={{ padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: 8, background: "#f8fafc" }}>
+                    <div style={{ fontSize: 11, color: "#64748b", fontWeight: 700 }}>EXAM MODE</div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: "#1d4ed8", marginTop: 4 }}>{String(examTest.exam_mode || "JEE MAIN").toUpperCase().replace("_", " ")}</div>
+                  </div>
+                </div>
+
+                {/* Topics Covered Grouped by Section / Subject */}
+                <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, overflow: "hidden" }}>
+                  <div style={{ padding: "10px 14px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", fontWeight: 800, fontSize: 13.5, color: "#0f2447" }}>
+                    Topics &amp; Chapters Covered
+                  </div>
+                  <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                    {groupedSections.map((grp) => {
+                      const topicLabels = [
+                        ...new Set(
+                          grp.questions
+                            .map((q) =>
+                              q.chapter && q.topic && q.chapter !== q.topic
+                                ? `${q.chapter} — ${q.topic}`
+                                : q.chapter || q.topic || ""
+                            )
+                            .filter(Boolean)
+                        ),
+                      ];
+                      const secMarks = grp.questions.reduce((s, q) => s + Number(q.marks_correct ?? 4), 0);
+                      return (
+                        <div key={grp.key} style={{ borderBottom: "1px solid #f1f5f9", paddingBottom: 8 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
+                            <strong style={{ fontSize: 13, color: "#0f2447" }}>{grp.label}</strong>
+                            <span style={{ fontSize: 12, color: "#475569", fontWeight: 700 }}>
+                              {grp.questions.length} Qs · {secMarks} Marks
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                            {(topicLabels.length ? topicLabels : [examTest.chapter || "Full Syllabus"]).map((tp, idx) => (
+                              <span key={idx} style={{ fontSize: 11.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #dbeafe" }}>
+                                {tp}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* General Exam Instructions + Palette Symbols */}
+                <div className="cbt-tables-2col">
+                  <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 12, background: "#ffffff" }}>
+                    <div style={{ fontWeight: 800, fontSize: 13.5, color: "#0f2447", marginBottom: 8 }}>General Instructions</div>
+                    <div style={{ fontSize: 13, color: "#334155", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+                      {examTest.instructions ||
+                        "1. Use Save & Next to record answers.\n2. Answered & Marked for Review responses are evaluated.\n3. Timer is synced with the backend server and auto-submits at 00:00:00.\n4. Use Report Issue inside any question if you notice a typo or missing diagram."}
+                    </div>
+                  </div>
+
+                  <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 12, background: "#f8fafc" }}>
+                    <div style={{ fontWeight: 800, fontSize: 13.5, color: "#0f2447", marginBottom: 8 }}>Question Palette Symbols</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 12, color: "#334155" }}>
+                      <div className="cbt-legend-item"><span className="cbt-chip cbt-chip--answered">1</span><span>Answered</span></div>
+                      <div className="cbt-legend-item"><span className="cbt-chip cbt-chip--not_answered">2</span><span>Not Answered</span></div>
+                      <div className="cbt-legend-item"><span className="cbt-chip cbt-chip--not_visited">3</span><span>Not Visited</span></div>
+                      <div className="cbt-legend-item"><span className="cbt-chip cbt-chip--marked">4</span><span>Marked for Review</span></div>
+                      <div className="cbt-legend-item" style={{ gridColumn: "span 2" }}>
+                        <span className="cbt-chip cbt-chip--answered_marked">5</span>
+                        <span>Answered &amp; Marked for Review (Evaluated)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button type="button" className="cbt-btn cbt-btn--primary" onClick={() => setInstructionsModalOpen(false)}>
+                    Back to Exam
+                  </button>
+                </div>
               </div>
             </div>
           </div>
