@@ -247,6 +247,8 @@ export const apiCbtRetryMistake = (token, entryId, plan, answerPayload) =>
   });
 export const apiCbtReportIssue = (token, plan, body) =>
   req(`/api/cbt/reports${batchQ(plan)}`, { method: "POST", body, token });
+export const apiCbtRequestReattempt = (token, testId, plan, body = {}) =>
+  req(`/api/cbt/tests/${testId}/reattempt-request${batchQ(plan)}`, { method: "POST", body, token });
 
 // ── CBT Admin Panel APIs ─────────────────────────────────────────────────────
 export const apiCbtAdminTaxonomy = (adminToken) =>
@@ -306,6 +308,11 @@ export const apiCbtAdminReports = (adminToken, status = "open") =>
   adminReq(`/api/cbt/admin/reports?status=${encodeURIComponent(status)}`, adminToken);
 export const apiCbtAdminResolveReport = (adminToken, reportId, body) =>
   adminReq(`/api/cbt/admin/reports/${reportId}`, adminToken, { method: "PATCH", body });
+
+export const apiCbtAdminReattemptRequests = (adminToken, status = "all") =>
+  adminReq(`/api/cbt/admin/reattempt-requests?status=${encodeURIComponent(status)}`, adminToken);
+export const apiCbtAdminResolveReattemptRequest = (adminToken, requestId, body) =>
+  adminReq(`/api/cbt/admin/reattempt-requests/${requestId}`, adminToken, { method: "PATCH", body });
 
 // ── CBT Mentor Portal APIs ───────────────────────────────────────────────────
 export const apiCbtMentorStatus = (token) => req("/api/cbt/mentor/status", { token });

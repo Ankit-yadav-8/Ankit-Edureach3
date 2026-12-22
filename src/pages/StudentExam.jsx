@@ -47,6 +47,7 @@ import {
   apiCbtUploadPhoto,
 } from "../auth/api.js";
 import ExamHeader from "../components/CBT/ExamHeader.jsx";
+import ExamCalculator from "../components/CBT/ExamCalculator.jsx";
 import StudentInfo, { resizeAvatarDataUrl } from "../components/CBT/StudentInfo.jsx";
 import SubjectTabs from "../components/CBT/SubjectTabs.jsx";
 import QuestionStatus from "../components/CBT/QuestionStatus.jsx";
@@ -144,6 +145,8 @@ export default function StudentExam() {
   const [endsAtMs, setEndsAtMs] = useState(0);
   const [testRevision, setTestRevision] = useState(1);
   const [zoomPct, setZoomPct] = useState(100);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const [modalTopicTab, setModalTopicTab] = useState("");
   const [savingAnswer, setSavingAnswer] = useState(false);
   const [syncNotice, setSyncNotice] = useState("");
   const [autoResuming, setAutoResuming] = useState(false);
@@ -1019,6 +1022,8 @@ export default function StudentExam() {
           mentorName={profile?.mentorName || "Campus Point Mentor"}
           remainingSeconds={remainingSeconds}
           zoomPct={zoomPct}
+          calculatorOpen={calculatorOpen}
+          onToggleCalculator={() => setCalculatorOpen((v) => !v)}
           onCycleZoom={() => setZoomPct((z) => (z === 100 ? 115 : z === 115 ? 130 : 100))}
           onOpenInstructions={() => setInstructionsModalOpen(true)}
           onOpenPaper={() => setPaperModalOpen(true)}
@@ -1034,7 +1039,7 @@ export default function StudentExam() {
           </div>
         )}
 
-        <div className="cbt-body">
+        <div className={`cbt-body ${calculatorOpen ? "cbt-body--with-calc" : ""}`}>
           <div className="cbt-left-pane">
             <SubjectTabs
               sections={groupedSections}
@@ -1063,6 +1068,10 @@ export default function StudentExam() {
               onRequestSubmit={() => setSubmitModalOpen(true)}
             />
           </div>
+
+          {calculatorOpen && (
+            <ExamCalculator onClose={() => setCalculatorOpen(false)} />
+          )}
 
           <aside className="cbt-right-pane">
             <StudentInfo profile={profile} variant="sidebar" />
@@ -1197,43 +1206,109 @@ export default function StudentExam() {
                   </div>
                 </div>
 
-                {/* Topics Covered Grouped by Section / Subject */}
+                {/* Topics Covered Grouped by Section / Subject (Interactive Tabs) */}
                 <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, overflow: "hidden" }}>
                   <div style={{ padding: "10px 14px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", fontWeight: 800, fontSize: 13.5, color: "#0f2447" }}>
                     Topics &amp; Chapters Covered
                   </div>
                   <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-                    {groupedSections.map((grp) => {
-                      const topicLabels = [
-                        ...new Set(
-                          grp.questions
-                            .map((q) =>
-                              q.chapter && q.topic && q.chapter !== q.topic
-                                ? `${q.chapter} — ${q.topic}`
-                                : q.chapter || q.topic || ""
-                            )
-                            .filter(Boolean)
-                        ),
-                      ];
-                      const secMarks = grp.questions.reduce((s, q) => s + Number(q.marks_correct ?? 4), 0);
+                    {(() => {
+                      const activeKey =
+                        modalTopicTab === "__ALL__" || groupedSections.some((g) => g.key === modalTopicTab)
+                          ? modalTopicTab
+                          : groupedSections[0]?.key || "";
+                      const visibleGroups =
+                        activeKey === "__ALL__"
+                          ? groupedSections
+                          : groupedSections.filter((g) => g.key === activeKey);
                       return (
-                        <div key={grp.key} style={{ borderBottom: "1px solid #f1f5f9", paddingBottom: 8 }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
-                            <strong style={{ fontSize: 13, color: "#0f2447" }}>{grp.label}</strong>
-                            <span style={{ fontSize: 12, color: "#475569", fontWeight: 700 }}>
-                              {grp.questions.length} Qs · {secMarks} Marks
-                            </span>
-                          </div>
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                            {(topicLabels.length ? topicLabels : [examTest.chapter || "Full Syllabus"]).map((tp, idx) => (
-                              <span key={idx} style={{ fontSize: 11.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #dbeafe" }}>
-                                {tp}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
+                        <>
+                          {groupedSections.length > 0 && (
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingBottom: 8, borderBottom: "1px solid #f1f5f9" }}>
+                              {groupedSections.map((grp) => {
+                                const isActive = activeKey === grp.key;
+                                return (
+                                  <button
+                                    key={grp.key}
+                                    type="button"
+                                    onClick={() => setModalTopicTab(grp.key)}
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 5,
+                                      padding: "5px 11px",
+                                      borderRadius: 999,
+                                      border: `1px solid ${isActive ? "#1d4ed8" : "#cbd5e1"}`,
+                                      background: isActive ? "#1d4ed8" : "#ffffff",
+                                      color: isActive ? "#ffffff" : "#334155",
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    <span>{grp.label}</span>
+                                    <span style={{ fontSize: 11, padding: "1px 5px", borderRadius: 999, background: isActive ? "rgba(255,255,255,0.22)" : "#e2e8f0" }}>
+                                      {grp.questions.length}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                              {groupedSections.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setModalTopicTab("__ALL__")}
+                                  style={{
+                                    padding: "5px 10px",
+                                    borderRadius: 999,
+                                    border: `1px solid ${activeKey === "__ALL__" ? "#0f2447" : "#cbd5e1"}`,
+                                    background: activeKey === "__ALL__" ? "#0f2447" : "#ffffff",
+                                    color: activeKey === "__ALL__" ? "#ffffff" : "#475569",
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    marginLeft: "auto",
+                                  }}
+                                >
+                                  All
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {visibleGroups.map((grp) => {
+                            const topicLabels = [
+                              ...new Set(
+                                grp.questions
+                                  .map((q) =>
+                                    q.chapter && q.topic && q.chapter !== q.topic
+                                      ? `${q.chapter} — ${q.topic}`
+                                      : q.chapter || q.topic || ""
+                                  )
+                                  .filter(Boolean)
+                              ),
+                            ];
+                            const secMarks = grp.questions.reduce((s, q) => s + Number(q.marks_correct ?? 4), 0);
+                            return (
+                              <div key={grp.key} style={{ borderBottom: visibleGroups.length > 1 ? "1px solid #f1f5f9" : "none", paddingBottom: visibleGroups.length > 1 ? 8 : 2 }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                                  <strong style={{ fontSize: 13, color: "#0f2447" }}>{grp.label}</strong>
+                                  <span style={{ fontSize: 12, color: "#475569", fontWeight: 700 }}>
+                                    {grp.questions.length} Qs · {secMarks} Marks
+                                  </span>
+                                </div>
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                  {(topicLabels.length ? topicLabels : [examTest.chapter || "Full Syllabus"]).map((tp, idx) => (
+                                    <span key={idx} style={{ fontSize: 11.5, fontWeight: 600, padding: "3px 9px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #dbeafe" }}>
+                                      {tp}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </>
                       );
-                    })}
+                    })()}
                   </div>
                 </div>
 

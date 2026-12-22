@@ -298,6 +298,9 @@ export default function ExamAnalysis({
     attempt.percentile != null;
 
   const ta = attempt.time_analytics || {};
+  const correctSec = Number(ta.correctTime?.seconds ?? 0);
+  const wrongSec = Number(ta.wrongTime?.seconds ?? 0);
+  const skippedSec = Number(ta.skippedTime?.seconds ?? 0);
   const chg = attempt.changed_answer_summary || {};
   const subjects = Array.isArray(attempt.subject_breakdown) ? attempt.subject_breakdown : [];
   const diffs = Array.isArray(attempt.difficulty_breakdown) ? attempt.difficulty_breakdown : [];

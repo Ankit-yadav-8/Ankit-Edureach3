@@ -131,6 +131,16 @@
   color: #fde68a;
 }
 
+.cbt-top-btn--active-calc {
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.cbt-top-btn--active-calc:hover {
+  background: #1d4ed8;
+}
+
 .cbt-end-btn {
   display: inline-flex;
   align-items: center;
@@ -267,6 +277,212 @@
   grid-template-columns: minmax(0, 1fr) 295px;
   min-height: 0;
   overflow: hidden;
+}
+
+.cbt-body--with-calc {
+  grid-template-columns: minmax(0, 1fr) 254px 295px;
+}
+
+@media (min-width: 981px) and (max-width: 1180px) {
+  .cbt-body--with-calc {
+    grid-template-columns: minmax(0, 1fr) 236px 268px;
+  }
+}
+
+/* ── Desktop Docked JEE Simple Calculator (Zero Overlap) ────────────────── */
+.cbt-calc-dock {
+  display: flex;
+  flex-direction: column;
+  background: #f8fafc;
+  border-right: 1px solid #dbe2ea;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  user-select: none;
+}
+
+.cbt-calc-head {
+  background: #0f2447;
+  color: #ffffff;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cbt-calc-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cbt-calc-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.cbt-calc-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.cbt-calc-close-btn:hover {
+  background: rgba(239, 68, 68, 0.78);
+}
+
+.cbt-calc-body {
+  padding: 12px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cbt-calc-screen {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.cbt-calc-expr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 16px;
+  margin-bottom: 2px;
+}
+
+.cbt-calc-mem-badge {
+  font-size: 10px;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+
+.cbt-calc-expr-text {
+  font-size: 11px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbt-calc-display {
+  text-align: right;
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.cbt-calc-grid-5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cbt-calc-btn {
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.cbt-calc-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.cbt-calc-btn:active {
+  transform: translateY(1px);
+}
+
+.cbt-calc-btn--mem {
+  height: 30px;
+  font-size: 11.5px;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+.cbt-calc-btn--fn {
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12.5px;
+}
+
+.cbt-calc-btn--clear {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.cbt-calc-btn--clear:hover {
+  background: #fee2e2;
+}
+
+.cbt-calc-btn--op {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  font-size: 15px;
+}
+
+.cbt-calc-btn--op:hover {
+  background: #bfdbfe;
+}
+
+.cbt-calc-btn--eq {
+  background: #15803d;
+  border-color: #166534;
+  color: #ffffff;
+  font-size: 16px;
+}
+
+.cbt-calc-btn--eq:hover {
+  background: #166534;
+}
+
+.cbt-calc-foot-note {
+  margin-top: 2px;
+  text-align: center;
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
 }
 
 .cbt-left-pane {
@@ -1266,6 +1482,10 @@
 
 /* ── Responsive (Mobile Screenshot Layout Match) ─────────────────────────── */
 @media (max-width: 980px) {
+  .cbt-calc-top-btn,
+  .cbt-calc-dock {
+    display: none !important;
+  }
   .cbt-body {
     flex: 1;
     min-height: 0;

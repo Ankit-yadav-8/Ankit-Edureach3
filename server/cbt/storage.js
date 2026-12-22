@@ -166,6 +166,10 @@ export async function createSignedUrl(storagePath, expiresInSeconds = 3600) {
     : `${url}/storage/v1${data.signedURL.startsWith("/") ? "" : "/"}${data.signedURL}`;
 }
 
+// 25-minute signed URL memory cache to eliminate redundant Supabase Storage HTTP calls
+const SIGNED_URL_CACHE = new Map();
+const SIGNED_CACHE_TTL_MS = 25 * 60 * 1000;
+
 export async function createSignedUrls(paths = [], expiresInSeconds = 3600) {
   const { url, key, bucket } = getConfig();
   const map = new Map();
@@ -177,27 +181,41 @@ export async function createSignedUrls(paths = [], expiresInSeconds = 3600) {
 
   if (!url || !key || uniquePaths.length === 0) return map;
 
-  const safePaths = [];
-  for (const p of uniquePaths) {
+  const now = Date.now();
+  const safePathsToSign = [];
+  const canUseCache = Number(expiresInSeconds) >= 3600;
+
+  for (const rawP of uniquePaths) {
     try {
-      safePaths.push(sanitizeStoragePath(p));
+      const sp = sanitizeStoragePath(rawP);
+      const cacheKey = `${bucket}:${sp}`;
+      if (canUseCache) {
+        const hit = SIGNED_URL_CACHE.get(cacheKey);
+        if (hit && hit.expiresAt > now) {
+          map.set(rawP, hit.url);
+          map.set(sp, hit.url);
+          continue;
+        }
+      }
+      safePathsToSign.push(sp);
     } catch {
       // Skip malformed legacy path strings rather than failing the whole paper load
     }
   }
-  if (safePaths.length === 0) return map;
+  if (safePathsToSign.length === 0) return map;
 
   const endpoint = `${url}/storage/v1/object/sign/${encodeURIComponent(bucket)}`;
   const res = await fetch(endpoint, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ expiresIn: expiresInSeconds, paths: safePaths }),
+    body: JSON.stringify({ expiresIn: expiresInSeconds, paths: safePathsToSign }),
   });
 
   if (!res.ok) return map;
   const rows = await res.json().catch(() => []);
   if (!Array.isArray(rows)) return map;
 
+  if (SIGNED_URL_CACHE.size > 2000) SIGNED_URL_CACHE.clear();
   for (const row of rows) {
     if (row?.path && row?.signedURL) {
       const fullUrl = row.signedURL.startsWith("http")
@@ -205,7 +223,11 @@ export async function createSignedUrls(paths = [], expiresInSeconds = 3600) {
         : `${url}/storage/v1${row.signedURL.startsWith("/") ? "" : "/"}${row.signedURL}`;
       map.set(row.path, fullUrl);
       try {
-        map.set(sanitizeStoragePath(row.path), fullUrl);
+        const sp = sanitizeStoragePath(row.path);
+        map.set(sp, fullUrl);
+        if (canUseCache) {
+          SIGNED_URL_CACHE.set(`${bucket}:${sp}`, { url: fullUrl, expiresAt: now + SIGNED_CACHE_TTL_MS });
+        }
       } catch {
         // Ignore if raw key isn't a valid path
       }

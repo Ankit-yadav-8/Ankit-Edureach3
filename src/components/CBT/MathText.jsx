@@ -2,6 +2,21 @@ import React, { useMemo } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 
+const KATEX_CACHE = new Map();
+function renderCachedKatex(expr, displayMode) {
+  const key = `${displayMode ? "D" : "I"}:${expr}`;
+  let hit = KATEX_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  hit = katex.renderToString(expr, {
+    displayMode,
+    throwOnError: false,
+    strict: false,
+  });
+  if (KATEX_CACHE.size > 3000) KATEX_CACHE.clear();
+  KATEX_CACHE.set(key, hit);
+  return hit;
+}
+
 // Normalize double-escaped SQL/JSON LaTeX (e.g. \\(\frac{1}{2}\\) or \\varepsilon_0)
 // without disturbing legitimate matrix/aligned row breaks (\\ followed by newline/space+var).
 function normalizeEscapedLatex(raw) {
@@ -16,7 +31,7 @@ function normalizeEscapedLatex(raw) {
 
 // Splits mixed prose + LaTeX delimiters ($$...$$, \[...\], $...$, \(...\))
 // and renders each math segment using KaTeX while preserving line breaks safely.
-export default function MathText({ text = "", className = "" }) {
+function MathTextInner({ text = "", className = "" }) {
   const nodes = useMemo(() => {
     const src = normalizeEscapedLatex(text);
     if (!src) return [];
@@ -65,11 +80,7 @@ export default function MathText({ text = "", className = "" }) {
           return <React.Fragment key={idx}>{node.val}</React.Fragment>;
         }
         try {
-          const html = katex.renderToString(node.val, {
-            displayMode: node.displayMode,
-            throwOnError: false,
-            strict: false,
-          });
+          const html = renderCachedKatex(node.val, node.displayMode);
           return (
             <span
               key={idx}
@@ -84,3 +95,6 @@ export default function MathText({ text = "", className = "" }) {
     </span>
   );
 }
+
+const MathText = React.memo(MathTextInner);
+export default MathText;

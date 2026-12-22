@@ -196,7 +196,7 @@ function hasAnyQuestionMedia(q) {
   return false;
 }
 
-function QuestionVisualPreview({ q, onZoom, compact = false }) {
+const QuestionVisualPreview = React.memo(function QuestionVisualPreview({ q, onZoom, compact = false }) {
   if (!q) return null;
   const promptImgs = collectPromptImages(q);
   const opts = Array.isArray(q.options) ? q.options : [];
@@ -309,7 +309,148 @@ function QuestionVisualPreview({ q, onZoom, compact = false }) {
       )}
     </div>
   );
-}
+});
+
+const BankPickerCard = React.memo(function BankPickerCard({ q, added, onEdit, onToggle, onZoom }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "10px 12px",
+        border: `1px solid ${added ? "#86efac" : "#e2e8f0"}`,
+        background: added ? "#f0fdf4" : "#ffffff",
+        borderRadius: 8,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11.5, fontWeight: 800, padding: "2px 7px", borderRadius: 5, background: "#0f2447", color: "#fff" }}>
+            Bank Q#{q.bank_qno || "?"}
+          </span>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
+            {q.subject} · {q.chapter || "General"} · <span style={{ textTransform: "uppercase" }}>{q.difficulty}</span> (+{q.marks_correct}/{q.marks_wrong})
+          </span>
+        </div>
+        <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
+          <button type="button" style={{ ...BTN, padding: "5px 8px", fontSize: 11.5 }} onClick={() => onEdit(q)} title="Edit Question & Images">
+            <Edit3 size={12} />
+          </button>
+          <button
+            type="button"
+            style={{
+              ...BTN,
+              padding: "5px 10px",
+              fontSize: 12,
+              background: added ? "#15803d" : "#1d4ed8",
+              color: "#ffffff",
+              borderColor: added ? "#15803d" : "#1d4ed8",
+            }}
+            onClick={() => onToggle(q)}
+          >
+            {added ? "Added ✓" : "+ Add"}
+          </button>
+        </div>
+      </div>
+      <QuestionVisualPreview q={q} compact onZoom={onZoom} />
+    </div>
+  );
+});
+
+const PaperItemCard = React.memo(function PaperItemCard({
+  item,
+  idx,
+  totalCount,
+  sectionNames,
+  onJumpQno,
+  onChangeSection,
+  onMove,
+  onRemove,
+  onZoom,
+}) {
+  const [draftQno, setDraftQno] = useState(String(idx + 1));
+
+  useEffect(() => {
+    setDraftQno(String(idx + 1));
+  }, [idx]);
+
+  const commitQno = () => {
+    const parsed = Number(draftQno);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > totalCount || Math.round(parsed) === idx + 1) {
+      setDraftQno(String(idx + 1));
+      return;
+    }
+    onJumpQno(idx, Math.round(parsed));
+  };
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        padding: "9px 11px",
+        border: "1px solid #e2e8f0",
+        borderRadius: 8,
+        background: "#fcfcfd",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <label style={{ fontSize: 12, fontWeight: 800, color: "#1d4ed8", display: "inline-flex", alignItems: "center", gap: 4 }}>
+            Q#
+            <input
+              type="number"
+              min={1}
+              max={totalCount}
+              value={draftQno}
+              onChange={(e) => setDraftQno(e.target.value)}
+              onBlur={commitQno}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitQno();
+                }
+              }}
+              style={{ ...INPUT, width: 54, padding: "3px 5px", fontWeight: 800, fontSize: 12, textAlign: "center" }}
+              title="Type Question # and press Enter to reorder"
+            />
+          </label>
+          <span style={{ fontSize: 11, fontWeight: 800, padding: "2px 6px", borderRadius: 4, background: "#0f2447", color: "#fff" }}>
+            Bank #{item.question?.bank_qno || "?"}
+          </span>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
+            {item.question?.subject} · {item.question?.chapter || "General"}
+          </span>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+          <select
+            style={{ ...INPUT, width: 115, padding: "4px 6px", fontSize: 11.5 }}
+            value={item.sectionKey}
+            onChange={(e) => onChangeSection(idx, e.target.value)}
+          >
+            {sectionNames.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+          <button type="button" style={{ ...BTN, padding: "4px 6px" }} onClick={() => onMove(idx, -1)} disabled={idx === 0} title="Move Up"><ArrowUp size={12} /></button>
+          <button type="button" style={{ ...BTN, padding: "4px 6px" }} onClick={() => onMove(idx, 1)} disabled={idx === totalCount - 1} title="Move Down"><ArrowDown size={12} /></button>
+          <button
+            type="button"
+            style={{ ...BTN, padding: "4px 8px", fontSize: 11.5, color: "#dc2626", borderColor: "#fecaca" }}
+            onClick={() => onRemove(item.question || { id: item.question_id })}
+          >
+            Remove
+          </button>
+        </div>
+      </div>
+
+      <QuestionVisualPreview q={item.question} compact onZoom={onZoom} />
+    </div>
+  );
+});
 
 export default function AdminCBT({ adminToken }) {
   const [subTab, setSubTab] = useState("tests"); // tests | bank | codes | reports
@@ -319,7 +460,9 @@ export default function AdminCBT({ adminToken }) {
   // Core Data
   const [taxonomy, setTaxonomy] = useState({ subjects: [], chapters: [], topics: [] });
   const [tests, setTests] = useState([]);
-  const [questions, setQuestions] = useState([]);
+  const [serverQuestions, setServerQuestions] = useState([]);
+  const [allBankCache, setAllBankCache] = useState([]);
+  const [bankCacheComplete, setBankCacheComplete] = useState(false);
   const [loadingBank, setLoadingBank] = useState(false);
   const [mentors, setMentors] = useState([]);
   const [codes, setCodes] = useState([]);
@@ -370,6 +513,7 @@ export default function AdminCBT({ adminToken }) {
     expires_in_hours: 72,
   });
   const [creatingInlineCode, setCreatingInlineCode] = useState(false);
+  const [creatingCode, setCreatingCode] = useState(false);
   const [extraMinByReport, setExtraMinByReport] = useState({});
   const [resolveNoteByReport, setResolveNoteByReport] = useState({});
 
@@ -389,14 +533,21 @@ export default function AdminCBT({ adminToken }) {
       const [taxRes, tRes, qRes, mRes, cRes, rRes] = await Promise.all([
         apiCbtAdminTaxonomy(adminToken),
         apiCbtAdminTests(adminToken),
-        apiCbtAdminQuestions(adminToken, { limit: 300 }),
+        apiCbtAdminQuestions(adminToken, { limit: 500 }),
         apiCbtAdminMentors(adminToken),
         apiCbtAdminCodes(adminToken),
         apiCbtAdminReports(adminToken, reportFilter),
       ]);
       setTaxonomy(taxRes);
       setTests(tRes.tests || []);
-      setQuestions(qRes.questions || []);
+      const loadedQs = qRes.questions || [];
+      setServerQuestions(loadedQs);
+      if ((qRes.total || 0) <= loadedQs.length) {
+        setAllBankCache(loadedQs);
+        setBankCacheComplete(true);
+      } else {
+        setBankCacheComplete(false);
+      }
       if (qRes.next_bank_qno) setNextBankQno(qRes.next_bank_qno);
       setMentors(mRes.mentors || []);
       setCodes(cRes.codes || []);
@@ -416,9 +567,31 @@ export default function AdminCBT({ adminToken }) {
     loadAll();
   }, [loadAll]);
 
-  // Live server-side Question Bank lookup whenever filters change (never capped at 100!)
-  const fetchFilteredBank = useCallback(async () => {
+  // Refresh complete bank cache on Question Create / Edit / Delete
+  const refreshBankFromServer = useCallback(async () => {
     if (!adminToken) return;
+    setLoadingBank(true);
+    try {
+      const res = await apiCbtAdminQuestions(adminToken, { limit: 500 });
+      const loadedQs = res.questions || [];
+      setServerQuestions(loadedQs);
+      if ((res.total || 0) <= loadedQs.length) {
+        setAllBankCache(loadedQs);
+        setBankCacheComplete(true);
+      } else {
+        setBankCacheComplete(false);
+      }
+      if (res.next_bank_qno) setNextBankQno(res.next_bank_qno);
+    } catch {
+      // Keep current list on transient error
+    } finally {
+      setLoadingBank(false);
+    }
+  }, [adminToken]);
+
+  // Server-side Question Bank lookup only needed when bank > 500 questions
+  const fetchFilteredBank = useCallback(async () => {
+    if (!adminToken || bankCacheComplete) return;
     setLoadingBank(true);
     try {
       const res = await apiCbtAdminQuestions(adminToken, {
@@ -430,20 +603,57 @@ export default function AdminCBT({ adminToken }) {
         sort: bankFilter.sort || "qno_asc",
         limit: 500,
       });
-      setQuestions(res.questions || []);
+      setServerQuestions(res.questions || []);
       if (res.next_bank_qno) setNextBankQno(res.next_bank_qno);
     } catch {
       // Soft fallback keeps currently visible items
     } finally {
       setLoadingBank(false);
     }
-  }, [adminToken, bankFilter]);
+  }, [adminToken, bankFilter, bankCacheComplete]);
 
   useEffect(() => {
-    if (loading) return undefined;
-    const t = setTimeout(fetchFilteredBank, 220);
+    if (loading || bankCacheComplete) return undefined;
+    const t = setTimeout(fetchFilteredBank, 200);
     return () => clearTimeout(t);
-  }, [fetchFilteredBank, loading]);
+  }, [fetchFilteredBank, loading, bankCacheComplete]);
+
+  // 0ms Instant In-Memory Question Bank Filtering & Sorting when allBankCache covers entire DB
+  const questions = useMemo(() => {
+    if (!bankCacheComplete) return serverQuestions;
+    const rawSearch = String(bankFilter.q || "").trim();
+    const numOnlyMatch = rawSearch.match(/^(?:q#?|#)?(\d+)$/i);
+    const searchLower = rawSearch.toLowerCase();
+
+    const filtered = allBankCache.filter((item) => {
+      if (bankFilter.subject && item.subject !== bankFilter.subject) return false;
+      if (bankFilter.chapter && item.chapter !== bankFilter.chapter) return false;
+      if (bankFilter.topic && item.topic !== bankFilter.topic) return false;
+      if (bankFilter.difficulty && item.difficulty !== bankFilter.difficulty) return false;
+      if (rawSearch) {
+        if (numOnlyMatch) {
+          const targetNum = Number(numOnlyMatch[1]);
+          const hay = `${item.prompt_latex || ""} ${item.topic || ""} ${item.chapter || ""} ${item.question_source || ""}`.toLowerCase();
+          if (item.bank_qno !== targetNum && !hay.includes(searchLower)) return false;
+        } else {
+          const hay = `${item.prompt_latex || ""} ${item.topic || ""} ${item.chapter || ""} ${item.question_source || ""}`.toLowerCase();
+          if (!hay.includes(searchLower)) return false;
+        }
+      }
+      return true;
+    });
+
+    const sortMode = bankFilter.sort || "qno_asc";
+    return [...filtered].sort((a, b) => {
+      if (sortMode === "newest") {
+        return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+      }
+      if (sortMode === "qno_desc") {
+        return (Number(b.bank_qno) || 0) - (Number(a.bank_qno) || 0);
+      }
+      return (Number(a.bank_qno) || 999999) - (Number(b.bank_qno) || 999999);
+    });
+  }, [bankCacheComplete, allBankCache, serverQuestions, bankFilter]);
 
   const loadTestDetail = useCallback(
     async (tid) => {
@@ -516,9 +726,9 @@ export default function AdminCBT({ adminToken }) {
     loadTestDetail(selectedTestId);
   }, [selectedTestId, loadTestDetail]);
 
-  const reloadQuestions = async () => {
-    await fetchFilteredBank();
-  };
+  const reloadQuestions = useCallback(async () => {
+    await refreshBankFromServer();
+  }, [refreshBankFromServer]);
 
   const paperQuestionIds = useMemo(() => new Set(paperItems.map((p) => p.question_id)), [paperItems]);
 
@@ -692,32 +902,41 @@ export default function AdminCBT({ adminToken }) {
     }
   };
 
-  // Toggle single question in/out of active test paper
-  const toggleQuestionInPaper = (q) => {
-    if (paperQuestionIds.has(q.id)) {
-      setPaperItems((prev) =>
-        prev.filter((p) => p.question_id !== q.id).map((p, i) => ({ ...p, qno: i + 1 }))
-      );
-    } else {
-      const matchingSec =
-        sectionsDraft.find((s) => s.name.toLowerCase() === String(q.subject || "").toLowerCase())?.name ||
-        sectionsDraft[0]?.name ||
-        q.subject ||
-        "Physics";
-      setPaperItems((prev) => [
-        ...prev,
-        {
-          question_id: q.id,
-          question: q,
-          sectionKey: matchingSec,
-          qno: prev.length + 1,
-          marks_correct: q.marks_correct,
-          marks_wrong: q.marks_wrong,
-          partial_marking: Boolean(q.partial_marking),
-        },
-      ]);
-    }
-  };
+  const handleZoomImage = useCallback((url, alt) => {
+    setZoomImage({ url, alt });
+  }, []);
+
+  const sectionNames = useMemo(() => sectionsDraft.map((s) => s.name), [sectionsDraft]);
+
+  // Toggle single question in/out of active test paper (0ms instant state)
+  const toggleQuestionInPaper = useCallback(
+    (q) => {
+      setPaperItems((prev) => {
+        const exists = prev.some((p) => p.question_id === q.id);
+        if (exists) {
+          return prev.filter((p) => p.question_id !== q.id).map((p, i) => ({ ...p, qno: i + 1 }));
+        }
+        const matchingSec =
+          sectionsDraft.find((s) => s.name.toLowerCase() === String(q.subject || "").toLowerCase())?.name ||
+          sectionsDraft[0]?.name ||
+          q.subject ||
+          "Physics";
+        return [
+          ...prev,
+          {
+            question_id: q.id,
+            question: q,
+            sectionKey: matchingSec,
+            qno: prev.length + 1,
+            marks_correct: q.marks_correct,
+            marks_wrong: q.marks_wrong,
+            partial_marking: Boolean(q.partial_marking),
+          },
+        ];
+      });
+    },
+    [sectionsDraft]
+  );
 
   // Optional Admin quick helper: add up to N currently visible matching questions not yet in paper
   const handleAutoPickMatching = () => {
@@ -749,28 +968,37 @@ export default function AdminCBT({ adminToken }) {
     notify("ok", `Added ${candidates.length} question(s) from the current filter.`);
   };
 
-  const movePaperItem = (idx, dir) => {
-    const target = idx + dir;
-    if (target < 0 || target >= paperItems.length) return;
-    const copy = [...paperItems];
-    [copy[idx], copy[target]] = [copy[target], copy[idx]];
-    setPaperItems(copy.map((p, i) => ({ ...p, qno: i + 1 })));
-  };
+  const movePaperItem = useCallback((idx, dir) => {
+    setPaperItems((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      [copy[idx], copy[target]] = [copy[target], copy[idx]];
+      return copy.map((p, i) => ({ ...p, qno: i + 1 }));
+    });
+  }, []);
 
-  const jumpPaperItemToQno = (currentIdx, targetQno) => {
-    const targetIdx = Math.max(0, Math.min(paperItems.length - 1, Number(targetQno) - 1));
-    if (targetIdx === currentIdx) return;
-    const copy = [...paperItems];
-    const [moved] = copy.splice(currentIdx, 1);
-    copy.splice(targetIdx, 0, moved);
-    setPaperItems(copy.map((p, i) => ({ ...p, qno: i + 1 })));
-  };
+  const jumpPaperItemToQno = useCallback((currentIdx, targetQno) => {
+    setPaperItems((prev) => {
+      const targetIdx = Math.max(0, Math.min(prev.length - 1, Number(targetQno) - 1));
+      if (targetIdx === currentIdx) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(currentIdx, 1);
+      copy.splice(targetIdx, 0, moved);
+      return copy.map((p, i) => ({ ...p, qno: i + 1 }));
+    });
+  }, []);
+
+  const handleChangePaperSection = useCallback((idx, nextSec) => {
+    setPaperItems((prev) => prev.map((p, i) => (i === idx ? { ...p, sectionKey: nextSec } : p)));
+  }, []);
 
   const handleSavePaper = async () => {
     if (!testDetail?.test?.id) return;
     setSavingTest(true);
     try {
-      const res = await apiCbtAdminAssembleTest(adminToken, testDetail.test.id, {
+      const testId = testDetail.test.id;
+      const res = await apiCbtAdminAssembleTest(adminToken, testId, {
         sections: sectionsDraft.map((s, i) => ({
           tempKey: s.tempKey || s.name,
           name: s.name,
@@ -789,9 +1017,12 @@ export default function AdminCBT({ adminToken }) {
         })),
         recomputeTotalMarks: true,
       });
-      await loadTestDetail(testDetail.test.id);
-      const tRes = await apiCbtAdminTests(adminToken);
-      setTests(tRes.tests || []);
+      setTestDetail((prev) =>
+        prev ? { ...prev, test: { ...prev.test, total_marks: res.totalMarks, question_count: res.questionCount } } : prev
+      );
+      setTests((prev) =>
+        prev.map((x) => (x.id === testId ? { ...x, total_marks: res.totalMarks, question_count: res.questionCount } : x))
+      );
       notify("ok", `Test paper saved (${res.questionCount} questions, ${res.totalMarks} marks).`);
     } catch (err) {
       notify("err", err?.message || "Failed to assemble paper");
@@ -801,7 +1032,7 @@ export default function AdminCBT({ adminToken }) {
   };
 
   // ── Question Bank Editor & Supabase Diagram Uploads ──────────────────────
-  const openEditQuestion = (q) => {
+  const openEditQuestion = useCallback((q) => {
     const opts = [0, 1, 2, 3].map((i) => {
       const key = String.fromCharCode(65 + i);
       const found = (q.options || []).find((o) => String(o.key || "").toUpperCase() === key);
@@ -848,7 +1079,7 @@ export default function AdminCBT({ adminToken }) {
       regradeSubmitted: false,
     });
     setSubTab("bank");
-  };
+  }, []);
 
   const handleUploadDiagram = async (filesOrFile, role, optionKey = "") => {
     const files = filesOrFile instanceof FileList ? Array.from(filesOrFile) : filesOrFile ? [filesOrFile] : [];
@@ -1075,20 +1306,40 @@ export default function AdminCBT({ adminToken }) {
     notify("ok", "Topic added.");
   };
 
-  // ── Codes & Mentor Approval ──────────────────────────────────────────────
+  // ── Codes & Mentor Approval (0ms Optimistic UI Updates) ──────────────────
   const handleToggleMentorApproval = async (m) => {
+    const nextApproved = !m.cbtUploadApproved;
+    // Optimistic update so button & status badge respond instantaneously
+    setMentors((prev) => prev.map((x) => (x.id === m.id ? { ...x, cbtUploadApproved: nextApproved } : x)));
     try {
-      const res = await apiCbtAdminApproveMentor(adminToken, m.id, !m.cbtUploadApproved);
+      const res = await apiCbtAdminApproveMentor(adminToken, m.id, nextApproved);
       setMentors((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...res.mentor } : x)));
       notify("ok", `${m.name} CBT upload permission ${res.mentor.cbtUploadApproved ? "APPROVED" : "REVOKED"}.`);
     } catch (err) {
+      setMentors((prev) => prev.map((x) => (x.id === m.id ? { ...x, cbtUploadApproved: m.cbtUploadApproved } : x)));
       notify("err", err?.message || "Failed to update mentor approval");
+    }
+  };
+
+  const handleToggleCodeActive = async (c) => {
+    const nextActive = !c.is_active;
+    setCodes((prev) => prev.map((x) => (x.id === c.id ? { ...x, is_active: nextActive } : x)));
+    try {
+      const res = await apiCbtAdminUpdateCode(adminToken, c.id, { is_active: nextActive });
+      if (res?.code) {
+        setCodes((prev) => prev.map((x) => (x.id === c.id ? { ...x, ...res.code } : x)));
+      }
+      notify("ok", `Code ${c.code} ${nextActive ? "activated" : "revoked"}.`);
+    } catch (err) {
+      setCodes((prev) => prev.map((x) => (x.id === c.id ? { ...x, is_active: c.is_active } : x)));
+      notify("err", err?.message || "Failed to update access code");
     }
   };
 
   const handleCreateCode = async (e) => {
     e.preventDefault();
     if (!codeForm.test_id) return notify("err", "Select a test first");
+    setCreatingCode(true);
     try {
       const res = await apiCbtAdminCreateCode(adminToken, codeForm.test_id, {
         mentor_id: codeForm.mentor_id || "",
@@ -1103,6 +1354,8 @@ export default function AdminCBT({ adminToken }) {
       notify("ok", `Generated code ${res.code.code}. Give this code to the Mentor so they can upload & share it with students.`);
     } catch (err) {
       notify("err", err?.message || "Could not create access code");
+    } finally {
+      setCreatingCode(false);
     }
   };
 
@@ -1959,7 +2212,7 @@ export default function AdminCBT({ adminToken }) {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => apiCbtAdminUpdateCode(adminToken, c.id, { is_active: !c.is_active }).then(loadAll)}
+                                  onClick={() => handleToggleCodeActive(c)}
                                   style={{ border: "none", background: "none", cursor: "pointer", color: c.is_active ? "#15803d" : "#dc2626", fontWeight: 700, padding: 0 }}
                                 >
                                   {c.is_active ? "Active" : "Revoked"}
@@ -2149,58 +2402,16 @@ export default function AdminCBT({ adminToken }) {
                           No questions found for this subject/chapter filter.
                         </div>
                       ) : (
-                        questions.map((q) => {
-                          const added = paperQuestionIds.has(q.id);
-                          return (
-                            <div
-                              key={q.id}
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 8,
-                                padding: "10px 12px",
-                                border: `1px solid ${added ? "#86efac" : "#e2e8f0"}`,
-                                background: added ? "#f0fdf4" : "#ffffff",
-                                borderRadius: 8,
-                              }}
-                            >
-                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                  <span style={{ fontSize: 11.5, fontWeight: 800, padding: "2px 7px", borderRadius: 5, background: "#0f2447", color: "#fff" }}>
-                                    Bank Q#{q.bank_qno || "?"}
-                                  </span>
-                                  <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
-                                    {q.subject} · {q.chapter || "General"} · <span style={{ textTransform: "uppercase" }}>{q.difficulty}</span> (+{q.marks_correct}/{q.marks_wrong})
-                                  </span>
-                                </div>
-                                <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
-                                  <button type="button" style={{ ...BTN, padding: "5px 8px", fontSize: 11.5 }} onClick={() => openEditQuestion(q)} title="Edit Question & Images">
-                                    <Edit3 size={12} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    style={{
-                                      ...BTN,
-                                      padding: "5px 10px",
-                                      fontSize: 12,
-                                      background: added ? "#15803d" : "#1d4ed8",
-                                      color: "#ffffff",
-                                      borderColor: added ? "#15803d" : "#1d4ed8",
-                                    }}
-                                    onClick={() => toggleQuestionInPaper(q)}
-                                  >
-                                    {added ? "Added ✓" : "+ Add"}
-                                  </button>
-                                </div>
-                              </div>
-                              <QuestionVisualPreview
-                                q={q}
-                                compact
-                                onZoom={(url, alt) => setZoomImage({ url, alt })}
-                              />
-                            </div>
-                          );
-                        })
+                        questions.map((q) => (
+                          <BankPickerCard
+                            key={q.id}
+                            q={q}
+                            added={paperQuestionIds.has(q.id)}
+                            onEdit={openEditQuestion}
+                            onToggle={toggleQuestionInPaper}
+                            onZoom={handleZoomImage}
+                          />
+                        ))
                       )}
                     </div>
                   </div>
@@ -2234,73 +2445,18 @@ export default function AdminCBT({ adminToken }) {
                     ) : (
                       <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 500, overflowY: "auto" }}>
                         {paperItems.map((item, idx) => (
-                          <div
+                          <PaperItemCard
                             key={item.question_id}
-                            style={{
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 6,
-                              padding: "9px 11px",
-                              border: "1px solid #e2e8f0",
-                              borderRadius: 8,
-                              background: "#fcfcfd",
-                            }}
-                          >
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                <label style={{ fontSize: 12, fontWeight: 800, color: "#1d4ed8", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                  Q#
-                                  <select
-                                    value={idx + 1}
-                                    onChange={(e) => jumpPaperItemToQno(idx, e.target.value)}
-                                    style={{ ...INPUT, width: 58, padding: "3px 5px", fontWeight: 800, fontSize: 12 }}
-                                    title="Change Question Number"
-                                  >
-                                    {paperItems.map((_, n) => (
-                                      <option key={n + 1} value={n + 1}>{n + 1}</option>
-                                    ))}
-                                  </select>
-                                </label>
-                                <span style={{ fontSize: 11, fontWeight: 800, padding: "2px 6px", borderRadius: 4, background: "#0f2447", color: "#fff" }}>
-                                  Bank #{item.question?.bank_qno || "?"}
-                                </span>
-                                <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
-                                  {item.question?.subject} · {item.question?.chapter || "General"}
-                                </span>
-                              </div>
-
-                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                                <select
-                                  style={{ ...INPUT, width: 115, padding: "4px 6px", fontSize: 11.5 }}
-                                  value={item.sectionKey}
-                                  onChange={(e) =>
-                                    setPaperItems((prev) =>
-                                      prev.map((p, i) => (i === idx ? { ...p, sectionKey: e.target.value } : p))
-                                    )
-                                  }
-                                >
-                                  {sectionsDraft.map((s) => (
-                                    <option key={s.name} value={s.name}>{s.name}</option>
-                                  ))}
-                                </select>
-                                <button type="button" style={{ ...BTN, padding: "4px 6px" }} onClick={() => movePaperItem(idx, -1)}><ArrowUp size={12} /></button>
-                                <button type="button" style={{ ...BTN, padding: "4px 6px" }} onClick={() => movePaperItem(idx, 1)}><ArrowDown size={12} /></button>
-                                <button
-                                  type="button"
-                                  style={{ ...BTN, padding: "4px 8px", fontSize: 11.5, color: "#dc2626", borderColor: "#fecaca" }}
-                                  onClick={() => toggleQuestionInPaper(item.question || { id: item.question_id })}
-                                >
-                                  Remove
-                                </button>
-                              </div>
-                            </div>
-
-                            <QuestionVisualPreview
-                              q={item.question}
-                              compact
-                              onZoom={(url, alt) => setZoomImage({ url, alt })}
-                            />
-                          </div>
+                            item={item}
+                            idx={idx}
+                            totalCount={paperItems.length}
+                            sectionNames={sectionNames}
+                            onJumpQno={jumpPaperItemToQno}
+                            onChangeSection={handleChangePaperSection}
+                            onMove={movePaperItem}
+                            onRemove={toggleQuestionInPaper}
+                            onZoom={handleZoomImage}
+                          />
                         ))}
                       </div>
                     )}
@@ -2741,8 +2897,9 @@ export default function AdminCBT({ adminToken }) {
               </div>
             </div>
             <div style={{ marginTop: 12, display: "flex", justifyContent: "flex-end" }}>
-              <button type="submit" style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}>
-                <KeyRound size={14} /> Generate Test Access Code
+              <button type="submit" style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }} disabled={creatingCode}>
+                {creatingCode ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
+                {creatingCode ? "Generating..." : "Generate Test Access Code"}
               </button>
             </div>
           </form>
@@ -2785,7 +2942,7 @@ export default function AdminCBT({ adminToken }) {
                         <button
                           type="button"
                           style={{ ...BTN, padding: "4px 9px", fontSize: 11.5 }}
-                          onClick={() => apiCbtAdminUpdateCode(adminToken, c.id, { is_active: !c.is_active }).then(loadAll)}
+                          onClick={() => handleToggleCodeActive(c)}
                         >
                           {c.is_active ? "Active (Revoke)" : "Revoked (Activate)"}
                         </button>

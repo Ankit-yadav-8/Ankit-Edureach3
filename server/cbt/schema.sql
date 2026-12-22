@@ -624,3 +624,30 @@ ALTER TABLE cbt_question_reports ADD COLUMN IF NOT EXISTS live_fix_applied BOOLE
 
 CREATE INDEX IF NOT EXISTS idx_cbt_reports_status
   ON cbt_question_reports (status, created_at DESC);
+
+-- ── 12. Student Re-Attempt Requests (After 3rd Attempt Limit) ───────────────
+CREATE TABLE IF NOT EXISTS cbt_reattempt_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  test_id UUID NOT NULL REFERENCES cbt_tests(id) ON DELETE CASCADE,
+  user_id VARCHAR(80) NOT NULL,
+  student_id VARCHAR(60) NOT NULL DEFAULT '',
+  student_name VARCHAR(120) NOT NULL DEFAULT '',
+  student_email VARCHAR(160) NOT NULL DEFAULT '',
+  batch_plan VARCHAR(80) NOT NULL DEFAULT '',
+  attempts_used INTEGER NOT NULL DEFAULT 3,
+  reason TEXT NOT NULL DEFAULT '',
+  status VARCHAR(24) NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'approved', 'rejected')),
+  granted_attempts INTEGER NOT NULL DEFAULT 1,
+  admin_note TEXT NOT NULL DEFAULT '',
+  resolved_by VARCHAR(80) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolved_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_cbt_reattempt_requests_status
+  ON cbt_reattempt_requests (status, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cbt_reattempt_pending_unique
+  ON cbt_reattempt_requests (test_id, user_id)
+  WHERE status = 'pending';

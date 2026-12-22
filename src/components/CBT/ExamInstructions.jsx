@@ -67,6 +67,7 @@ export default function ExamInstructions({
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const [accessCode, setAccessCode] = useState("");
+  const [selectedTopicSub, setSelectedTopicSub] = useState("");
 
   const {
     profile = {},
@@ -76,6 +77,16 @@ export default function ExamInstructions({
     detailedBreakdown = [],
     hasActiveAttempt = false,
   } = data || {};
+
+  const activeTopicSub =
+    selectedTopicSub === "__ALL__" || topicDistribution.some((r) => r.subject === selectedTopicSub)
+      ? selectedTopicSub
+      : topicDistribution[0]?.subject || "";
+
+  const visibleTopicRows =
+    activeTopicSub === "__ALL__"
+      ? topicDistribution
+      : topicDistribution.filter((r) => r.subject === activeTopicSub);
 
   const hours = Math.floor(Number(test.duration_minutes || 180) / 60);
   const mins = Number(test.duration_minutes || 180);
@@ -283,39 +294,99 @@ export default function ExamInstructions({
             {topicDistribution.length === 0 ? (
               <div style={{ color: "#64748b", fontSize: 13 }}>{test.chapter || "Full Syllabus"}</div>
             ) : (
-              topicDistribution.map((row) => {
-                const pills = Array.isArray(row.topicList) && row.topicList.length
-                  ? row.topicList
-                  : String(row.topics || "Full Syllabus").split(",").map((x) => x.trim()).filter(Boolean);
-                return (
-                  <div key={row.subject} style={{ borderBottom: "1px solid #f1f5f9", paddingBottom: 10 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                      <strong style={{ fontSize: 13.5, color: "#0f2447" }}>{row.subject}</strong>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: "#475569" }}>
-                        {row.questions} Qs · {row.marks} Marks
-                      </span>
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                      {pills.map((tp, idx) => (
+              <>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", paddingBottom: 10, borderBottom: "1px solid #e2e8f0" }}>
+                  {topicDistribution.map((row) => {
+                    const active = activeTopicSub === row.subject;
+                    return (
+                      <button
+                        key={row.subject}
+                        type="button"
+                        onClick={() => setSelectedTopicSub(row.subject)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                          padding: "6px 12px",
+                          borderRadius: 999,
+                          border: `1px solid ${active ? "#1d4ed8" : "#cbd5e1"}`,
+                          background: active ? "#1d4ed8" : "#f8fafc",
+                          color: active ? "#ffffff" : "#334155",
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <span>{row.subject}</span>
                         <span
-                          key={idx}
                           style={{
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            padding: "3px 9px",
+                            fontSize: 11,
+                            padding: "1px 6px",
                             borderRadius: 999,
-                            background: "#f1f5f9",
-                            color: "#334155",
-                            border: "1px solid #e2e8f0",
+                            background: active ? "rgba(255,255,255,0.22)" : "#e2e8f0",
+                            color: active ? "#ffffff" : "#334155",
                           }}
                         >
-                          {tp}
+                          {row.questions}
                         </span>
-                      ))}
+                      </button>
+                    );
+                  })}
+                  {topicDistribution.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTopicSub("__ALL__")}
+                      style={{
+                        padding: "6px 11px",
+                        borderRadius: 999,
+                        border: `1px solid ${activeTopicSub === "__ALL__" ? "#0f2447" : "#cbd5e1"}`,
+                        background: activeTopicSub === "__ALL__" ? "#0f2447" : "#ffffff",
+                        color: activeTopicSub === "__ALL__" ? "#ffffff" : "#475569",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        marginLeft: "auto",
+                      }}
+                    >
+                      All Subjects
+                    </button>
+                  )}
+                </div>
+
+                {visibleTopicRows.map((row) => {
+                  const pills = Array.isArray(row.topicList) && row.topicList.length
+                    ? row.topicList
+                    : String(row.topics || "Full Syllabus").split(",").map((x) => x.trim()).filter(Boolean);
+                  return (
+                    <div key={row.subject} style={{ borderBottom: visibleTopicRows.length > 1 ? "1px solid #f1f5f9" : "none", paddingBottom: visibleTopicRows.length > 1 ? 10 : 2 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                        <strong style={{ fontSize: 13.5, color: "#0f2447" }}>{row.subject}</strong>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: "#475569" }}>
+                          {row.questions} Qs · {row.marks} Marks
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 220, overflowY: "auto" }}>
+                        {pills.map((tp, idx) => (
+                          <span
+                            key={idx}
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              padding: "4px 10px",
+                              borderRadius: 999,
+                              background: "#eff6ff",
+                              color: "#1e3a8a",
+                              border: "1px solid #dbeafe",
+                            }}
+                          >
+                            {tp}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </>
             )}
           </div>
         </div>

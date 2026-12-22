@@ -937,53 +937,83 @@ router.put("/tests/:id/questions", async (req, res) => {
       await client.query(`DELETE FROM cbt_sections WHERE test_id = $1`, [id]);
 
       const secMap = new Map();
-      for (let i = 0; i < sections.length; i += 1) {
-        const s = sections[i];
+      if (sections.length > 0) {
         const secIns = await client.query(
           `INSERT INTO cbt_sections (test_id, name, subject_id, sort_order, marks_correct, marks_wrong, partial_marking)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           SELECT $1, u.name, u.sid, u.ord, u.mc, u.mw, u.pm
+           FROM UNNEST($2::text[], $3::uuid[], $4::int[], $5::numeric[], $6::numeric[], $7::boolean[])
+             AS u(name, sid, ord, mc, mw, pm)
            RETURNING *`,
           [
             id,
-            String(s.name || `Section ${i + 1}`).trim(),
-            isUuid(s.subject_id) ? s.subject_id : null,
-            Number(s.sort_order ?? i + 1),
-            Number(s.marks_correct ?? 4),
-            Number(s.marks_wrong ?? -1),
-            Boolean(s.partial_marking),
+            sections.map((s, i) => String(s.name || `Section ${i + 1}`).trim()),
+            sections.map((s) => (isUuid(s.subject_id) ? s.subject_id : null)),
+            sections.map((s, i) => Number(s.sort_order ?? i + 1)),
+            sections.map((s) => Number(s.marks_correct ?? 4)),
+            sections.map((s) => Number(s.marks_wrong ?? -1)),
+            sections.map((s) => Boolean(s.partial_marking)),
           ]
         );
-        const createdSec = secIns.rows[0];
-        if (s.tempKey) secMap.set(String(s.tempKey), createdSec.id);
-        secMap.set(createdSec.name.toLowerCase(), createdSec.id);
+        for (let i = 0; i < secIns.rows.length; i += 1) {
+          const createdSec = secIns.rows[i];
+          const s = sections[i];
+          if (s?.tempKey) secMap.set(String(s.tempKey), createdSec.id);
+          secMap.set(createdSec.name.toLowerCase(), createdSec.id);
+        }
+      }
+
+      const qIds = items.map((item, i) => {
+        if (!isUuid(item.question_id)) throw new Error(`Invalid question_id at index ${i}`);
+        return item.question_id;
+      });
+
+      const marksMap = new Map();
+      if (qIds.length > 0) {
+        const qRows = await client.query(
+          `SELECT id, marks_correct FROM cbt_questions WHERE id = ANY($1::uuid[])`,
+          [[...new Set(qIds)]]
+        );
+        for (const r of qRows.rows) {
+          marksMap.set(String(r.id), Number(r.marks_correct ?? 4));
+        }
       }
 
       let totalMaxMarks = 0;
-      for (let i = 0; i < items.length; i += 1) {
-        const item = items[i];
-        if (!isUuid(item.question_id)) throw new Error(`Invalid question_id at index ${i}`);
+      const resolvedRows = items.map((item, i) => {
+        const qDefault = marksMap.get(String(item.question_id));
+        if (qDefault === undefined) throw new Error(`Question not found: ${item.question_id}`);
+        const effectiveMarks = Number(item.marks_correct ?? qDefault ?? 4);
+        totalMaxMarks += effectiveMarks;
         const resolvedSectionId = isUuid(item.section_id)
           ? item.section_id
           : secMap.get(String(item.sectionKey || item.sectionName || "").toLowerCase()) || null;
+        return {
+          sectionId: resolvedSectionId,
+          questionId: item.question_id,
+          qno: Number(item.qno || i + 1),
+          marksCorrect: item.marks_correct != null ? Number(item.marks_correct) : null,
+          marksWrong: item.marks_wrong != null ? Number(item.marks_wrong) : null,
+          partialMarking: item.partial_marking != null ? Boolean(item.partial_marking) : null,
+          idealTime: item.ideal_time_seconds != null ? Number(item.ideal_time_seconds) : null,
+        };
+      });
 
-        const qRow = await client.query(`SELECT marks_correct FROM cbt_questions WHERE id = $1`, [item.question_id]);
-        if (!qRow.rows.length) throw new Error(`Question not found: ${item.question_id}`);
-        const effectiveMarks = Number(item.marks_correct ?? qRow.rows[0].marks_correct ?? 4);
-        totalMaxMarks += effectiveMarks;
-
+      if (resolvedRows.length > 0) {
         await client.query(
           `INSERT INTO cbt_test_questions
              (test_id, section_id, question_id, qno, marks_correct, marks_wrong, partial_marking, ideal_time_seconds)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           SELECT $1, u.sid, u.qid, u.qno, u.mc, u.mw, u.pm, u.its
+           FROM UNNEST($2::uuid[], $3::uuid[], $4::int[], $5::numeric[], $6::numeric[], $7::boolean[], $8::int[])
+             AS u(sid, qid, qno, mc, mw, pm, its)`,
           [
             id,
-            resolvedSectionId,
-            item.question_id,
-            Number(item.qno || i + 1),
-            item.marks_correct != null ? Number(item.marks_correct) : null,
-            item.marks_wrong != null ? Number(item.marks_wrong) : null,
-            item.partial_marking != null ? Boolean(item.partial_marking) : null,
-            item.ideal_time_seconds != null ? Number(item.ideal_time_seconds) : null,
+            resolvedRows.map((r) => r.sectionId),
+            resolvedRows.map((r) => r.questionId),
+            resolvedRows.map((r) => r.qno),
+            resolvedRows.map((r) => r.marksCorrect),
+            resolvedRows.map((r) => r.marksWrong),
+            resolvedRows.map((r) => r.partialMarking),
+            resolvedRows.map((r) => r.idealTime),
           ]
         );
       }
@@ -1369,6 +1399,65 @@ router.patch("/reports/:id", async (req, res) => {
   } catch (e) {
     console.error("[cbtAdmin/reports/patch]", e.message);
     res.status(400).json({ error: "Failed to update report" });
+  }
+});
+
+// ── Re-Attempt Requests (After 3-Attempt Limit) ──────────────────────────────
+router.get("/reattempt-requests", async (req, res) => {
+  try {
+    const status = String(req.query.status || "all");
+    const r = await query(
+      `SELECT rr.*,
+              t.title AS test_title,
+              t.exam_mode,
+              t.category,
+              (SELECT COUNT(*)::int
+               FROM cbt_attempts a
+               WHERE a.test_id = rr.test_id AND a.user_id = rr.user_id) AS current_attempts_used,
+              (3 + COALESCE((SELECT SUM(r2.granted_attempts)::int
+                             FROM cbt_reattempt_requests r2
+                             WHERE r2.test_id = rr.test_id AND r2.user_id = rr.user_id AND r2.status = 'approved'), 0)) AS current_allowed_attempts
+       FROM cbt_reattempt_requests rr
+       JOIN cbt_tests t ON t.id = rr.test_id
+       WHERE ($1 = 'all' OR rr.status = $1)
+       ORDER BY CASE WHEN rr.status = 'pending' THEN 0 ELSE 1 END, rr.created_at DESC
+       LIMIT 150`,
+      [status]
+    );
+    res.json({ requests: r.rows });
+  } catch (e) {
+    console.error("[cbtAdmin/reattempt-requests]", e.message);
+    res.status(500).json({ error: "Failed to load re-attempt requests" });
+  }
+});
+
+router.patch("/reattempt-requests/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid request id" });
+
+    const { status = "approved", granted_attempts = 1, admin_note = "" } = req.body || {};
+    const validStatus = status === "rejected" ? "rejected" : "approved";
+    const granted = validStatus === "approved"
+      ? Math.max(1, Math.min(10, Math.round(Number(granted_attempts || 1))))
+      : 0;
+
+    const r = await query(
+      `UPDATE cbt_reattempt_requests
+       SET status = $1,
+           granted_attempts = $2,
+           admin_note = $3,
+           resolved_by = 'admin',
+           resolved_at = NOW()
+       WHERE id = $4
+       RETURNING *`,
+      [validStatus, granted, String(admin_note || "").slice(0, 500), id]
+    );
+    if (!r.rows.length) return res.status(404).json({ error: "Re-attempt request not found" });
+    res.json({ request: r.rows[0] });
+  } catch (e) {
+    console.error("[cbtAdmin/reattempt-requests/patch]", e.message);
+    res.status(400).json({ error: "Failed to resolve re-attempt request" });
   }
 });
 

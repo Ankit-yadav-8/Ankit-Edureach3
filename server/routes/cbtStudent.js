@@ -34,6 +34,7 @@ const startCodeLimiter = rateLimit({
 });
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_MAX_TEST_ATTEMPTS = 3;
 const VALID_MISTAKE_TAGS = new Set([
   "",
   "conceptual_gap",
@@ -181,13 +182,23 @@ router.get("/tests", async (req, res) => {
       query(
         `SELECT t.*,
                 (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
+                (SELECT COUNT(*)::int FROM cbt_attempts a_cnt WHERE a_cnt.test_id = t.id AND a_cnt.user_id = $1) AS attempts_used,
+                (SELECT COALESCE(SUM(rr.granted_attempts), 0)::int
+                 FROM cbt_reattempt_requests rr
+                 WHERE rr.test_id = t.id AND rr.user_id = $1 AND rr.status = 'approved') AS approved_extra_attempts,
                 la.id AS latest_attempt_id,
+                la.attempt_number AS latest_attempt_number,
                 la.status AS latest_attempt_status,
                 la.score AS latest_score,
                 la.max_marks AS latest_max_marks,
                 la.accuracy_pct AS latest_accuracy_pct,
                 la.percentile AS latest_percentile,
-                la.submitted_at AS latest_submitted_at
+                la.submitted_at AS latest_submitted_at,
+                lr.id AS reattempt_request_id,
+                lr.status AS reattempt_request_status,
+                lr.granted_attempts AS reattempt_granted_attempts,
+                lr.admin_note AS reattempt_admin_note,
+                lr.created_at AS reattempt_requested_at
          FROM cbt_tests t
          LEFT JOIN LATERAL (
            SELECT a.*
@@ -196,6 +207,13 @@ router.get("/tests", async (req, res) => {
            ORDER BY a.attempt_number DESC
            LIMIT 1
          ) la ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT r.*
+           FROM cbt_reattempt_requests r
+           WHERE r.test_id = t.id AND r.user_id = $1
+           ORDER BY r.created_at DESC
+           LIMIT 1
+         ) lr ON TRUE
          WHERE t.is_published = TRUE
            AND t.approval_status = 'approved'
            AND (
@@ -223,10 +241,17 @@ router.get("/tests", async (req, res) => {
 
     res.json({
       profile,
-      tests: testsRes.rows.map((t) => ({
-        ...t,
-        test_number: `CP-${String(t.exam_mode || "JEE").toUpperCase().slice(0, 3)}-${String(t.id).slice(0, 6).toUpperCase()}`,
-      })),
+      tests: testsRes.rows.map((t) => {
+        const attemptsUsed = Number(t.attempts_used || 0);
+        const allowedAttempts = DEFAULT_MAX_TEST_ATTEMPTS + Number(t.approved_extra_attempts || 0);
+        return {
+          ...t,
+          attempts_used: attemptsUsed,
+          allowed_attempts: allowedAttempts,
+          max_default_attempts: DEFAULT_MAX_TEST_ATTEMPTS,
+          test_number: `CP-${String(t.exam_mode || "JEE").toUpperCase().slice(0, 3)}-${String(t.id).slice(0, 6).toUpperCase()}`,
+        };
+      }),
       assignments: assignRes.rows,
     });
   } catch (e) {
@@ -264,7 +289,7 @@ router.get("/tests/:testId/instructions", async (req, res) => {
     }
     const test = testRes.rows[0];
 
-    const [profile, secRes, metaRes, activeAttRes] = await Promise.all([
+    const [profile, secRes, metaRes, activeAttRes, policyRes, latestReqRes] = await Promise.all([
       getStudentCbtProfile(req.batch),
       query(`SELECT * FROM cbt_sections WHERE test_id = $1 ORDER BY sort_order, name`, [testId]),
       query(
@@ -284,6 +309,20 @@ router.get("/tests/:testId/instructions", async (req, res) => {
          FROM cbt_attempts
          WHERE test_id = $1 AND user_id = $2 AND status = 'in_progress'
          ORDER BY attempt_number DESC
+         LIMIT 1`,
+        [testId, userId]
+      ),
+      query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM cbt_attempts WHERE test_id = $1 AND user_id = $2) AS attempts_used,
+           (SELECT COALESCE(SUM(granted_attempts), 0)::int FROM cbt_reattempt_requests WHERE test_id = $1 AND user_id = $2 AND status = 'approved') AS approved_extra`,
+        [testId, userId]
+      ),
+      query(
+        `SELECT id, status, attempts_used, reason, granted_attempts, admin_note, created_at, resolved_at
+         FROM cbt_reattempt_requests
+         WHERE test_id = $1 AND user_id = $2
+         ORDER BY created_at DESC
          LIMIT 1`,
         [testId, userId]
       ),
@@ -351,6 +390,12 @@ router.get("/tests/:testId/instructions", async (req, res) => {
     }));
 
     const firstRow = rows[0];
+    const attemptsUsed = Number(policyRes.rows[0]?.attempts_used || 0);
+    const allowedAttempts = DEFAULT_MAX_TEST_ATTEMPTS + Number(policyRes.rows[0]?.approved_extra || 0);
+    const hasActiveAttempt = Boolean(activeAttRes.rows.length);
+    const limitReached = !hasActiveAttempt && attemptsUsed >= allowedAttempts;
+    const canRequestExtra = attemptsUsed >= DEFAULT_MAX_TEST_ATTEMPTS && attemptsUsed >= allowedAttempts;
+
     res.json({
       profile,
       test: {
@@ -366,7 +411,15 @@ router.get("/tests/:testId/instructions", async (req, res) => {
       },
       topicDistribution,
       detailedBreakdown,
-      hasActiveAttempt: Boolean(activeAttRes.rows.length),
+      hasActiveAttempt,
+      attemptPolicy: {
+        attempts_used: attemptsUsed,
+        allowed_attempts: allowedAttempts,
+        max_default_attempts: DEFAULT_MAX_TEST_ATTEMPTS,
+        limit_reached: limitReached,
+        can_request_extra: canRequestExtra,
+        latest_request: latestReqRes.rows[0] || null,
+      },
     });
   } catch (e) {
     console.error("[cbtStudent/instructions]", e.message);
@@ -440,6 +493,27 @@ router.post("/tests/:testId/start", startCodeLimiter, async (req, res) => {
 
       let attempt = attRes.rows[0];
       if (!attempt) {
+        const policyRes = await client.query(
+          `SELECT
+             (SELECT COUNT(*)::int FROM cbt_attempts WHERE test_id = $1 AND user_id = $2) AS total_attempts,
+             (SELECT COALESCE(SUM(granted_attempts), 0)::int FROM cbt_reattempt_requests WHERE test_id = $1 AND user_id = $2 AND status = 'approved') AS approved_extra,
+             (SELECT id FROM cbt_reattempt_requests WHERE test_id = $1 AND user_id = $2 AND status = 'pending' ORDER BY created_at DESC LIMIT 1) AS pending_req_id`,
+          [testId, userId]
+        );
+        const totalAttempts = Number(policyRes.rows[0]?.total_attempts || 0);
+        const allowedAttempts = DEFAULT_MAX_TEST_ATTEMPTS + Number(policyRes.rows[0]?.approved_extra || 0);
+        const pendingReqId = policyRes.rows[0]?.pending_req_id || null;
+
+        if (totalAttempts >= allowedAttempts) {
+          return {
+            error: 403,
+            code: "ATTEMPT_LIMIT_REACHED",
+            message: pendingReqId
+              ? `You have used ${totalAttempts} of ${allowedAttempts} allowed attempts. Your request for an extra attempt is pending Admin approval.`
+              : `Maximum ${allowedAttempts} attempts reached for this test. Please send a request to Admin for permission to take another attempt.`,
+          };
+        }
+
         let verifiedCode = null;
         if (test.require_access_code !== false) {
           if (!suppliedCode) {
@@ -1231,7 +1305,27 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
     });
 
     if (finalState.error === 404) return res.status(404).json({ error: "Attempt not found" });
-    res.json({ attempt: finalState.attempt, alreadySubmitted: Boolean(finalState.alreadySubmitted) });
+
+    const policyRes = await query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM cbt_attempts WHERE test_id = $1 AND user_id = $2) AS attempts_used,
+         (SELECT COALESCE(SUM(granted_attempts), 0)::int FROM cbt_reattempt_requests WHERE test_id = $1 AND user_id = $2 AND status = 'approved') AS approved_extra,
+         (SELECT status FROM cbt_reattempt_requests WHERE test_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 1) AS req_status`,
+      [finalState.attempt.test_id, req.batch.userId]
+    );
+    const pr = policyRes.rows[0] || {};
+    const attemptsUsed = Number(pr.attempts_used || finalState.attempt.attempt_number || 1);
+    const allowedAttempts = DEFAULT_MAX_TEST_ATTEMPTS + Number(pr.approved_extra || 0);
+
+    res.json({
+      attempt: {
+        ...finalState.attempt,
+        attempts_used: attemptsUsed,
+        allowed_attempts: allowedAttempts,
+        reattempt_request_status: pr.req_status || null,
+      },
+      alreadySubmitted: Boolean(finalState.alreadySubmitted),
+    });
   } catch (e) {
     console.error("[cbtStudent/submit]", e.message);
     res.status(500).json({ error: "Failed to evaluate and submit test" });
@@ -1756,5 +1850,80 @@ async function handleStudentIssueReport(req, res, explicitQuestionId = null) {
 
 router.post("/reports", (req, res) => handleStudentIssueReport(req, res, null));
 router.post("/questions/:questionId/report", (req, res) => handleStudentIssueReport(req, res, req.params.questionId));
+
+// ── 9. Request Admin Permission for Extra Attempt (During/After 3rd Attempt)
+router.post("/tests/:testId/reattempt-request", async (req, res) => {
+  try {
+    const { testId } = req.params;
+    if (!isUuid(testId)) return res.status(400).json({ error: "Invalid test id" });
+
+    const { userId, studentId, email, name, plan } = req.batch;
+    const reason = String(req.body?.reason || "Requesting an additional attempt after 3 attempts.").trim().slice(0, 1000);
+
+    const testRes = await query(
+      `SELECT id, title FROM cbt_tests t
+       WHERE t.id = $1
+         AND t.is_published = TRUE
+         AND t.approval_status = 'approved'
+         AND (
+           t.batch_plan = $2
+           OR t.batch_plan = 'all'
+           OR EXISTS (
+             SELECT 1 FROM cbt_test_assignments a
+             WHERE a.test_id = t.id
+               AND (a.student_id = $3 OR (a.student_email <> '' AND a.student_email = $4))
+           )
+         )`,
+      [testId, plan, studentId, email]
+    );
+    if (!testRes.rows.length) {
+      return res.status(404).json({ error: "Test not found for your batch" });
+    }
+
+    const countsRes = await query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM cbt_attempts WHERE test_id = $1 AND user_id = $2) AS attempts_used,
+         (SELECT COALESCE(SUM(granted_attempts), 0)::int FROM cbt_reattempt_requests WHERE test_id = $1 AND user_id = $2 AND status = 'approved') AS approved_extra`,
+      [testId, userId]
+    );
+    const attemptsUsed = Number(countsRes.rows[0]?.attempts_used || 0);
+    const allowedAttempts = DEFAULT_MAX_TEST_ATTEMPTS + Number(countsRes.rows[0]?.approved_extra || 0);
+
+    if (attemptsUsed < DEFAULT_MAX_TEST_ATTEMPTS && attemptsUsed < allowedAttempts) {
+      return res.status(400).json({
+        error: `You can still start attempts normally (${attemptsUsed}/${allowedAttempts} used). You can request Admin permission during or after your 3rd attempt.`,
+      });
+    }
+
+    if (attemptsUsed < allowedAttempts) {
+      return res.status(400).json({
+        error: `You already have permission remaining (${attemptsUsed}/${allowedAttempts} attempts used). You can start the test directly.`,
+      });
+    }
+
+    const ins = await query(
+      `INSERT INTO cbt_reattempt_requests
+         (test_id, user_id, student_id, student_name, student_email, batch_plan, attempts_used, reason, status, granted_attempts)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', 1)
+       ON CONFLICT (test_id, user_id) WHERE status = 'pending'
+       DO UPDATE SET
+         reason = EXCLUDED.reason,
+         attempts_used = EXCLUDED.attempts_used,
+         student_name = EXCLUDED.student_name,
+         created_at = NOW()
+       RETURNING *`,
+      [testId, userId, studentId, name, email, plan, attemptsUsed, reason]
+    );
+
+    res.status(201).json({
+      request: ins.rows[0],
+      attempts_used: attemptsUsed,
+      allowed_attempts: allowedAttempts,
+    });
+  } catch (e) {
+    console.error("[cbtStudent/reattempt-request]", e.message);
+    res.status(500).json({ error: "Failed to submit re-attempt request" });
+  }
+});
 
 export default router;
