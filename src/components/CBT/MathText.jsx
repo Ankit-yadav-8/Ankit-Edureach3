@@ -2,11 +2,23 @@ import React, { useMemo } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 
+// Normalize double-escaped SQL/JSON LaTeX (e.g. \\(\frac{1}{2}\\) or \\varepsilon_0)
+// without disturbing legitimate matrix/aligned row breaks (\\ followed by newline/space+var).
+function normalizeEscapedLatex(raw) {
+  let s = String(raw ?? "");
+  if (!s) return "";
+  // Collapse double-escaped delimiters \\( -> \(, \\) -> \), \\[ -> \[, \\] -> \]
+  s = s.replace(/\\\\([()[\]])/g, "\\$1");
+  // Collapse double-escaped TeX commands/spacing like \\frac, \\vec, \\varepsilon, \\,, \\;
+  s = s.replace(/\\\\([a-zA-Z]+|[,;!|{}])/g, "\\$1");
+  return s;
+}
+
 // Splits mixed prose + LaTeX delimiters ($$...$$, \[...\], $...$, \(...\))
 // and renders each math segment using KaTeX while preserving line breaks safely.
 export default function MathText({ text = "", className = "" }) {
   const nodes = useMemo(() => {
-    const src = String(text ?? "");
+    const src = normalizeEscapedLatex(text);
     if (!src) return [];
 
     const tokenRe = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?:\\.|[^$\n])+?\$)/g;

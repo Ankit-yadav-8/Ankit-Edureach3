@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import { query } from "./db.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -231,34 +232,109 @@ export async function hydrateQuestionsWithSignedUrls(
   questions = [],
   { includeSolution = false, expiresInSeconds = 3600 } = {}
 ) {
-  const paths = [];
-  for (const q of questions) {
-    if (q.prompt_image_url) paths.push(q.prompt_image_url);
-    if (Array.isArray(q.prompt_images)) {
-      for (const img of q.prompt_images) if (img?.path) paths.push(img.path);
-    }
-    if (Array.isArray(q.options)) {
-      for (const opt of q.options) if (opt?.image_path) paths.push(opt.image_path);
-    }
-    if (includeSolution) {
-      if (q.solution_image_url) paths.push(q.solution_image_url);
-      if (Array.isArray(q.solution_images)) {
-        for (const img of q.solution_images) if (img?.path) paths.push(img.path);
+  if (!Array.isArray(questions) || questions.length === 0) return [];
+
+  // Load normalized asset rows from cbt_question_assets so diagrams inserted
+  // via cbt_question_assets also render even if JSONB fields on cbt_questions are empty.
+  const qIds = [...new Set(questions.map((q) => q?.id).filter(Boolean))];
+  const assetsByQid = new Map();
+  if (qIds.length > 0) {
+    try {
+      const aRes = await query(
+        `SELECT question_id, asset_role, option_key, storage_path, alt_text, caption, sort_order
+         FROM cbt_question_assets
+         WHERE question_id = ANY($1::uuid[])
+         ORDER BY sort_order ASC, created_at ASC`,
+        [qIds]
+      );
+      for (const row of aRes.rows) {
+        const k = String(row.question_id);
+        if (!assetsByQid.has(k)) assetsByQid.set(k, []);
+        assetsByQid.get(k).push(row);
       }
+    } catch {
+      // Non-fatal fallback: still hydrate JSONB fields on cbt_questions
     }
   }
 
+  const paths = [];
+  const mergedQuestions = questions.map((q) => {
+    const tableAssets = assetsByQid.get(String(q.id)) || [];
+
+    const existingPrompt = Array.isArray(q.prompt_images) ? q.prompt_images : [];
+    const seenPromptPaths = new Set(existingPrompt.map((img) => img?.path || img?.storage_path).filter(Boolean));
+    const extraPrompt = tableAssets
+      .filter((a) => a.asset_role === "prompt" && a.storage_path && !seenPromptPaths.has(a.storage_path))
+      .map((a) => ({
+        path: a.storage_path,
+        alt: a.alt_text || "Diagram",
+        caption: a.caption || "",
+        sort_order: a.sort_order || 1,
+      }));
+    const mergedPrompt = [...existingPrompt, ...extraPrompt];
+
+    const optAssetByKey = new Map();
+    for (const a of tableAssets) {
+      if (a.asset_role === "option" && a.option_key && a.storage_path) {
+        optAssetByKey.set(String(a.option_key).toUpperCase(), a.storage_path);
+      }
+    }
+    const mergedOptions = (Array.isArray(q.options) ? q.options : []).map((opt) => {
+      const k = String(opt?.key || "").toUpperCase();
+      const rawPath = opt?.image_path || opt?.path || optAssetByKey.get(k) || null;
+      return { ...opt, image_path: rawPath };
+    });
+
+    const existingSol = Array.isArray(q.solution_images) ? q.solution_images : [];
+    const seenSolPaths = new Set(existingSol.map((img) => img?.path || img?.storage_path).filter(Boolean));
+    const extraSol = tableAssets
+      .filter((a) => a.asset_role === "solution" && a.storage_path && !seenSolPaths.has(a.storage_path))
+      .map((a) => ({
+        path: a.storage_path,
+        alt: a.alt_text || "Solution diagram",
+        caption: a.caption || "",
+        sort_order: a.sort_order || 1,
+      }));
+    const mergedSol = [...existingSol, ...extraSol];
+
+    if (q.prompt_image_url) paths.push(q.prompt_image_url);
+    for (const img of mergedPrompt) {
+      const p = img?.path || img?.storage_path;
+      if (p) paths.push(p);
+    }
+    for (const opt of mergedOptions) {
+      if (opt?.image_path) paths.push(opt.image_path);
+    }
+    if (includeSolution) {
+      if (q.solution_image_url) paths.push(q.solution_image_url);
+      for (const img of mergedSol) {
+        const p = img?.path || img?.storage_path;
+        if (p) paths.push(p);
+      }
+    }
+
+    return {
+      ...q,
+      prompt_images: mergedPrompt,
+      options: mergedOptions,
+      solution_images: mergedSol,
+    };
+  });
+
   const signedMap = await createSignedUrls(paths, expiresInSeconds);
 
-  return questions.map((q) => {
-    const promptImages = (Array.isArray(q.prompt_images) ? q.prompt_images : [])
+  return mergedQuestions.map((q) => {
+    const promptImages = q.prompt_images
       .slice()
       .sort((a, b) => (a?.sort_order || 0) - (b?.sort_order || 0))
-      .map((img) => ({ ...img, signed_url: resolveSigned(img?.path, signedMap) }));
+      .map((img) => {
+        const raw = img?.path || img?.storage_path || img?.url || "";
+        return { ...img, path: raw, signed_url: resolveSigned(raw, signedMap) };
+      });
 
-    const options = (Array.isArray(q.options) ? q.options : []).map((opt) => ({
+    const options = q.options.map((opt) => ({
       ...opt,
-      signed_url: resolveSigned(opt?.image_path, signedMap),
+      signed_url: resolveSigned(opt?.image_path || opt?.url, signedMap),
     }));
 
     const out = {
@@ -270,10 +346,13 @@ export async function hydrateQuestionsWithSignedUrls(
 
     if (includeSolution) {
       out.solution_image_signed_url = resolveSigned(q.solution_image_url, signedMap);
-      out.solution_images = (Array.isArray(q.solution_images) ? q.solution_images : [])
+      out.solution_images = q.solution_images
         .slice()
         .sort((a, b) => (a?.sort_order || 0) - (b?.sort_order || 0))
-        .map((img) => ({ ...img, signed_url: resolveSigned(img?.path, signedMap) }));
+        .map((img) => {
+          const raw = img?.path || img?.storage_path || img?.url || "";
+          return { ...img, path: raw, signed_url: resolveSigned(raw, signedMap) };
+        });
     }
 
     return out;
