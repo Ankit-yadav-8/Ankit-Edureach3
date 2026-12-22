@@ -40,6 +40,21 @@ const INPUT = {
   boxSizing: "border-box",
 };
 
+const SELECT = {
+  ...INPUT,
+  appearance: "none",
+  WebkitAppearance: "none",
+  MozAppearance: "none",
+  paddingRight: 34,
+  lineHeight: 1.35,
+  backgroundImage:
+    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E\")",
+  backgroundRepeat: "no-repeat",
+  backgroundPosition: "right 11px center",
+  backgroundSize: "14px 14px",
+  cursor: "pointer",
+};
+
 const BTN = {
   display: "inline-flex",
   alignItems: "center",
@@ -330,7 +345,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
           <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15.5, letterSpacing: "-0.015em", color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
             <BarChart3 size={16} color="#1d4ed8" /> Mentee CBT Performance &amp; Review
           </div>
-          <select style={{ ...INPUT, width: 250 }} value={viewSid} onChange={(e) => { setViewSid(e.target.value); setReviewDetail(null); }}>
+          <select style={{ ...SELECT, width: 250 }} value={viewSid} onChange={(e) => { setViewSid(e.target.value); setReviewDetail(null); }}>
             {students.map((st) => (
               <option key={st.studentId} value={st.studentId}>
                 {st.name} ({st.studentId})
