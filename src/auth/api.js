@@ -261,6 +261,8 @@ export const apiCbtAdminQuestions = (adminToken, filters = {}) => {
   ).toString();
   return adminReq(`/api/cbt/admin/questions${qs ? `?${qs}` : ""}`, adminToken);
 };
+export const apiCbtAdminPickByNumbers = (adminToken, body) =>
+  adminReq("/api/cbt/admin/questions/by-numbers", adminToken, { method: "POST", body });
 export const apiCbtAdminCreateQuestion = (adminToken, body) =>
   adminReq("/api/cbt/admin/questions", adminToken, { method: "POST", body });
 export const apiCbtAdminUpdateQuestion = (adminToken, id, body) =>

@@ -204,6 +204,11 @@ export async function createSignedUrls(paths = [], expiresInSeconds = 3600) {
         ? row.signedURL
         : `${url}/storage/v1${row.signedURL.startsWith("/") ? "" : "/"}${row.signedURL}`;
       map.set(row.path, fullUrl);
+      try {
+        map.set(sanitizeStoragePath(row.path), fullUrl);
+      } catch {
+        // Ignore if raw key isn't a valid path
+      }
     }
   }
   return map;
@@ -279,11 +284,19 @@ export async function hydrateQuestionsWithSignedUrls(
         optAssetByKey.set(String(a.option_key).toUpperCase(), a.storage_path);
       }
     }
-    const mergedOptions = (Array.isArray(q.options) ? q.options : []).map((opt) => {
+    const baseOptions = Array.isArray(q.options) ? q.options : [];
+    const seenOptKeys = new Set();
+    const mergedOptions = baseOptions.map((opt) => {
       const k = String(opt?.key || "").toUpperCase();
-      const rawPath = opt?.image_path || opt?.path || optAssetByKey.get(k) || null;
+      if (k) seenOptKeys.add(k);
+      const rawPath = opt?.image_path || opt?.path || opt?.storage_path || opt?.image_url || optAssetByKey.get(k) || null;
       return { ...opt, image_path: rawPath };
     });
+    for (const [k, assetPath] of optAssetByKey.entries()) {
+      if (!seenOptKeys.has(k)) {
+        mergedOptions.push({ key: k, text: "", image_path: assetPath });
+      }
+    }
 
     const existingSol = Array.isArray(q.solution_images) ? q.solution_images : [];
     const seenSolPaths = new Set(existingSol.map((img) => img?.path || img?.storage_path).filter(Boolean));

@@ -21,6 +21,44 @@ function isUuid(v) {
   return UUID_RE.test(String(v || "").trim());
 }
 
+function parseQuestionNumberSpec(spec) {
+  const parts = String(spec || "")
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const ordered = [];
+  const seen = new Set();
+
+  for (const raw of parts) {
+    const cleaned = raw.replace(/^q#?/i, "").replace(/^#/, "");
+    const rangeMatch = cleaned.match(/^(\d+)-(\d+)$/);
+    if (rangeMatch) {
+      let start = Number(rangeMatch[1]);
+      let end = Number(rangeMatch[2]);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start <= 0 || end <= 0) continue;
+      const step = start <= end ? 1 : -1;
+      let steps = 0;
+      for (let n = start; step > 0 ? n <= end : n >= end; n += step) {
+        if (!seen.has(n)) {
+          seen.add(n);
+          ordered.push(n);
+        }
+        steps += 1;
+        if (steps >= 200 || ordered.length >= 250) break;
+      }
+    } else if (/^\d+$/.test(cleaned)) {
+      const n = Number(cleaned);
+      if (Number.isInteger(n) && n > 0 && !seen.has(n)) {
+        seen.add(n);
+        ordered.push(n);
+      }
+    }
+    if (ordered.length >= 250) break;
+  }
+
+  return ordered;
+}
+
 async function resolveHierarchyIds(client, { subjectId, chapterId, topicId, subject, chapter, topic }) {
   let sId = isUuid(subjectId) ? subjectId : null;
   let cId = isUuid(chapterId) ? chapterId : null;
@@ -243,6 +281,8 @@ router.get("/questions", async (req, res) => {
       difficulty = "",
       question_type = "",
       q = "",
+      numbers = "",
+      sort = "qno_asc",
       active = "true",
       limit = "50",
       offset = "0",
@@ -275,32 +315,113 @@ router.get("/questions", async (req, res) => {
       params.push(question_type);
       where.push(`q.question_type = $${params.length}`);
     }
-    if (String(q).trim()) {
-      params.push(`%${String(q).trim()}%`);
-      where.push(`(q.prompt_latex ILIKE $${params.length} OR q.topic ILIKE $${params.length} OR q.chapter ILIKE $${params.length} OR q.question_source ILIKE $${params.length})`);
+
+    const parsedNumbers = String(numbers).trim() ? parseQuestionNumberSpec(numbers) : [];
+    if (String(numbers).trim() && parsedNumbers.length === 0) {
+      return res.json({ questions: [], total: 0, next_bank_qno: 1 });
+    }
+    if (parsedNumbers.length > 0) {
+      params.push(parsedNumbers);
+      where.push(`q.bank_qno = ANY($${params.length}::int[])`);
+    }
+
+    const trimmedSearch = String(q).trim();
+    if (trimmedSearch) {
+      const numOnlyMatch = trimmedSearch.match(/^(?:q#?|#)?(\d+)$/i);
+      if (numOnlyMatch) {
+        const searchQno = Number(numOnlyMatch[1]);
+        params.push(searchQno);
+        const numParamIdx = params.length;
+        params.push(`%${trimmedSearch}%`);
+        const likeParamIdx = params.length;
+        where.push(`(q.bank_qno = $${numParamIdx} OR q.prompt_latex ILIKE $${likeParamIdx} OR q.topic ILIKE $${likeParamIdx} OR q.chapter ILIKE $${likeParamIdx} OR q.question_source ILIKE $${likeParamIdx})`);
+      } else {
+        params.push(`%${trimmedSearch}%`);
+        where.push(`(q.prompt_latex ILIKE $${params.length} OR q.topic ILIKE $${params.length} OR q.chapter ILIKE $${params.length} OR q.question_source ILIKE $${params.length})`);
+      }
     }
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const orderSql =
+      sort === "newest"
+        ? "ORDER BY q.created_at DESC"
+        : sort === "qno_desc"
+          ? "ORDER BY q.bank_qno DESC NULLS LAST, q.created_at DESC"
+          : "ORDER BY q.bank_qno ASC NULLS LAST, q.created_at ASC";
     const lim = Math.min(500, Math.max(1, Number(limit) || 100));
     const off = Math.max(0, Number(offset) || 0);
 
-    const [rowsRes, countRes] = await Promise.all([
+    const [rowsRes, countRes, nextQnoRes] = await Promise.all([
       query(
         `SELECT q.*
          FROM cbt_questions q
          ${whereSql}
-         ORDER BY q.created_at DESC
+         ${orderSql}
          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         [...params, lim, off]
       ),
       query(`SELECT COUNT(*)::int AS total FROM cbt_questions q ${whereSql}`, params),
+      query(`SELECT GREATEST(COALESCE(MAX(bank_qno), 0) + 1, 1)::int AS next_qno FROM cbt_questions`),
     ]);
 
     const questions = await hydrateQuestionsWithSignedUrls(rowsRes.rows, { includeSolution: true });
-    res.json({ questions, total: countRes.rows[0]?.total || 0 });
+    res.json({
+      questions,
+      total: countRes.rows[0]?.total || 0,
+      next_bank_qno: nextQnoRes.rows[0]?.next_qno || 1,
+    });
   } catch (e) {
     console.error("[cbtAdmin/questions/list]", e.message);
     res.status(500).json({ error: "Failed to load questions" });
+  }
+});
+
+router.post("/questions/by-numbers", async (req, res) => {
+  try {
+    const { numbers = "", subject = "" } = req.body || {};
+    const parsedNumbers = parseQuestionNumberSpec(numbers);
+    if (!parsedNumbers.length) {
+      return res.status(400).json({ error: "Enter valid question numbers like: 1, 3, 5-10" });
+    }
+
+    const params = [parsedNumbers];
+    let subjectSql = "";
+    if (String(subject).trim()) {
+      params.push(String(subject).trim());
+      subjectSql = `AND LOWER(q.subject) = LOWER($${params.length})`;
+    }
+
+    const r = await query(
+      `SELECT q.*
+       FROM cbt_questions q
+       WHERE q.is_active = TRUE
+         AND q.bank_qno = ANY($1::int[])
+         ${subjectSql}`,
+      params
+    );
+
+    const hydrated = await hydrateQuestionsWithSignedUrls(r.rows, { includeSolution: true });
+    const byNum = new Map();
+    for (const q of hydrated) {
+      if (q.bank_qno != null) byNum.set(Number(q.bank_qno), q);
+    }
+
+    const orderedQuestions = [];
+    const missingNumbers = [];
+    for (const n of parsedNumbers) {
+      const hit = byNum.get(n);
+      if (hit) orderedQuestions.push(hit);
+      else missingNumbers.push(n);
+    }
+
+    res.json({
+      questions: orderedQuestions,
+      requestedNumbers: parsedNumbers,
+      missingNumbers,
+    });
+  } catch (e) {
+    console.error("[cbtAdmin/questions/by-numbers]", e.message);
+    res.status(500).json({ error: "Failed to pick questions by number" });
   }
 });
 
@@ -309,6 +430,15 @@ router.post("/questions", async (req, res) => {
     const body = req.body || {};
     if (body.correct_answer === undefined || body.correct_answer === null) {
       return res.status(400).json({ error: "correct_answer is required" });
+    }
+
+    const rawBankQno = body.bank_qno;
+    let explicitBankQno = null;
+    if (rawBankQno !== undefined && rawBankQno !== null && String(rawBankQno).trim() !== "") {
+      explicitBankQno = Number(rawBankQno);
+      if (!Number.isInteger(explicitBankQno) || explicitBankQno <= 0) {
+        return res.status(400).json({ error: "Question Number must be a positive whole number (e.g. 1, 2, 15)." });
+      }
     }
 
     const promptImages = Array.isArray(body.prompt_images) ? body.prompt_images : [];
@@ -325,20 +455,34 @@ router.post("/questions", async (req, res) => {
         topic: body.topic || "",
       });
 
+      let resolvedBankQno = explicitBankQno;
+      if (resolvedBankQno === null) {
+        const nxt = await client.query(
+          `SELECT GREATEST(nextval('cbt_questions_bank_qno_seq'), COALESCE((SELECT MAX(bank_qno) FROM cbt_questions), 0) + 1)::int AS n`
+        );
+        resolvedBankQno = nxt.rows[0].n;
+      }
+
+      await client.query(
+        `SELECT setval('cbt_questions_bank_qno_seq', GREATEST($1, COALESCE((SELECT MAX(bank_qno) FROM cbt_questions), 0), 1), true)`,
+        [resolvedBankQno]
+      );
+
       const ins = await client.query(
         `INSERT INTO cbt_questions
-           (subject_id, chapter_id, topic_id, subject, chapter, topic, difficulty, question_type,
+           (bank_qno, subject_id, chapter_id, topic_id, subject, chapter, topic, difficulty, question_type,
             prompt_latex, prompt_image_url, prompt_images, options, correct_answer,
             marks_correct, marks_wrong, partial_marking, ideal_time_seconds, expected_accuracy_pct,
             solution_latex, solution_image_url, solution_images, wrong_answer_explanations,
             question_source, source_year, language)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-                 $9, $10, $11::jsonb, $12::jsonb, $13::jsonb,
-                 $14, $15, $16, $17, $18,
-                 $19, $20, $21::jsonb, $22::jsonb,
-                 $23, $24, $25)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+                 $10, $11, $12::jsonb, $13::jsonb, $14::jsonb,
+                 $15, $16, $17, $18, $19,
+                 $20, $21, $22::jsonb, $23::jsonb,
+                 $24, $25, $26)
          RETURNING *`,
         [
+          resolvedBankQno,
           ids.subjectId,
           ids.chapterId,
           ids.topicId,
@@ -376,6 +520,9 @@ router.post("/questions", async (req, res) => {
     res.status(201).json({ question: hydrated });
   } catch (e) {
     console.error("[cbtAdmin/questions/create]", e.message);
+    if (e?.code === "23505" && String(e?.constraint || "").includes("bank_qno")) {
+      return res.status(400).json({ error: `Question Number #${req.body?.bank_qno} is already taken. Leave Question # empty for auto-numbering.` });
+    }
     res.status(400).json({ error: e.message || "Failed to create question" });
   }
 });
@@ -385,6 +532,19 @@ router.patch("/questions/:id", async (req, res) => {
     const { id } = req.params;
     if (!isUuid(id)) return res.status(400).json({ error: "Invalid question id" });
     const body = req.body || {};
+
+    let nextBankQnoOverride;
+    if (body.bank_qno !== undefined) {
+      if (body.bank_qno === null || String(body.bank_qno).trim() === "") {
+        nextBankQnoOverride = undefined;
+      } else {
+        const parsedQno = Number(body.bank_qno);
+        if (!Number.isInteger(parsedQno) || parsedQno <= 0) {
+          return res.status(400).json({ error: "Question Number must be a positive whole number." });
+        }
+        nextBankQnoOverride = parsedQno;
+      }
+    }
 
     const updated = await withTransaction(async (client) => {
       const existing = await client.query(`SELECT * FROM cbt_questions WHERE id = $1`, [id]);
@@ -404,12 +564,14 @@ router.patch("/questions/:id", async (req, res) => {
         topic: nextTopic,
       });
 
+      const resolvedBankQno = nextBankQnoOverride !== undefined ? nextBankQnoOverride : cur.bank_qno;
       const promptImages = Array.isArray(body.prompt_images) ? body.prompt_images : cur.prompt_images;
       const solutionImages = Array.isArray(body.solution_images) ? body.solution_images : cur.solution_images;
       const options = Array.isArray(body.options) ? body.options : cur.options;
 
       const upd = await client.query(
         `UPDATE cbt_questions SET
+           bank_qno = $27,
            subject_id = $1, chapter_id = $2, topic_id = $3,
            subject = $4, chapter = $5, topic = $6,
            difficulty = $7, question_type = $8,
@@ -451,10 +613,17 @@ router.patch("/questions/:id", async (req, res) => {
           body.source_year !== undefined ? body.source_year : cur.source_year,
           body.is_active !== undefined ? Boolean(body.is_active) : cur.is_active,
           id,
+          resolvedBankQno,
         ]
       );
 
       await syncQuestionAssets(client, id, { promptImages, solutionImages, options });
+      if (resolvedBankQno != null) {
+        await client.query(
+          `SELECT setval('cbt_questions_bank_qno_seq', GREATEST($1, COALESCE((SELECT MAX(bank_qno) FROM cbt_questions), 0), 1), true)`,
+          [resolvedBankQno]
+        );
+      }
 
       // Bump revision on every test referencing this question so active student sessions pull the fix immediately
       await client.query(
@@ -487,6 +656,9 @@ router.patch("/questions/:id", async (req, res) => {
     res.json({ question: hydrated, regradedCount });
   } catch (e) {
     console.error("[cbtAdmin/questions/update]", e.message);
+    if (e?.code === "23505" && String(e?.constraint || "").includes("bank_qno")) {
+      return res.status(400).json({ error: `Question Number #${req.body?.bank_qno} is already used by another question.` });
+    }
     res.status(400).json({ error: e.message || "Failed to update question" });
   }
 });

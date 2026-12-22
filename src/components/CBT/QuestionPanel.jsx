@@ -29,12 +29,18 @@ export default function QuestionPanel({
   const qType = question.question_type || "single";
   const fontScale = (zoomPct || 100) / 100;
   const promptImgs = [];
+  const seenPrompt = new Set();
   if (question.prompt_image_signed_url) {
+    seenPrompt.add(question.prompt_image_url || question.prompt_image_signed_url);
     promptImgs.push({ signed_url: question.prompt_image_signed_url, alt: "Question diagram" });
   }
   if (Array.isArray(question.prompt_images)) {
     for (const img of question.prompt_images) {
-      if (img?.signed_url) promptImgs.push(img);
+      if (!img?.signed_url) continue;
+      const k = img.path || img.signed_url;
+      if (seenPrompt.has(k)) continue;
+      seenPrompt.add(k);
+      promptImgs.push(img);
     }
   }
 
@@ -114,9 +120,11 @@ export default function QuestionPanel({
           </button>
         </div>
 
-        <div className="cbt-question-stem">
-          <MathText text={question.prompt_latex} />
-        </div>
+        {question.prompt_latex ? (
+          <div className="cbt-question-stem">
+            <MathText text={question.prompt_latex} />
+          </div>
+        ) : null}
 
         {promptImgs.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>

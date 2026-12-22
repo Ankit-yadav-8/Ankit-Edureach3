@@ -185,6 +185,32 @@ ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS expected_accuracy_pct NUMERIC
 ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS created_by_role VARCHAR(20) NOT NULL DEFAULT 'admin';
 ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS created_by_id VARCHAR(80) NOT NULL DEFAULT '';
 ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE cbt_questions ADD COLUMN IF NOT EXISTS bank_qno INTEGER;
+
+CREATE SEQUENCE IF NOT EXISTS cbt_questions_bank_qno_seq START 1;
+ALTER TABLE cbt_questions ALTER COLUMN bank_qno SET DEFAULT nextval('cbt_questions_bank_qno_seq');
+
+WITH numbered AS (
+  SELECT id,
+         COALESCE((SELECT MAX(bank_qno) FROM cbt_questions WHERE bank_qno IS NOT NULL), 0)
+         + ROW_NUMBER() OVER (ORDER BY created_at ASC, id ASC) AS rn
+  FROM cbt_questions
+  WHERE bank_qno IS NULL
+)
+UPDATE cbt_questions q
+SET bank_qno = numbered.rn
+FROM numbered
+WHERE q.id = numbered.id;
+
+SELECT setval(
+  'cbt_questions_bank_qno_seq',
+  GREATEST(COALESCE((SELECT MAX(bank_qno) FROM cbt_questions), 0), 1),
+  COALESCE((SELECT MAX(bank_qno) FROM cbt_questions), 0) > 0
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cbt_questions_bank_qno
+  ON cbt_questions (bank_qno)
+  WHERE bank_qno IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_cbt_questions_hierarchy
   ON cbt_questions (subject_id, chapter_id, topic_id, difficulty, is_active);

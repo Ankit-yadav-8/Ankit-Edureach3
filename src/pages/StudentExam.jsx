@@ -363,7 +363,7 @@ export default function StudentExam() {
               if (im?.signed_url) urls.push(im.signed_url);
             }
           }
-          if (q.prompt_image_url) urls.push(q.prompt_image_url);
+          if (q.prompt_image_signed_url) urls.push(q.prompt_image_signed_url);
           if (Array.isArray(q.options)) {
             for (const opt of q.options) {
               if (opt?.signed_url) urls.push(opt.signed_url);
@@ -1503,9 +1503,43 @@ export default function StudentExam() {
                             </span>
                           </div>
 
-                          <div style={{ fontSize: 14 }}>
-                            <MathText text={m.prompt_latex} />
-                          </div>
+                          {m.prompt_latex ? (
+                            <div style={{ fontSize: 14 }}>
+                              <MathText text={m.prompt_latex} />
+                            </div>
+                          ) : null}
+
+                          {(m.prompt_image_signed_url || (Array.isArray(m.prompt_images) && m.prompt_images.some((i) => i?.signed_url))) && (
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                              {m.prompt_image_signed_url ? (
+                                <img src={m.prompt_image_signed_url} alt="Question diagram" style={{ maxHeight: 190, borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                              ) : null}
+                              {Array.isArray(m.prompt_images) && m.prompt_images.map((img, i) =>
+                                img?.signed_url && img.signed_url !== m.prompt_image_signed_url ? (
+                                  <img key={i} src={img.signed_url} alt={img.alt || "Diagram"} style={{ maxHeight: 190, borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                                ) : null
+                              )}
+                            </div>
+                          )}
+
+                          {Array.isArray(m.options) && m.options.length > 0 && (
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 6 }}>
+                              {m.options.map((opt, idx) => {
+                                const ok = String(opt?.key || String.fromCharCode(65 + idx)).toUpperCase();
+                                return (
+                                  <div key={ok} style={{ padding: "6px 9px", borderRadius: 6, border: "1px solid #e2e8f0", background: "#f8fafc", fontSize: 12.5, display: "flex", gap: 6, alignItems: "flex-start" }}>
+                                    <strong>({ok})</strong>
+                                    <div style={{ flex: 1 }}>
+                                      {opt?.text ? <MathText text={opt.text} /> : null}
+                                      {opt?.signed_url ? (
+                                        <img src={opt.signed_url} alt={`Option ${ok}`} style={{ display: "block", marginTop: opt.text ? 4 : 0, maxHeight: 110, borderRadius: 4, border: "1px solid #cbd5e1" }} />
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
 
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                             <input
@@ -1534,6 +1568,11 @@ export default function StudentExam() {
                                 <div style={{ marginTop: 6, color: "#0f172a", fontWeight: 400 }}>
                                   <MathText text={fb.solution_latex} />
                                 </div>
+                              )}
+                              {Array.isArray(fb.solution_images) && fb.solution_images.map((img, i) =>
+                                img?.signed_url ? (
+                                  <img key={i} src={img.signed_url} alt="Solution diagram" style={{ display: "block", marginTop: 6, maxHeight: 190, borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                                ) : null
                               )}
                             </div>
                           )}

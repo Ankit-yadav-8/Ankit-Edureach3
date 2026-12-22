@@ -988,22 +988,36 @@ export default function ExamAnalysis({
                   </div>
                 </div>
 
-                <div style={{ fontSize: 14.5, lineHeight: 1.65 }}>
-                  <MathText text={q.prompt_latex} />
-                </div>
-
-                {(q.prompt_image_signed_url || (Array.isArray(q.prompt_images) && q.prompt_images.some((i) => i.signed_url))) && (
-                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                    {q.prompt_image_signed_url ? (
-                      <img src={q.prompt_image_signed_url} alt="Question diagram" style={{ maxHeight: 200, borderRadius: 6, border: "1px solid #e2e8f0" }} />
-                    ) : null}
-                    {Array.isArray(q.prompt_images) && q.prompt_images.map((img, i) =>
-                      img.signed_url ? (
-                        <img key={i} src={img.signed_url} alt={img.alt || "Diagram"} style={{ maxHeight: 200, borderRadius: 6, border: "1px solid #e2e8f0" }} />
-                      ) : null
-                    )}
+                {q.prompt_latex ? (
+                  <div style={{ fontSize: 14.5, lineHeight: 1.65 }}>
+                    <MathText text={q.prompt_latex} />
                   </div>
-                )}
+                ) : null}
+
+                {(() => {
+                  const seenP = new Set();
+                  const pImgs = [];
+                  if (q.prompt_image_signed_url) {
+                    seenP.add(q.prompt_image_url || q.prompt_image_signed_url);
+                    pImgs.push({ signed_url: q.prompt_image_signed_url, alt: "Question diagram" });
+                  }
+                  if (Array.isArray(q.prompt_images)) {
+                    for (const img of q.prompt_images) {
+                      if (!img?.signed_url) continue;
+                      const k = img.path || img.signed_url;
+                      if (seenP.has(k)) continue;
+                      seenP.add(k);
+                      pImgs.push(img);
+                    }
+                  }
+                  return pImgs.length > 0 ? (
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                      {pImgs.map((img, i) => (
+                        <img key={i} src={img.signed_url} alt={img.alt || "Diagram"} style={{ maxHeight: 200, borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                      ))}
+                    </div>
+                  ) : null;
+                })()}
 
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap", fontSize: 13, background: "#ffffff", padding: "9px 12px", borderRadius: 6, border: "1px solid #e2e8f0" }}>
                   <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
@@ -1085,14 +1099,26 @@ export default function ExamAnalysis({
                   <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: 6, borderLeft: "3px solid #2563eb", fontSize: 13.5 }}>
                     <div style={{ fontWeight: 700, color: "#1d4ed8", fontSize: 12, marginBottom: 4 }}>SOLUTION</div>
                     {q.solution_latex && <MathText text={q.solution_latex} />}
-                    {q.solution_image_signed_url ? (
-                      <img src={q.solution_image_signed_url} alt="Solution diagram" style={{ display: "block", marginTop: 8, maxHeight: 220, borderRadius: 6, border: "1px solid #e2e8f0" }} />
-                    ) : null}
-                    {Array.isArray(q.solution_images) && q.solution_images.map((img, i) =>
-                      img.signed_url ? (
-                        <img key={i} src={img.signed_url} alt="Solution diagram" style={{ display: "block", marginTop: 8, maxHeight: 220, borderRadius: 6, border: "1px solid #e2e8f0" }} />
-                      ) : null
-                    )}
+                    {(() => {
+                      const seenS = new Set();
+                      const sImgs = [];
+                      if (q.solution_image_signed_url) {
+                        seenS.add(q.solution_image_url || q.solution_image_signed_url);
+                        sImgs.push({ signed_url: q.solution_image_signed_url, alt: "Solution diagram" });
+                      }
+                      if (Array.isArray(q.solution_images)) {
+                        for (const img of q.solution_images) {
+                          if (!img?.signed_url) continue;
+                          const k = img.path || img.signed_url;
+                          if (seenS.has(k)) continue;
+                          seenS.add(k);
+                          sImgs.push(img);
+                        }
+                      }
+                      return sImgs.map((img, i) => (
+                        <img key={i} src={img.signed_url} alt={img.alt || "Solution diagram"} style={{ display: "block", marginTop: 8, maxHeight: 220, borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                      ));
+                    })()}
                   </div>
                 )}
 

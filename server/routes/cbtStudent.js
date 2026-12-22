@@ -72,7 +72,7 @@ async function fetchTestQuestions(clientOrQuery, testId) {
            COALESCE(tq.ideal_time_seconds, q.ideal_time_seconds) AS ideal_time_seconds,
            tq.cohort_attempt_count, tq.cohort_correct_count,
            tq.cohort_avg_time_seconds, tq.topper_avg_time_seconds,
-           q.id, q.subject_id, q.chapter_id, q.topic_id,
+           q.id, q.bank_qno, q.subject_id, q.chapter_id, q.topic_id,
            q.subject, q.chapter, q.topic, q.difficulty, q.question_type,
            q.prompt_latex, q.prompt_image_url, q.prompt_images, q.options,
            q.correct_answer, q.solution_latex, q.solution_image_url,

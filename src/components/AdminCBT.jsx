@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Copy,
   Edit3,
+  Image as ImageIcon,
   KeyRound,
   Layers,
   Loader2,
@@ -21,6 +22,7 @@ import {
   Upload,
   UserCheck,
   X,
+  ZoomIn,
 } from "lucide-react";
 import {
   apiCbtAdminApproveMentor,
@@ -34,6 +36,7 @@ import {
   apiCbtAdminDeleteQuestion,
   apiCbtAdminDeleteTest,
   apiCbtAdminMentors,
+  apiCbtAdminPickByNumbers,
   apiCbtAdminQuestions,
   apiCbtAdminRegradeTest,
   apiCbtAdminReports,
@@ -130,15 +133,18 @@ async function fileToCompressedDataUrl(file, maxDim = 1280) {
   return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
 }
 
-function emptyQuestionDraft(subject = "Physics") {
+function emptyQuestionDraft(subject = "Physics", nextBankQno = "") {
   return {
     id: null,
+    bank_qno: nextBankQno ? String(nextBankQno) : "",
     subject,
     chapter: "",
     topic: "",
     difficulty: "moderate",
     question_type: "single",
     prompt_latex: "",
+    prompt_image_url: "",
+    prompt_image_signed_url: "",
     prompt_images: [],
     options: [
       { key: "A", text: "", image_path: null, signed_url: "" },
@@ -158,6 +164,148 @@ function emptyQuestionDraft(subject = "Physics") {
   };
 }
 
+function collectPromptImages(q) {
+  const out = [];
+  const seen = new Set();
+  if (q?.prompt_image_signed_url) {
+    const key = q.prompt_image_url || q.prompt_image_signed_url;
+    seen.add(key);
+    out.push({ signed_url: q.prompt_image_signed_url, alt: "Question diagram" });
+  }
+  if (Array.isArray(q?.prompt_images)) {
+    for (const img of q.prompt_images) {
+      if (!img?.signed_url) continue;
+      const key = img.path || img.signed_url;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(img);
+    }
+  }
+  return out;
+}
+
+function hasAnyQuestionMedia(q) {
+  if (q?.prompt_image_signed_url) return true;
+  if (Array.isArray(q?.prompt_images) && q.prompt_images.some((i) => i?.signed_url || i?.path)) return true;
+  if (Array.isArray(q?.options) && q.options.some((o) => o?.signed_url || o?.image_path)) return true;
+  return false;
+}
+
+function QuestionVisualPreview({ q, onZoom, compact = false }) {
+  if (!q) return null;
+  const promptImgs = collectPromptImages(q);
+  const opts = Array.isArray(q.options) ? q.options : [];
+  const hasOptionImages = opts.some((o) => o?.signed_url);
+  const hasOptionText = opts.some((o) => String(o?.text || "").trim());
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {q.prompt_latex ? (
+        <div style={{ fontSize: compact ? 12.5 : 13.5, color: "#0f172a", lineHeight: 1.45 }}>
+          <MathText text={compact ? String(q.prompt_latex).slice(0, 220) : q.prompt_latex} />
+        </div>
+      ) : promptImgs.length === 0 ? (
+        <div style={{ fontSize: 12, color: "#94a3b8", fontStyle: "italic" }}>(No prompt text)</div>
+      ) : null}
+
+      {promptImgs.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {promptImgs.map((img, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => onZoom?.(img.signed_url, `Q#${q.bank_qno || "?"} Diagram`)}
+              title="Click to zoom diagram"
+              style={{
+                padding: 3,
+                borderRadius: 6,
+                border: "1px solid #cbd5e1",
+                background: "#ffffff",
+                cursor: "zoom-in",
+                display: "inline-flex",
+                alignItems: "center",
+                position: "relative",
+              }}
+            >
+              <img
+                src={img.signed_url}
+                alt={img.alt || "Question diagram"}
+                loading="lazy"
+                style={{
+                  maxHeight: compact ? 92 : 140,
+                  maxWidth: compact ? 190 : 280,
+                  objectFit: "contain",
+                  display: "block",
+                  borderRadius: 4,
+                }}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {(hasOptionImages || (!compact && hasOptionText)) && opts.length > 0 && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: hasOptionImages ? "repeat(auto-fit, minmax(120px, 1fr))" : "repeat(auto-fit, minmax(140px, 1fr))",
+            gap: 6,
+            marginTop: 2,
+          }}
+        >
+          {opts.map((opt, idx) => {
+            const k = String(opt?.key || String.fromCharCode(65 + idx)).toUpperCase();
+            if (!opt?.signed_url && compact && !opt?.text) return null;
+            return (
+              <div
+                key={k}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "4px 7px",
+                  borderRadius: 6,
+                  border: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  fontSize: 11.5,
+                  minWidth: 0,
+                }}
+              >
+                <strong style={{ color: "#1d4ed8", flexShrink: 0 }}>({k})</strong>
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+                  {opt?.text ? (
+                    <span style={{ color: "#334155", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <MathText text={compact ? String(opt.text).slice(0, 60) : opt.text} />
+                    </span>
+                  ) : null}
+                  {opt?.signed_url ? (
+                    <img
+                      src={opt.signed_url}
+                      alt={`Option ${k}`}
+                      loading="lazy"
+                      onClick={() => onZoom?.(opt.signed_url, `Q#${q.bank_qno || "?"} Option (${k})`)}
+                      style={{
+                        maxHeight: compact ? 52 : 84,
+                        maxWidth: "100%",
+                        objectFit: "contain",
+                        borderRadius: 4,
+                        border: "1px solid #cbd5e1",
+                        background: "#fff",
+                        cursor: "zoom-in",
+                        alignSelf: "flex-start",
+                      }}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AdminCBT({ adminToken }) {
   const [subTab, setSubTab] = useState("tests"); // tests | bank | codes | reports
   const [loading, setLoading] = useState(true);
@@ -174,7 +322,8 @@ export default function AdminCBT({ adminToken }) {
   const [reportFilter, setReportFilter] = useState("open");
 
   // Bank Filters
-  const [bankFilter, setBankFilter] = useState({ subject: "", chapter: "", topic: "", difficulty: "", q: "" });
+  const [bankFilter, setBankFilter] = useState({ subject: "", chapter: "", topic: "", difficulty: "", q: "", sort: "qno_asc" });
+  const [nextBankQno, setNextBankQno] = useState(1);
 
   // Test Creation & Active Test Detail (Starts clean with NO auto-selected old test!)
   const [newTestForm, setNewTestForm] = useState(emptyNewTestForm);
@@ -186,6 +335,9 @@ export default function AdminCBT({ adminToken }) {
   const [paperItems, setPaperItems] = useState([]); // [{ question_id, question, sectionKey, qno, marks_correct, marks_wrong }]
   const [savingTest, setSavingTest] = useState(false);
   const [autoPickCount, setAutoPickCount] = useState(10);
+  const [pickNumbersInput, setPickNumbersInput] = useState("");
+  const [pickingNumbers, setPickingNumbers] = useState(false);
+  const [zoomImage, setZoomImage] = useState(null);
 
   // Question Editor Modal / Form
   const [qDraft, setQDraft] = useState(null);
@@ -232,6 +384,7 @@ export default function AdminCBT({ adminToken }) {
       setTaxonomy(taxRes);
       setTests(tRes.tests || []);
       setQuestions(qRes.questions || []);
+      if (qRes.next_bank_qno) setNextBankQno(qRes.next_bank_qno);
       setMentors(mRes.mentors || []);
       setCodes(cRes.codes || []);
       setReports(rRes.reports || []);
@@ -261,9 +414,11 @@ export default function AdminCBT({ adminToken }) {
         topic: bankFilter.topic || undefined,
         difficulty: bankFilter.difficulty || undefined,
         q: bankFilter.q.trim() || undefined,
+        sort: bankFilter.sort || "qno_asc",
         limit: 500,
       });
       setQuestions(res.questions || []);
+      if (res.next_bank_qno) setNextBankQno(res.next_bank_qno);
     } catch {
       // Soft fallback keeps currently visible items
     } finally {
@@ -607,15 +762,33 @@ export default function AdminCBT({ adminToken }) {
         ? { key, text: found.text || "", image_path: found.image_path || null, signed_url: found.signed_url || "" }
         : { key, text: "", image_path: null, signed_url: "" };
     });
+    const mergedPromptImgs = collectPromptImages(q).map((img, i) => ({
+      path: img.path || q.prompt_image_url || "",
+      signed_url: img.signed_url || "",
+      alt: img.alt || "Diagram",
+      sort_order: i + 1,
+    }));
+    const mergedSolImgs = [
+      ...(q.solution_image_signed_url
+        ? [{ path: q.solution_image_url || "", signed_url: q.solution_image_signed_url, alt: "Solution diagram" }]
+        : []),
+      ...(Array.isArray(q.solution_images) ? q.solution_images : []),
+    ].filter((img, idx, arr) => {
+      const k = img.path || img.signed_url;
+      return k && arr.findIndex((x) => (x.path || x.signed_url) === k) === idx;
+    });
+
     setQDraft({
       id: q.id,
+      bank_qno: q.bank_qno != null ? String(q.bank_qno) : "",
       subject: q.subject || "Physics",
       chapter: q.chapter || "",
       topic: q.topic || "",
       difficulty: q.difficulty || "moderate",
       question_type: q.question_type || "single",
       prompt_latex: q.prompt_latex || "",
-      prompt_images: Array.isArray(q.prompt_images) ? q.prompt_images : [],
+      prompt_image_url: q.prompt_image_url || "",
+      prompt_images: mergedPromptImgs,
       options: opts,
       correct_answer: q.correct_answer ?? "A",
       marks_correct: q.marks_correct ?? 4,
@@ -623,57 +796,146 @@ export default function AdminCBT({ adminToken }) {
       partial_marking: Boolean(q.partial_marking),
       ideal_time_seconds: q.ideal_time_seconds ?? 90,
       solution_latex: q.solution_latex || "",
-      solution_images: Array.isArray(q.solution_images) ? q.solution_images : [],
+      solution_images: mergedSolImgs,
       question_source: q.question_source || "",
       regradeSubmitted: false,
     });
     setSubTab("bank");
   };
 
-  const handleUploadDiagram = async (file, role, optionKey = "") => {
-    if (!file || !qDraft) return;
+  const handleUploadDiagram = async (filesOrFile, role, optionKey = "") => {
+    const files = filesOrFile instanceof FileList ? Array.from(filesOrFile) : filesOrFile ? [filesOrFile] : [];
+    if (!files.length || !qDraft) return;
     setUploadingRole(`${role}:${optionKey}`);
     try {
-      const dataUrl = await fileToCompressedDataUrl(file);
-      const up = await apiCbtAdminUploadAsset(adminToken, {
-        dataUrl,
-        subject: qDraft.subject,
-        questionId: qDraft.id || "bank",
-        role,
-        optionKey,
-      });
+      for (const file of files) {
+        const dataUrl = await fileToCompressedDataUrl(file);
+        const up = await apiCbtAdminUploadAsset(adminToken, {
+          dataUrl,
+          subject: qDraft.subject,
+          questionId: qDraft.id || "bank",
+          role,
+          optionKey,
+        });
 
-      setQDraft((prev) => {
-        if (!prev) return prev;
-        if (role === "prompt") {
+        setQDraft((prev) => {
+          if (!prev) return prev;
+          if (role === "prompt") {
+            return {
+              ...prev,
+              prompt_images: [
+                ...prev.prompt_images,
+                { path: up.storagePath, signed_url: up.signedUrl, alt: "Diagram", sort_order: prev.prompt_images.length + 1 },
+              ],
+            };
+          }
+          if (role === "solution") {
+            return {
+              ...prev,
+              solution_images: [
+                ...prev.solution_images,
+                { path: up.storagePath, signed_url: up.signedUrl, alt: "Solution diagram", sort_order: prev.solution_images.length + 1 },
+              ],
+            };
+          }
           return {
             ...prev,
-            prompt_images: [
-              ...prev.prompt_images,
-              { path: up.storagePath, signed_url: up.signedUrl, alt: "Diagram", sort_order: prev.prompt_images.length + 1 },
-            ],
+            options: prev.options.map((o) =>
+              o.key === optionKey ? { ...o, image_path: up.storagePath, signed_url: up.signedUrl } : o
+            ),
           };
-        }
-        if (role === "solution") {
-          return {
-            ...prev,
-            solution_images: [
-              ...prev.solution_images,
-              { path: up.storagePath, signed_url: up.signedUrl, alt: "Solution diagram", sort_order: prev.solution_images.length + 1 },
-            ],
-          };
-        }
-        return {
-          ...prev,
-          options: prev.options.map((o) =>
-            o.key === optionKey ? { ...o, image_path: up.storagePath, signed_url: up.signedUrl } : o
-          ),
-        };
-      });
+        });
+      }
     } catch (err) {
       notify("err", err?.message || "Diagram upload failed");
     } finally {
       setUploadingRole("");
+    }
+  };
+
+  const handlePasteImage = (e, role, optionKey = "") => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((it) => String(it.type || "").startsWith("image/"));
+    if (!imgItem) return;
+    const file = imgItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    handleUploadDiagram(file, role, optionKey);
+  };
+
+  const handlePickByNumbers = async (e) => {
+    e?.preventDefault?.();
+    if (!pickNumbersInput.trim()) return;
+    setPickingNumbers(true);
+    try {
+      const res = await apiCbtAdminPickByNumbers(adminToken, { numbers: pickNumbersInput });
+      const fetched = res.questions || [];
+      if (!fetched.length) {
+        return notify(
+          "err",
+          res.missingNumbers?.length
+            ? `No active questions found for #${res.missingNumbers.join(", #")}.`
+            : "No matching questions found."
+        );
+      }
+
+      // Ensure matching Subject sections exist in sectionsDraft automatically
+      const neededSubs = [...new Set(fetched.map((q) => String(q.subject || "").trim()).filter(Boolean))];
+      setSectionsDraft((prev) => {
+        const next = [...prev];
+        for (const sub of neededSubs) {
+          if (!next.some((s) => s.name.toLowerCase() === sub.toLowerCase())) {
+            next.push({
+              tempKey: sub,
+              name: sub,
+              sort_order: next.length + 1,
+              marks_correct: 4,
+              marks_wrong: -1,
+              partial_marking: testDetail?.test?.exam_mode === "jee_advanced",
+            });
+          }
+        }
+        return next;
+      });
+
+      const existingSet = new Set(paperItems.map((p) => p.question_id));
+      const newToAdd = fetched.filter((q) => !existingSet.has(q.id));
+      const alreadyCount = fetched.length - newToAdd.length;
+
+      if (newToAdd.length > 0) {
+        setPaperItems((prev) => {
+          const next = [...prev];
+          for (const q of newToAdd) {
+            const matchingSec =
+              sectionsDraft.find((s) => s.name.toLowerCase() === String(q.subject || "").toLowerCase())?.name ||
+              q.subject ||
+              sectionsDraft[0]?.name ||
+              "Physics";
+            next.push({
+              question_id: q.id,
+              question: q,
+              sectionKey: matchingSec,
+              qno: next.length + 1,
+              marks_correct: q.marks_correct,
+              marks_wrong: q.marks_wrong,
+              partial_marking: Boolean(q.partial_marking),
+            });
+          }
+          return next;
+        });
+      }
+
+      const addedLabels = newToAdd.map((q) => `#${q.bank_qno}`).join(", ");
+      const notes = [];
+      if (newToAdd.length) notes.push(`Added ${newToAdd.length} question(s): ${addedLabels} (images & options rendered)`);
+      if (alreadyCount) notes.push(`${alreadyCount} already in paper`);
+      if (res.missingNumbers?.length) notes.push(`Not found: #${res.missingNumbers.join(", #")}`);
+      notify(newToAdd.length ? "ok" : "err", notes.join(" · "));
+      if (newToAdd.length) setPickNumbersInput("");
+    } catch (err) {
+      notify("err", err?.message || "Failed to pick questions by number");
+    } finally {
+      setPickingNumbers(false);
     }
   };
 
@@ -683,12 +945,14 @@ export default function AdminCBT({ adminToken }) {
     setSavingQ(true);
     try {
       const payload = {
+        bank_qno: qDraft.bank_qno !== undefined && String(qDraft.bank_qno).trim() !== "" ? Number(qDraft.bank_qno) : null,
         subject: qDraft.subject,
         chapter: qDraft.chapter,
         topic: qDraft.topic,
         difficulty: qDraft.difficulty,
         question_type: qDraft.question_type,
         prompt_latex: qDraft.prompt_latex,
+        prompt_image_url: "",
         prompt_images: qDraft.prompt_images.map((img, i) => ({
           path: img.path,
           alt: img.alt || "Diagram",
@@ -713,6 +977,7 @@ export default function AdminCBT({ adminToken }) {
         partial_marking: Boolean(qDraft.partial_marking),
         ideal_time_seconds: Math.max(15, Number(qDraft.ideal_time_seconds || 90)),
         solution_latex: qDraft.solution_latex,
+        solution_image_url: "",
         solution_images: qDraft.solution_images.map((img, i) => ({
           path: img.path,
           alt: img.alt || "Solution diagram",
@@ -726,11 +991,11 @@ export default function AdminCBT({ adminToken }) {
         const res = await apiCbtAdminUpdateQuestion(adminToken, qDraft.id, payload);
         notify(
           "ok",
-          `Question updated & synced live to active student tests.${res.regradedCount ? ` Regraded ${res.regradedCount} submitted attempts.` : ""}`
+          `Question #${res.question?.bank_qno || qDraft.bank_qno || ""} updated & synced live.${res.regradedCount ? ` Regraded ${res.regradedCount} submitted attempts.` : ""}`
         );
       } else {
-        await apiCbtAdminCreateQuestion(adminToken, payload);
-        notify("ok", "Question added to Chapter-wise Question Bank.");
+        const res = await apiCbtAdminCreateQuestion(adminToken, payload);
+        notify("ok", `Saved as Question #${res.question?.bank_qno || ""} in Question Bank with diagrams!`);
       }
       setQDraft(null);
       await reloadQuestions();
@@ -1467,13 +1732,52 @@ export default function AdminCBT({ adminToken }) {
                         type="button"
                         style={{ ...BTN, padding: "5px 10px", fontSize: 12, background: "#0f172a", color: "#fff", borderColor: "#0f172a" }}
                         onClick={() => {
-                          setQDraft(emptyQuestionDraft(bankFilter.subject || "Physics"));
+                          setQDraft(emptyQuestionDraft(bankFilter.subject || "Physics", nextBankQno));
                           setSubTab("bank");
                         }}
                       >
                         <Plus size={13} /> Upload New Question
                       </button>
                     </div>
+
+                    {/* Direct Pick by Question Numbers */}
+                    <form
+                      onSubmit={handlePickByNumbers}
+                      style={{
+                        display: "flex",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        padding: "9px 10px",
+                        borderRadius: 8,
+                        background: "#eff6ff",
+                        border: "1px solid #bfdbfe",
+                      }}
+                    >
+                      <span style={{ fontSize: 12, fontWeight: 800, color: "#1e3a8a", whiteSpace: "nowrap" }}>
+                        Pick by Question #:
+                      </span>
+                      <input
+                        style={{ ...INPUT, flex: 1, minWidth: 150, padding: "6px 9px", fontSize: 12.5, background: "#fff" }}
+                        placeholder="e.g. 1, 4, 7-12, 18"
+                        value={pickNumbersInput}
+                        onChange={(e) => setPickNumbersInput(e.target.value)}
+                      />
+                      <button
+                        type="submit"
+                        disabled={pickingNumbers || !pickNumbersInput.trim()}
+                        style={{
+                          ...BTN,
+                          padding: "6px 12px",
+                          fontSize: 12,
+                          background: "#1d4ed8",
+                          color: "#ffffff",
+                          borderColor: "#1d4ed8",
+                        }}
+                      >
+                        {pickingNumbers ? "Picking..." : "Add Q#(s)"}
+                      </button>
+                    </form>
 
                     {/* Subject Quick Tabs */}
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1522,7 +1826,7 @@ export default function AdminCBT({ adminToken }) {
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                       <input
                         style={{ ...INPUT, flex: 1, minWidth: 150 }}
-                        placeholder="Search prompt, chapter or topic..."
+                        placeholder="Search #QNo (e.g. 12), prompt, chapter..."
                         value={bankFilter.q}
                         onChange={(e) => setBankFilter({ ...bankFilter, q: e.target.value })}
                       />
@@ -1546,7 +1850,41 @@ export default function AdminCBT({ adminToken }) {
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 460, overflowY: "auto" }}>
+                    {/* Clickable Question Number Quick Palette */}
+                    {questions.length > 0 && (
+                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", maxHeight: 84, overflowY: "auto", padding: "6px 8px", borderRadius: 7, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                        {questions.map((q) => {
+                          const added = paperQuestionIds.has(q.id);
+                          const hasImg = hasAnyQuestionMedia(q);
+                          return (
+                            <button
+                              key={`chip-${q.id}`}
+                              type="button"
+                              onClick={() => toggleQuestionInPaper(q)}
+                              title={`Q#${q.bank_qno || "?"} · ${q.subject} · ${q.chapter || "General"} (Click to ${added ? "remove" : "add"})`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 3,
+                                padding: "3px 8px",
+                                borderRadius: 999,
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                border: `1px solid ${added ? "#15803d" : "#cbd5e1"}`,
+                                background: added ? "#15803d" : "#ffffff",
+                                color: added ? "#ffffff" : "#0f172a",
+                              }}
+                            >
+                              #{q.bank_qno || "?"}
+                              {hasImg ? <ImageIcon size={10} /> : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 500, overflowY: "auto" }}>
                       {loadingBank ? (
                         <div style={{ padding: 24, textAlign: "center", color: "#64748b", fontSize: 13 }}>
                           Loading matching questions...
@@ -1563,42 +1901,48 @@ export default function AdminCBT({ adminToken }) {
                               key={q.id}
                               style={{
                                 display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 10,
-                                padding: "9px 11px",
+                                flexDirection: "column",
+                                gap: 8,
+                                padding: "10px 12px",
                                 border: `1px solid ${added ? "#86efac" : "#e2e8f0"}`,
                                 background: added ? "#f0fdf4" : "#ffffff",
                                 borderRadius: 8,
                               }}
                             >
-                              <div style={{ flex: 1, minWidth: 160 }}>
-                                <div style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
-                                  {q.subject} · {q.chapter || "General"} · <span style={{ textTransform: "uppercase" }}>{q.difficulty}</span> (+{q.marks_correct}/{q.marks_wrong})
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                  <span style={{ fontSize: 11.5, fontWeight: 800, padding: "2px 7px", borderRadius: 5, background: "#0f2447", color: "#fff" }}>
+                                    Bank Q#{q.bank_qno || "?"}
+                                  </span>
+                                  <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
+                                    {q.subject} · {q.chapter || "General"} · <span style={{ textTransform: "uppercase" }}>{q.difficulty}</span> (+{q.marks_correct}/{q.marks_wrong})
+                                  </span>
                                 </div>
-                                <div style={{ fontSize: 12.5, color: "#0f172a", marginTop: 2 }}>
-                                  <MathText text={(q.prompt_latex || "").slice(0, 140)} />
+                                <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
+                                  <button type="button" style={{ ...BTN, padding: "5px 8px", fontSize: 11.5 }} onClick={() => openEditQuestion(q)} title="Edit Question & Images">
+                                    <Edit3 size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    style={{
+                                      ...BTN,
+                                      padding: "5px 10px",
+                                      fontSize: 12,
+                                      background: added ? "#15803d" : "#1d4ed8",
+                                      color: "#ffffff",
+                                      borderColor: added ? "#15803d" : "#1d4ed8",
+                                    }}
+                                    onClick={() => toggleQuestionInPaper(q)}
+                                  >
+                                    {added ? "Added ✓" : "+ Add"}
+                                  </button>
                                 </div>
                               </div>
-                              <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
-                                <button type="button" style={{ ...BTN, padding: "5px 8px", fontSize: 11.5 }} onClick={() => openEditQuestion(q)}>
-                                  <Edit3 size={12} />
-                                </button>
-                                <button
-                                  type="button"
-                                  style={{
-                                    ...BTN,
-                                    padding: "5px 10px",
-                                    fontSize: 12,
-                                    background: added ? "#15803d" : "#1d4ed8",
-                                    color: "#ffffff",
-                                    borderColor: added ? "#15803d" : "#1d4ed8",
-                                  }}
-                                  onClick={() => toggleQuestionInPaper(q)}
-                                >
-                                  {added ? "Added ✓" : "+ Add"}
-                                </button>
-                              </div>
+                              <QuestionVisualPreview
+                                q={q}
+                                compact
+                                onZoom={(url, alt) => setZoomImage({ url, alt })}
+                              />
                             </div>
                           );
                         })
@@ -1662,6 +2006,9 @@ export default function AdminCBT({ adminToken }) {
                                     ))}
                                   </select>
                                 </label>
+                                <span style={{ fontSize: 11, fontWeight: 800, padding: "2px 6px", borderRadius: 4, background: "#0f2447", color: "#fff" }}>
+                                  Bank #{item.question?.bank_qno || "?"}
+                                </span>
                                 <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
                                   {item.question?.subject} · {item.question?.chapter || "General"}
                                 </span>
@@ -1693,9 +2040,11 @@ export default function AdminCBT({ adminToken }) {
                               </div>
                             </div>
 
-                            <div style={{ fontSize: 12.5, color: "#334155" }}>
-                              <MathText text={(item.question?.prompt_latex || "").slice(0, 140)} />
-                            </div>
+                            <QuestionVisualPreview
+                              q={item.question}
+                              compact
+                              onZoom={(url, alt) => setZoomImage({ url, alt })}
+                            />
                           </div>
                         ))}
                       </div>
@@ -1723,7 +2072,7 @@ export default function AdminCBT({ adminToken }) {
               <button
                 type="button"
                 style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
-                onClick={() => setQDraft(emptyQuestionDraft(bankFilter.subject || "Physics"))}
+                onClick={() => setQDraft(emptyQuestionDraft(bankFilter.subject || "Physics", nextBankQno))}
               >
                 <Plus size={14} /> Add Question
               </button>
@@ -1733,11 +2082,24 @@ export default function AdminCBT({ adminToken }) {
           {qDraft && (
             <form onSubmit={handleSaveQuestion} style={{ ...CARD, borderColor: "#93c5fd", background: "#f8fafc", display: "flex", flexDirection: "column", gap: 14 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div style={{ fontWeight: 800, fontSize: 15 }}>{qDraft.id ? "Edit Question (Live Syncs Active Tests)" : "Create New Bank Question"}</div>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>
+                  {qDraft.id ? `Edit Question #${qDraft.bank_qno || "?"} (Live Syncs Active Tests)` : `Create New Bank Question (Next #${nextBankQno})`}
+                </div>
                 <button type="button" onClick={() => setQDraft(null)} style={{ background: "none", border: "none", cursor: "pointer" }}><X size={18} /></button>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 700 }}>Question Number (#)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    style={INPUT}
+                    value={qDraft.bank_qno ?? ""}
+                    onChange={(e) => setQDraft({ ...qDraft, bank_qno: e.target.value })}
+                    placeholder={`Auto (#${nextBankQno})`}
+                  />
+                </div>
                 <div>
                   <label style={{ fontSize: 11.5, fontWeight: 700 }}>Subject</label>
                   <select style={INPUT} value={qDraft.subject} onChange={(e) => setQDraft({ ...qDraft, subject: e.target.value })}>
@@ -1791,27 +2153,48 @@ export default function AdminCBT({ adminToken }) {
                 </div>
               </div>
 
-              {/* Prompt + Live KaTeX Preview */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              {/* Prompt + Full Visual Live Preview (Prompt + Question Images + Options Images) */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 700 }}>Question Prompt (Supports LaTeX $...$)</label>
-                  <textarea rows={4} style={INPUT} value={qDraft.prompt_latex} onChange={(e) => setQDraft({ ...qDraft, prompt_latex: e.target.value })} placeholder="Find the electric flux through..." />
+                  <label style={{ fontSize: 12, fontWeight: 700 }}>
+                    Question Prompt (Supports LaTeX $...$ · Ctrl+V pastes screenshot)
+                  </label>
+                  <textarea
+                    rows={4}
+                    style={INPUT}
+                    value={qDraft.prompt_latex}
+                    onChange={(e) => setQDraft({ ...qDraft, prompt_latex: e.target.value })}
+                    onPaste={(e) => handlePasteImage(e, "prompt")}
+                    placeholder="Type text/LaTeX or leave blank for pure image question. You can paste a screenshot directly here with Ctrl+V!"
+                  />
                   <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <label style={{ ...BTN, cursor: "pointer" }}>
-                      <Upload size={13} /> {uploadingRole === "prompt:" ? "Uploading..." : "Upload Question Diagram"}
-                      <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => handleUploadDiagram(e.target.files?.[0], "prompt")} />
+                      <Upload size={13} /> {uploadingRole === "prompt:" ? "Uploading..." : "Upload Question Image(s)"}
+                      <input type="file" accept="image/*" multiple style={{ display: "none" }} onChange={(e) => { handleUploadDiagram(e.target.files, "prompt"); e.target.value = ""; }} />
                     </label>
                     {qDraft.prompt_images.map((img, i) => (
-                      <div key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4, border: "1px solid #cbd5e1", padding: 3, borderRadius: 5, background: "#fff" }}>
-                        {img.signed_url && <img src={img.signed_url} alt="Prompt" style={{ height: 34, width: 34, objectFit: "cover" }} />}
-                        <button type="button" onClick={() => setQDraft((p) => ({ ...p, prompt_images: p.prompt_images.filter((_, j) => j !== i) }))} style={{ border: "none", background: "none", cursor: "pointer", color: "#dc2626" }}><X size={13} /></button>
+                      <div key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4, border: "1px solid #cbd5e1", padding: 3, borderRadius: 6, background: "#fff" }}>
+                        {img.signed_url && (
+                          <img
+                            src={img.signed_url}
+                            alt="Prompt"
+                            onClick={() => setZoomImage({ url: img.signed_url, alt: "Question Diagram" })}
+                            style={{ height: 48, width: 64, objectFit: "contain", cursor: "zoom-in", borderRadius: 4 }}
+                          />
+                        )}
+                        <button type="button" onClick={() => setQDraft((p) => ({ ...p, prompt_images: p.prompt_images.filter((_, j) => j !== i) }))} style={{ border: "none", background: "none", cursor: "pointer", color: "#dc2626" }} title="Remove image"><X size={14} /></button>
                       </div>
                     ))}
                   </div>
                 </div>
                 <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 7, padding: 12 }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", marginBottom: 6 }}>LIVE KATEX PREVIEW</div>
-                  <MathText text={qDraft.prompt_latex || "Type LaTeX like $E = mc^2$ on the left..."} />
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", marginBottom: 6 }}>
+                    LIVE STUDENT PREVIEW (Q#{qDraft.bank_qno || nextBankQno})
+                  </div>
+                  <QuestionVisualPreview
+                    q={qDraft}
+                    onZoom={(url, alt) => setZoomImage({ url, alt })}
+                  />
                 </div>
               </div>
 
@@ -1822,9 +2205,13 @@ export default function AdminCBT({ adminToken }) {
                   <input style={{ ...INPUT, maxWidth: 260 }} value={String(qDraft.correct_answer ?? "")} onChange={(e) => setQDraft({ ...qDraft, correct_answer: e.target.value })} placeholder="e.g. 42 or 3.14" />
                 </div>
               ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10 }}>
                   {qDraft.options.map((opt) => (
-                    <div key={opt.key} style={{ background: "#fff", padding: 10, borderRadius: 7, border: "1px solid #e2e8f0", display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div
+                      key={opt.key}
+                      onPaste={(e) => handlePasteImage(e, "option", opt.key)}
+                      style={{ background: "#fff", padding: 10, borderRadius: 7, border: "1px solid #e2e8f0", display: "flex", flexDirection: "column", gap: 7 }}
+                    >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <strong style={{ fontSize: 12.5 }}>Option ({opt.key})</strong>
                         <label style={{ fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -1858,25 +2245,73 @@ export default function AdminCBT({ adminToken }) {
                             options: p.options.map((o) => (o.key === opt.key ? { ...o, text: e.target.value } : o)),
                           }))
                         }
-                        placeholder={`Option ${opt.key} text / LaTeX`}
+                        placeholder={`Option ${opt.key} text / LaTeX (or Ctrl+V image)`}
                       />
-                      <label style={{ ...BTN, padding: "4px 8px", fontSize: 11.5, width: "fit-content" }}>
-                        <Upload size={12} /> {uploadingRole === `option:${opt.key}` ? "Uploading..." : opt.image_path ? "Change Diagram" : "Option Diagram"}
-                        <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => handleUploadDiagram(e.target.files?.[0], "option", opt.key)} />
-                      </label>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        <label style={{ ...BTN, padding: "4px 8px", fontSize: 11.5 }}>
+                          <Upload size={12} /> {uploadingRole === `option:${opt.key}` ? "Uploading..." : opt.image_path ? "Replace Option Image" : "Upload Option Image"}
+                          <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => { handleUploadDiagram(e.target.files?.[0], "option", opt.key); e.target.value = ""; }} />
+                        </label>
+                        {(opt.signed_url || opt.image_path) && (
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 5, border: "1px solid #cbd5e1", borderRadius: 6, padding: 3, background: "#f8fafc" }}>
+                            {opt.signed_url ? (
+                              <img
+                                src={opt.signed_url}
+                                alt={`Option ${opt.key}`}
+                                onClick={() => setZoomImage({ url: opt.signed_url, alt: `Option (${opt.key})` })}
+                                style={{ height: 42, maxWidth: 110, objectFit: "contain", cursor: "zoom-in", borderRadius: 4 }}
+                              />
+                            ) : (
+                              <span style={{ fontSize: 11, color: "#475569", padding: "0 4px" }}>Image attached</span>
+                            )}
+                            <button
+                              type="button"
+                              title="Remove option image"
+                              onClick={() =>
+                                setQDraft((p) => ({
+                                  ...p,
+                                  options: p.options.map((o) => (o.key === opt.key ? { ...o, image_path: null, signed_url: "" } : o)),
+                                }))
+                              }
+                              style={{ border: "none", background: "none", cursor: "pointer", color: "#dc2626" }}
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
 
               <div>
-                <label style={{ fontSize: 12, fontWeight: 700 }}>Detailed Solution (LaTeX + optional diagram)</label>
-                <textarea rows={2} style={INPUT} value={qDraft.solution_latex} onChange={(e) => setQDraft({ ...qDraft, solution_latex: e.target.value })} />
-                <div style={{ marginTop: 6, display: "flex", gap: 8, alignItems: "center" }}>
+                <label style={{ fontSize: 12, fontWeight: 700 }}>Detailed Solution (LaTeX + optional diagram · Ctrl+V pastes screenshot)</label>
+                <textarea
+                  rows={2}
+                  style={INPUT}
+                  value={qDraft.solution_latex}
+                  onChange={(e) => setQDraft({ ...qDraft, solution_latex: e.target.value })}
+                  onPaste={(e) => handlePasteImage(e, "solution")}
+                />
+                <div style={{ marginTop: 6, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <label style={{ ...BTN, padding: "5px 10px", fontSize: 12 }}>
-                    <Upload size={12} /> Upload Solution Diagram
-                    <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => handleUploadDiagram(e.target.files?.[0], "solution")} />
+                    <Upload size={12} /> {uploadingRole === "solution:" ? "Uploading..." : "Upload Solution Image(s)"}
+                    <input type="file" accept="image/*" multiple style={{ display: "none" }} onChange={(e) => { handleUploadDiagram(e.target.files, "solution"); e.target.value = ""; }} />
                   </label>
+                  {qDraft.solution_images.map((img, i) => (
+                    <div key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4, border: "1px solid #cbd5e1", padding: 3, borderRadius: 6, background: "#fff" }}>
+                      {img.signed_url && (
+                        <img
+                          src={img.signed_url}
+                          alt="Solution"
+                          onClick={() => setZoomImage({ url: img.signed_url, alt: "Solution Diagram" })}
+                          style={{ height: 42, width: 58, objectFit: "contain", cursor: "zoom-in", borderRadius: 4 }}
+                        />
+                      )}
+                      <button type="button" onClick={() => setQDraft((p) => ({ ...p, solution_images: p.solution_images.filter((_, j) => j !== i) }))} style={{ border: "none", background: "none", cursor: "pointer", color: "#dc2626" }} title="Remove solution image"><X size={13} /></button>
+                    </div>
+                  ))}
                   {qDraft.id && (
                     <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600 }}>
                       <input type="checkbox" checked={qDraft.regradeSubmitted} onChange={(e) => setQDraft({ ...qDraft, regradeSubmitted: e.target.checked })} />
@@ -1897,7 +2332,7 @@ export default function AdminCBT({ adminToken }) {
 
           {/* Bank List */}
           <div style={CARD}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, marginBottom: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, marginBottom: 12 }}>
               <select style={INPUT} value={bankFilter.subject} onChange={(e) => setBankFilter({ ...bankFilter, subject: e.target.value, chapter: "", topic: "" })}>
                 <option value="">All Subjects</option>
                 {taxonomy.subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
@@ -1912,33 +2347,44 @@ export default function AdminCBT({ adminToken }) {
                 <option value="moderate">Moderate</option>
                 <option value="hard">Hard</option>
               </select>
-              <input style={INPUT} placeholder="Search..." value={bankFilter.q} onChange={(e) => setBankFilter({ ...bankFilter, q: e.target.value })} />
+              <select style={INPUT} value={bankFilter.sort || "qno_asc"} onChange={(e) => setBankFilter({ ...bankFilter, sort: e.target.value })}>
+                <option value="qno_asc">Sort: Q# 1 → N</option>
+                <option value="qno_desc">Sort: Q# N → 1</option>
+                <option value="newest">Sort: Newest First</option>
+              </select>
+              <input style={INPUT} placeholder="Search Q# (e.g. 12) or text..." value={bankFilter.q} onChange={(e) => setBankFilter({ ...bankFilter, q: e.target.value })} />
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {loadingBank ? (
                 <div style={{ padding: 24, textAlign: "center", color: "#64748b", fontSize: 13 }}>Loading questions...</div>
               ) : (
                 questions.map((q) => (
-                  <div key={q.id} style={{ padding: 12, border: "1px solid #e2e8f0", borderRadius: 8, display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                    <div style={{ flex: 1, minWidth: 220 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: "#1d4ed8" }}>
-                        {q.subject} → {q.chapter || "General"} → {q.topic || "General"} · Rev #{q.revision || 1}
+                  <div key={q.id} style={{ padding: 13, border: "1px solid #e2e8f0", borderRadius: 8, display: "flex", flexDirection: "column", gap: 8, background: "#fcfcfd" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12, fontWeight: 800, padding: "3px 9px", borderRadius: 6, background: "#0f2447", color: "#ffffff" }}>
+                          Q#{q.bank_qno || "?"}
+                        </span>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: "#1d4ed8" }}>
+                          {q.subject} → {q.chapter || "General"} → {q.topic || "General"} · Ans: {Array.isArray(q.correct_answer) ? q.correct_answer.join(",") : String(q.correct_answer ?? "")} · Rev #{q.revision || 1}
+                        </span>
                       </div>
-                      <div style={{ fontSize: 13.5, marginTop: 3 }}>
-                        <MathText text={(q.prompt_latex || "").slice(0, 220)} />
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button type="button" style={BTN} onClick={() => openEditQuestion(q)}><Edit3 size={13} /> Edit</button>
+                        <button
+                          type="button"
+                          style={{ ...BTN, color: "#dc2626", borderColor: "#fecaca" }}
+                          onClick={() => apiCbtAdminDeleteQuestion(adminToken, q.id).then(reloadQuestions)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
                       </div>
                     </div>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button type="button" style={BTN} onClick={() => openEditQuestion(q)}><Edit3 size={13} /> Edit</button>
-                      <button
-                        type="button"
-                        style={{ ...BTN, color: "#dc2626", borderColor: "#fecaca" }}
-                        onClick={() => apiCbtAdminDeleteQuestion(adminToken, q.id).then(reloadQuestions)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
+                    <QuestionVisualPreview
+                      q={q}
+                      onZoom={(url, alt) => setZoomImage({ url, alt })}
+                    />
                   </div>
                 ))
               )}
@@ -2181,6 +2627,54 @@ export default function AdminCBT({ adminToken }) {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Diagram Zoom Lightbox */}
+      {zoomImage?.url && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setZoomImage(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(15, 23, 42, 0.82)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#ffffff",
+              borderRadius: 12,
+              maxWidth: "92vw",
+              maxHeight: "90vh",
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+              <strong style={{ fontSize: 13.5, color: "#0f2447", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <ZoomIn size={15} /> {zoomImage.alt || "Question Image"}
+              </strong>
+              <button type="button" onClick={() => setZoomImage(null)} style={{ ...BTN, padding: "4px 8px" }}>
+                <X size={15} /> Close
+              </button>
+            </div>
+            <img
+              src={zoomImage.url}
+              alt={zoomImage.alt || "Preview"}
+              style={{ maxWidth: "85vw", maxHeight: "78vh", objectFit: "contain", borderRadius: 6 }}
+            />
+          </div>
         </div>
       )}
     </div>
