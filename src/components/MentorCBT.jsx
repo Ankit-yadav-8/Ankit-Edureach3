@@ -1,10 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   BarChart3,
-  Check,
   CheckCircle2,
-  Copy,
-  KeyRound,
   Loader2,
   RefreshCw,
   ShieldAlert,
@@ -12,7 +9,6 @@ import {
 } from "lucide-react";
 import {
   apiCbtMentorAttemptDetail,
-  apiCbtMentorCodes,
   apiCbtMentorReviewAttempt,
   apiCbtMentorStatus,
   apiCbtMentorStudentOverview,
@@ -20,20 +16,27 @@ import {
 } from "../auth/api.js";
 import ExamAnalysis from "./CBT/ExamAnalysis.jsx";
 
+const FONT_BODY = "'DM Sans', 'Inter', system-ui, -apple-system, sans-serif";
+const FONT_HEAD = "'Sora', 'DM Sans', system-ui, sans-serif";
+
 const CARD = {
   background: "#ffffff",
   border: "1px solid #e2e8f0",
-  borderRadius: 10,
-  padding: 18,
+  borderRadius: 12,
+  padding: "18px 20px",
+  boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
+  fontFamily: FONT_BODY,
 };
 
 const INPUT = {
   width: "100%",
-  padding: "8px 10px",
-  borderRadius: 7,
+  padding: "9px 12px",
+  borderRadius: 8,
   border: "1px solid #cbd5e1",
-  fontSize: 13,
+  fontSize: 13.5,
+  fontFamily: FONT_BODY,
   color: "#0f172a",
+  background: "#ffffff",
   boxSizing: "border-box",
 };
 
@@ -42,22 +45,21 @@ const BTN = {
   alignItems: "center",
   justifyContent: "center",
   gap: 6,
-  padding: "8px 13px",
-  borderRadius: 7,
+  padding: "8px 14px",
+  borderRadius: 8,
   border: "1px solid #cbd5e1",
   background: "#ffffff",
   color: "#0f172a",
-  fontSize: 12.5,
+  fontFamily: FONT_BODY,
+  fontSize: 13,
   fontWeight: 600,
   cursor: "pointer",
 };
 
 export default function MentorCBT({ token, students = [], activeStudentId = "" }) {
   const [status, setStatus] = useState(null);
-  const [codes, setCodes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState({ type: "", text: "" });
-  const [copied, setCopied] = useState("");
 
   // Upload test with code form
   const [codeInput, setCodeInput] = useState("");
@@ -80,9 +82,8 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
   const loadMentorCbt = useCallback(async () => {
     setLoading(true);
     try {
-      const [st, cRes] = await Promise.all([apiCbtMentorStatus(token), apiCbtMentorCodes(token)]);
+      const st = await apiCbtMentorStatus(token);
       setStatus(st);
-      setCodes(cRes.codes || []);
     } catch (e) {
       setMsg({ type: "err", text: e?.message || "Failed to load Mentor CBT portal" });
     } finally {
@@ -160,22 +161,16 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
     await loadStudentOverview();
   };
 
-  const copyCode = (c) => {
-    navigator.clipboard?.writeText(c).catch(() => {});
-    setCopied(c);
-    setTimeout(() => setCopied(""), 2000);
-  };
-
   if (loading) {
     return (
-      <div style={{ ...CARD, textAlign: "center", padding: 36, color: "#64748b" }}>
+      <div style={{ ...CARD, textAlign: "center", padding: 36, color: "#64748b", fontSize: 13.5 }}>
         <Loader2 size={22} className="animate-spin" style={{ margin: "0 auto 8px" }} /> Loading CBT Portal...
       </div>
     );
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, fontFamily: FONT_BODY, WebkitFontSmoothing: "antialiased" }}>
       {/* Admin Approval Status Banner */}
       <div
         style={{
@@ -184,25 +179,25 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
           justifyContent: "space-between",
           alignItems: "center",
           flexWrap: "wrap",
-          gap: 10,
+          gap: 12,
           background: status?.cbtUploadApproved ? "#f0fdf4" : "#fffbeb",
           borderColor: status?.cbtUploadApproved ? "#bbf7d0" : "#fde68a",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
           {status?.cbtUploadApproved ? (
             <CheckCircle2 size={20} color="#15803d" />
           ) : (
             <ShieldAlert size={20} color="#b45309" />
           )}
           <div>
-            <div style={{ fontWeight: 800, fontSize: 14.5, color: "#0f172a" }}>
+            <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15, letterSpacing: "-0.015em", color: "#0f172a" }}>
               CBT Upload Permission: {status?.cbtUploadApproved ? "Approved by Admin" : "Pending Admin Approval"}
             </div>
-            <div style={{ fontSize: 12.5, color: "#475569" }}>
+            <div style={{ fontSize: 13, color: "#475569", marginTop: 2, lineHeight: 1.45 }}>
               {status?.cbtUploadApproved
-                ? "Enter the specific Mentor Code given by Admin below to release a test to your mentees, then give the same code to your students."
-                : "Ask Admin to approve your CBT upload permission and issue a test code before uploading tests to students."}
+                ? "Enter the confidential code provided to you by Admin below to upload a test to your mentees, then share the same code with students to begin."
+                : "Ask Admin to approve your CBT upload permission and share a confidential test code with you before uploading tests to students."}
             </div>
           </div>
         </div>
@@ -215,32 +210,38 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
         <div
           style={{
             ...CARD,
-            padding: "11px 15px",
+            padding: "11px 16px",
             background: msg.type === "err" ? "#fef2f2" : "#f0fdf4",
             borderColor: msg.type === "err" ? "#fecaca" : "#bbf7d0",
             color: msg.type === "err" ? "#b91c1c" : "#15803d",
-            fontWeight: 700,
-            fontSize: 13,
+            fontWeight: 600,
+            fontSize: 13.5,
           }}
         >
           {msg.text}
         </div>
       )}
 
-      {/* Upload Test Using Specific Admin Code */}
+      {/* Upload Test Using Confidential Admin Code */}
       <form onSubmit={handleUploadWithCode} style={CARD}>
-        <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15.5, letterSpacing: "-0.015em", color: "#0f172a", marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>
           <UploadCloud size={17} color="#1d4ed8" /> Upload Test to Student Dashboard (With Admin Code)
         </div>
-        <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "#64748b" }}>
-          Admin builds the paper and provides a specific code. Enter that code here to upload the test to your students, then share the same code with students to attend.
+        <p style={{ margin: "0 0 14px", fontSize: 13, color: "#64748b", lineHeight: 1.5 }}>
+          Admin prepares the paper and gives you a confidential access code privately. Enter that code below to release the test to your assigned students, then share the same code with students to attend.
         </p>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
           <div>
-            <label style={{ fontSize: 12, fontWeight: 700 }}>Specific Test Code from Admin *</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", display: "block", marginBottom: 5 }}>
+              Confidential Test Code from Admin *
+            </label>
             <input
-              style={{ ...INPUT, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}
+              style={{
+                ...INPUT,
+                fontWeight: codeInput ? 700 : 500,
+                letterSpacing: codeInput ? "0.08em" : "normal",
+              }}
               placeholder="e.g. MN-7K9M2X"
               value={codeInput}
               onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
@@ -248,7 +249,9 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
             />
           </div>
           <div>
-            <label style={{ fontSize: 12, fontWeight: 700 }}>Message / Note for Student</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", display: "block", marginBottom: 5 }}>
+              Message / Note for Student
+            </label>
             <input
               style={INPUT}
               placeholder="Optional instructions or deadline..."
@@ -260,8 +263,8 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
         </div>
 
         {students.length > 0 && (
-          <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: "#334155", marginBottom: 6 }}>
+          <div style={{ marginTop: 14 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", marginBottom: 7 }}>
               Assign to Students ({selectedSids.length}/{students.length} selected):
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -274,12 +277,13 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 6,
-                      padding: "5px 10px",
-                      borderRadius: 6,
+                      padding: "6px 11px",
+                      borderRadius: 7,
                       border: `1px solid ${checked ? "#93c5fd" : "#e2e8f0"}`,
                       background: checked ? "#eff6ff" : "#f8fafc",
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: 600,
+                      color: "#0f172a",
                       cursor: "pointer",
                     }}
                   >
@@ -302,7 +306,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
           </div>
         )}
 
-        <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+        <div style={{ marginTop: 16, display: "flex", justifyContent: "flex-end" }}>
           <button
             type="submit"
             disabled={!status?.cbtUploadApproved || uploading}
@@ -311,6 +315,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
               background: status?.cbtUploadApproved ? "#1d4ed8" : "#94a3b8",
               color: "#ffffff",
               borderColor: status?.cbtUploadApproved ? "#1d4ed8" : "#94a3b8",
+              padding: "9px 16px",
             }}
           >
             <UploadCloud size={15} />
@@ -319,66 +324,10 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
         </div>
       </form>
 
-      {/* Assigned Test Codes List */}
-      <div style={CARD}>
-        <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 10, display: "flex", alignItems: "center", gap: 8 }}>
-          <KeyRound size={16} color="#ff693d" /> Your CBT Test Codes (Share with Student After Uploading)
-        </div>
-        {codes.length === 0 ? (
-          <div style={{ color: "#64748b", fontSize: 13 }}>No CBT test codes assigned yet.</div>
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
-              <thead>
-                <tr style={{ background: "#f8fafc", textAlign: "left" }}>
-                  <th style={{ padding: 9 }}>Code</th>
-                  <th style={{ padding: 9 }}>Test</th>
-                  <th style={{ padding: 9 }}>Status</th>
-                  <th style={{ padding: 9 }}>Student Uses</th>
-                  <th style={{ padding: 9 }}>Quick Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {codes.map((c) => (
-                  <tr key={c.id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                    <td style={{ padding: 9, fontWeight: 800, fontFamily: "monospace", fontSize: 13.5 }}>
-                      {c.code}{" "}
-                      <button type="button" onClick={() => copyCode(c.code)} style={{ border: "none", background: "none", cursor: "pointer", color: "#2563eb" }} title="Copy code">
-                        {copied === c.code ? <Check size={13} /> : <Copy size={13} />}
-                      </button>
-                    </td>
-                    <td style={{ padding: 9 }}>
-                      <strong>{c.test_title}</strong> ({c.question_count || 0} Qs · {c.duration_minutes}m)
-                    </td>
-                    <td style={{ padding: 9 }}>
-                      {c.mentor_uploaded_at ? (
-                        <span style={{ color: "#15803d", fontWeight: 700 }}>Uploaded to Students ✓</span>
-                      ) : (
-                        <span style={{ color: "#b45309", fontWeight: 700 }}>Pending Mentor Upload</span>
-                      )}
-                    </td>
-                    <td style={{ padding: 9 }}>
-                      {c.unique_students_count ?? c.used_count} student(s) ({c.used_count}/{c.max_uses} uses)
-                    </td>
-                    <td style={{ padding: 9 }}>
-                      {!c.mentor_uploaded_at && (
-                        <button type="button" style={{ ...BTN, padding: "4px 9px", fontSize: 11.5 }} onClick={() => setCodeInput(c.code)}>
-                          Use Code
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
       {/* Mentee CBT Performance & Attempt Review */}
       <div style={CARD}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
-          <div style={{ fontWeight: 800, fontSize: 15, display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15.5, letterSpacing: "-0.015em", color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
             <BarChart3 size={16} color="#1d4ed8" /> Mentee CBT Performance &amp; Review
           </div>
           <select style={{ ...INPUT, width: 250 }} value={viewSid} onChange={(e) => { setViewSid(e.target.value); setReviewDetail(null); }}>
@@ -400,14 +349,14 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
               <div style={{ color: "#64748b", fontSize: 13 }}>This student hasn't submitted any CBT tests yet.</div>
             ) : (
               <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
                     <tr style={{ background: "#f8fafc", textAlign: "left" }}>
-                      <th style={{ padding: 8 }}>Test</th>
-                      <th style={{ padding: 8 }}>Score</th>
-                      <th style={{ padding: 8 }}>Accuracy</th>
-                      <th style={{ padding: 8 }}>Percentile</th>
-                      <th style={{ padding: 8 }}>Review</th>
+                      <th style={{ padding: 9, fontWeight: 600, color: "#475569" }}>Test</th>
+                      <th style={{ padding: 9, fontWeight: 600, color: "#475569" }}>Score</th>
+                      <th style={{ padding: 9, fontWeight: 600, color: "#475569" }}>Accuracy</th>
+                      <th style={{ padding: 9, fontWeight: 600, color: "#475569" }}>Percentile</th>
+                      <th style={{ padding: 9, fontWeight: 600, color: "#475569" }}>Review</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -418,21 +367,21 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                         a.percentile != null;
                       return (
                         <tr key={a.id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                          <td style={{ padding: 8, fontWeight: 700 }}>
+                          <td style={{ padding: 9, fontWeight: 600, color: "#0f172a" }}>
                             {a.test_title}
-                            <span style={{ marginLeft: 6, fontSize: 11, color: "#64748b", fontWeight: 600 }}>
+                            <span style={{ marginLeft: 6, fontSize: 11.5, color: "#64748b", fontWeight: 500 }}>
                               (Attempt #{a.attempt_number || 1})
                             </span>
                           </td>
-                          <td style={{ padding: 8 }}>{a.score} / {a.max_marks}</td>
-                          <td style={{ padding: 8 }}>{a.accuracy_pct}%</td>
-                          <td style={{ padding: 8 }}>
-                            {showRank ? `${a.percentile}%ile` : <span style={{ color: "#64748b", fontSize: 11.5 }}>Practice (No Rank)</span>}
+                          <td style={{ padding: 9 }}>{a.score} / {a.max_marks}</td>
+                          <td style={{ padding: 9 }}>{a.accuracy_pct}%</td>
+                          <td style={{ padding: 9 }}>
+                            {showRank ? `${a.percentile}%ile` : <span style={{ color: "#64748b", fontSize: 12 }}>Practice (No Rank)</span>}
                           </td>
-                          <td style={{ padding: 8 }}>
+                          <td style={{ padding: 9 }}>
                             <button
                               type="button"
-                              style={{ ...BTN, padding: "5px 11px", fontSize: 12, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
+                              style={{ ...BTN, padding: "5px 12px", fontSize: 12, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
                               disabled={loadingReportId === a.id}
                               onClick={() => handleOpenAttemptReview(a.id)}
                             >

@@ -355,7 +355,6 @@ router.put("/tests/:id/questions", requireCbtUploadApproval, async (req, res) =>
 router.get("/codes", async (req, res) => {
   try {
     const mentorId = String(req.mentor._id);
-    const assignedIds = (req.mentor.students || []).map((s) => String(s).toUpperCase());
     const r = await query(
       `SELECT c.*, t.title AS test_title, t.batch_plan, t.duration_minutes, t.total_marks,
               t.is_published, t.approval_status, t.category, t.exam_mode,
@@ -363,13 +362,13 @@ router.get("/codes", async (req, res) => {
               (SELECT COUNT(DISTINCT a.user_id)::int FROM cbt_attempts a WHERE a.access_code_id = c.id) AS unique_students_count
        FROM cbt_test_codes c
        JOIN cbt_tests t ON t.id = c.test_id
-       WHERE (c.mentor_id = $1)
-          OR (c.created_by_role = 'mentor' AND c.created_by_id = $1)
-          OR (c.student_id <> '' AND c.student_id = ANY($2::text[]))
-          OR (t.created_by_role = 'mentor' AND t.created_by_id = $1)
+       WHERE (
+         (c.mentor_id = $1 AND c.mentor_uploaded_at IS NOT NULL)
+         OR (c.created_by_role = 'mentor' AND c.created_by_id = $1)
+       )
        ORDER BY c.created_at DESC
        LIMIT 100`,
-      [mentorId, assignedIds]
+      [mentorId]
     );
     res.json({ codes: r.rows });
   } catch (e) {
