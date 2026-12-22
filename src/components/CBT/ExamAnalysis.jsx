@@ -160,6 +160,109 @@ function AnswerBreakdownDonut({ correct = 0, wrong = 0, skipped = 0, accuracyPct
   );
 }
 
+/** Single 3-Color Circular Time Pie Graph: Correct, Wrong & Unattempted Time */
+function TimeDistributionPie({
+  correctSec = 0,
+  wrongSec = 0,
+  skippedSec = 0,
+  totalFormatted = "0m 0s",
+}) {
+  const c = Math.max(0, Number(correctSec) || 0);
+  const w = Math.max(0, Number(wrongSec) || 0);
+  const s = Math.max(0, Number(skippedSec) || 0);
+  const total = c + w + s;
+  const denom = Math.max(1, total);
+
+  const size = 152;
+  const stroke = 26;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+
+  const segs = [
+    { value: c, color: "#16a34a" }, // Correct
+    { value: w, color: "#ef4444" }, // Wrong
+    { value: s, color: "#f59e0b" }, // Unattempted / Skipped
+  ];
+
+  let accLen = 0;
+
+  return (
+    <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#f1f5f9" strokeWidth={stroke} />
+        {total > 0 &&
+          segs.map((seg, i) => {
+            if (!seg.value) return null;
+            const len = (seg.value / denom) * circ;
+            const dashOffset = -accLen;
+            accLen += len;
+            return (
+              <circle
+                key={i}
+                cx={size / 2}
+                cy={size / 2}
+                r={r}
+                fill="none"
+                stroke={seg.color}
+                strokeWidth={stroke}
+                strokeDasharray={`${len} ${Math.max(0, circ - len)}`}
+                strokeDashoffset={dashOffset}
+              />
+            );
+          })}
+      </svg>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          textAlign: "center",
+          padding: "0 12px",
+        }}
+      >
+        <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", lineHeight: 1.15 }}>
+          {totalFormatted}
+        </div>
+        <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600, marginTop: 2 }}>Total Time</div>
+      </div>
+    </div>
+  );
+}
+
+const STRENGTH_META = {
+  strong: {
+    label: "Strong",
+    bg: "#dcfce7",
+    border: "#86efac",
+    text: "#15803d",
+    bar: "#16a34a",
+  },
+  average: {
+    label: "Moderate",
+    bg: "#dbeafe",
+    border: "#93c5fd",
+    text: "#1d4ed8",
+    bar: "#2563eb",
+  },
+  weak: {
+    label: "Weak — Focus",
+    bg: "#fee2e2",
+    border: "#fca5a5",
+    text: "#b91c1c",
+    bar: "#ef4444",
+  },
+  unattempted: {
+    label: "Unattempted",
+    bg: "#f1f5f9",
+    border: "#cbd5e1",
+    text: "#475569",
+    bar: "#94a3b8",
+  },
+};
+
 export default function ExamAnalysis({
   analysis,
   onBack,
@@ -170,6 +273,8 @@ export default function ExamAnalysis({
 }) {
   const { attempt = {}, topicStats = [], review = [] } = analysis || {};
   const [filter, setFilter] = useState("all"); // all | wrong | correct | skipped
+  const [topicViewMode, setTopicViewMode] = useState("topic"); // topic | chapter
+  const [strengthFilter, setStrengthFilter] = useState("all"); // all | strong | average | weak | unattempted
   const [reflection, setReflection] = useState(attempt.self_reflection || "");
   const [confidence, setConfidence] = useState(attempt.self_rated_confidence || 3);
   const [savingRefl, setSavingRefl] = useState(false);
@@ -214,15 +319,88 @@ export default function ExamAnalysis({
   const totalTimeSec = Number(ta.totalTime?.seconds ?? attempt.time_spent_seconds ?? 0);
   const totalTimePct = Math.min(100, Math.round((totalTimeSec / totalExamLimitSec) * 100));
 
-  const timeBaseSec = Math.max(1, totalTimeSec || totalExamLimitSec);
-  const attemptedSec = Number(ta.attemptedTime?.seconds || 0);
-  const correctSec = Number(ta.correctTime?.seconds || 0);
-  const wrongSec = Number(ta.wrongTime?.seconds || 0);
-  const skippedSec = Number(ta.skippedTime?.seconds || 0);
+  const timeBaseSec = Math.max(1, correctSec + wrongSec + skippedSec || totalTimeSec || totalExamLimitSec);
+  const attemptedSec = Number(ta.attemptedTime?.seconds ?? correctSec + wrongSec);
+  const totalTimeFormatted = ta.totalTime?.formatted || attempt.total_time_parts?.formatted || "0m 0s";
+
+  const normalizedTopicRows = useMemo(() => {
+    const raw =
+      topicViewMode === "chapter" && Array.isArray(attempt.chapter_breakdown) && attempt.chapter_breakdown.length > 0
+        ? attempt.chapter_breakdown
+        : topicStats.length > 0
+          ? topicStats
+          : Array.isArray(attempt.topic_breakdown)
+            ? attempt.topic_breakdown
+            : [];
+
+    const mapped = raw.map((item) => {
+      const totalQ = Number(item.total_questions ?? item.total ?? 0);
+      const correct = Number(item.correct_count ?? item.correct ?? 0);
+      const partial = Number(item.partial_count ?? item.partial ?? 0);
+      const wrong = Number(item.wrong_count ?? item.wrong ?? 0);
+      const skipped = Number(item.skipped_count ?? item.skipped ?? Math.max(0, totalQ - correct - partial - wrong));
+      const attempted = correct + partial + wrong;
+      const acc = attempted > 0 ? Math.round(Number(item.accuracy_pct ?? item.accuracyPct ?? (correct / attempted) * 100)) : 0;
+      const status =
+        attempted === 0 ? "unattempted" : acc >= 75 ? "strong" : acc >= 45 ? "average" : "weak";
+      const marks = Number(item.marks_obtained ?? item.marks ?? 0);
+      const maxMarks = Number(item.max_marks ?? item.maxMarks ?? totalQ * 4);
+      const timeSec = Number(item.total_time_seconds ?? item.timeSeconds ?? 0);
+      const timeFmt =
+        item.total_time_parts?.formatted ||
+        item.timeFormatted ||
+        `${Math.floor(timeSec / 60)}m ${timeSec % 60}s`;
+      const sharePct = totalQs > 0 ? Math.round((totalQ / totalQs) * 100) : 0;
+
+      return {
+        key: `${item.subject || ""}-${item.chapter || ""}-${item.topic || ""}`,
+        subject: item.subject || "Physics",
+        chapter: item.chapter || "",
+        title:
+          topicViewMode === "chapter"
+            ? item.chapter || item.subject || "General"
+            : item.topic || item.chapter || item.subject || "General",
+        totalQ,
+        correct,
+        partial,
+        wrong,
+        skipped,
+        acc,
+        status,
+        marks,
+        maxMarks,
+        timeFmt,
+        overtime: Number(item.overtime_count ?? item.overtimeCount ?? 0),
+        sharePct,
+      };
+    });
+
+    const rankWeight = { strong: 0, average: 1, weak: 2, unattempted: 3 };
+    return mapped.sort((a, b) => b.totalQ - a.totalQ || rankWeight[a.status] - rankWeight[b.status] || b.acc - a.acc);
+  }, [topicStats, attempt.chapter_breakdown, attempt.topic_breakdown, topicViewMode, totalQs]);
+
+  const strengthCounts = useMemo(() => {
+    const counts = { strong: 0, average: 0, weak: 0, unattempted: 0 };
+    for (const r of normalizedTopicRows) counts[r.status] = (counts[r.status] || 0) + 1;
+    return counts;
+  }, [normalizedTopicRows]);
+
+  const visibleTopicRows = useMemo(
+    () =>
+      strengthFilter === "all"
+        ? normalizedTopicRows
+        : normalizedTopicRows.filter((r) => r.status === strengthFilter),
+    [normalizedTopicRows, strengthFilter]
+  );
 
   const weakTopics = useMemo(
-    () => topicStats.filter((t) => Number(t.accuracy_pct || 0) < 60).map((t) => t.topic || t.chapter),
-    [topicStats]
+    () => normalizedTopicRows.filter((t) => t.status === "weak").map((t) => t.title),
+    [normalizedTopicRows]
+  );
+
+  const strongTopics = useMemo(
+    () => normalizedTopicRows.filter((t) => t.status === "strong").map((t) => t.title),
+    [normalizedTopicRows]
   );
 
   const insights = useMemo(() => {
@@ -236,9 +414,12 @@ export default function ExamAnalysis({
       list.push(`Your current accuracy is ${acc}%. Focus on attempting high-confidence questions first.`);
     }
 
+    if (strongTopics.length > 0) {
+      list.push(`Strong areas: ${strongTopics.slice(0, 3).join(", ")}.`);
+    }
     if (weakTopics.length > 0) {
       list.push(`Focus more on ${weakTopics.slice(0, 3).join(", ")} in your Mistake Notebook.`);
-    } else if (topicStats.length > 0) {
+    } else if (normalizedTopicRows.length > 0) {
       list.push("Balanced topic accuracy across this test — push speed on Moderate & Hard problems.");
     }
 
@@ -248,7 +429,7 @@ export default function ExamAnalysis({
       list.push("Keep practicing timed mocks consistently to maintain accuracy under exam pressure.");
     }
     return list;
-  }, [attempt.accuracy_pct, scorePct, weakTopics, topicStats.length, ta.wastedSkipCount]);
+  }, [attempt.accuracy_pct, scorePct, strongTopics, weakTopics, normalizedTopicRows.length, ta.wastedSkipCount]);
 
   const filteredReview = review.filter((item) => {
     const out = item.attempt_answer?.outcome || "skipped";
@@ -474,57 +655,186 @@ export default function ExamAnalysis({
         </div>
       </div>
 
-      {/* Row 1: Topic-Wise Performance Bars + Answer Breakdown Circular Donut */}
-      <div className="cbt-tables-2col">
-        {/* Topic-Wise Performance */}
-        <div className="cbt-an-card">
-          <div className="cbt-an-navy-head">
-            <span>Topic-Wise Performance</span>
-            <span style={{ fontSize: 12, fontWeight: 500, color: "#cbd5e1" }}>
-              {topicStats.length} Topic{topicStats.length === 1 ? "" : "s"}
+      {/* Full-Width Showcase: Topic-Wise Strength & Question Distribution */}
+      <div className="cbt-an-card">
+        <div className="cbt-an-navy-head">
+          <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+            <span>Topic-Wise Strength &amp; Question Distribution</span>
+            <span style={{ fontSize: 11.5, fontWeight: 600, background: "rgba(255,255,255,0.14)", padding: "2px 9px", borderRadius: 999 }}>
+              {normalizedTopicRows.length} {topicViewMode === "chapter" ? "Chapters" : "Topics"} · {totalQs} Questions Total
             </span>
           </div>
-          <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 13 }}>
-            {topicStats.length === 0 ? (
-              <div style={{ color: "#64748b", fontSize: 13 }}>No topic breakdown recorded.</div>
-            ) : (
-              topicStats.map((t) => {
-                const acc = Math.max(0, Math.min(100, Math.round(Number(t.accuracy_pct || 0))));
-                const barColor = acc >= 75 ? "#16a34a" : acc >= 45 ? "#2563eb" : "#f97316";
-                return (
-                  <div key={`${t.subject}-${t.chapter}-${t.topic}`} className="cbt-an-topic-row">
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {t.topic || t.chapter || t.subject}
-                      </div>
-                      <div style={{ fontSize: 11, color: "#64748b" }}>
-                        {t.correct_count}C · {t.wrong_count}W · {t.skipped_count}S · {t.total_time_parts?.formatted || "0m 0s"}
-                      </div>
-                    </div>
 
-                    <div className="cbt-an-topic-bar-wrap" style={{ width: "100%", height: 9, background: "#f1f5f9", borderRadius: 999, overflow: "hidden" }}>
-                      <div
-                        style={{
-                          width: `${Math.max(acc > 0 ? 4 : 0, acc)}%`,
-                          height: "100%",
-                          background: barColor,
-                          borderRadius: 999,
-                          transition: "width 0.4s ease",
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ fontWeight: 800, color: "#0f172a", minWidth: 42, textAlign: "right" }}>
-                      {acc}%
-                    </div>
-                  </div>
-                );
-              })
-            )}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {[
+              { id: "topic", label: "By Topic" },
+              { id: "chapter", label: "By Chapter" },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => {
+                  setTopicViewMode(mode.id);
+                  setStrengthFilter("all");
+                }}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  border: "none",
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  background: topicViewMode === mode.id ? "#ff693d" : "rgba(255,255,255,0.14)",
+                  color: "#ffffff",
+                }}
+              >
+                {mode.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Your Answer Breakdown Circular Donut */}
+        {/* 4-Box Strongness Summary Filter Strip */}
+        <div className="cbt-an-strength-strip">
+          {[
+            { id: "strong", title: "Strong (≥75%)", count: strengthCounts.strong, bg: "#f0fdf4", border: "#bbf7d0", color: "#15803d" },
+            { id: "average", title: "Moderate (45–74%)", count: strengthCounts.average, bg: "#eff6ff", border: "#bfdbfe", color: "#1d4ed8" },
+            { id: "weak", title: "Weak (<45%)", count: strengthCounts.weak, bg: "#fef2f2", border: "#fecaca", color: "#b91c1c" },
+            { id: "unattempted", title: "Unattempted", count: strengthCounts.unattempted, bg: "#f8fafc", border: "#cbd5e1", color: "#475569" },
+          ].map((box) => {
+            const active = strengthFilter === box.id;
+            return (
+              <button
+                key={box.id}
+                type="button"
+                onClick={() => setStrengthFilter(active ? "all" : box.id)}
+                className="cbt-an-strength-box"
+                style={{
+                  background: box.bg,
+                  borderColor: active ? box.color : box.border,
+                  boxShadow: active ? `0 0 0 2px ${box.color}33` : "none",
+                  cursor: "pointer",
+                  textAlign: "left",
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 700, color: box.color }}>{box.title}</span>
+                <strong style={{ fontSize: 16, fontWeight: 800, color: "#0f172a" }}>{box.count}</strong>
+              </button>
+            );
+          })}
+        </div>
+
+        {visibleTopicRows.length === 0 ? (
+          <div style={{ padding: "18px 16px", color: "#64748b", fontSize: 13 }}>
+            No {strengthFilter === "all" ? "" : strengthFilter} {topicViewMode}s recorded in this test.{" "}
+            {strengthFilter !== "all" && (
+              <button
+                type="button"
+                onClick={() => setStrengthFilter("all")}
+                style={{ background: "none", border: "none", color: "#2563eb", fontWeight: 700, cursor: "pointer", padding: 0 }}
+              >
+                Show all
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="cbt-an-topic-grid">
+            {visibleTopicRows.map((t) => {
+              const meta = STRENGTH_META[t.status] || STRENGTH_META.average;
+              const tot = Math.max(1, t.totalQ);
+              const cPct = (t.correct / tot) * 100;
+              const pPct = (t.partial / tot) * 100;
+              const wPct = (t.wrong / tot) * 100;
+              const sPct = (t.skipped / tot) * 100;
+
+              return (
+                <div key={t.key} className="cbt-an-topic-card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: "#0f172a", lineHeight: 1.3 }}>
+                        {t.title}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 2 }}>
+                        {t.subject}
+                        {topicViewMode === "topic" && t.chapter ? ` · ${t.chapter}` : ""}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 800,
+                          padding: "3px 8px",
+                          borderRadius: 999,
+                          background: "#0f2447",
+                          color: "#ffffff",
+                        }}
+                        title={`${t.sharePct}% of total test questions`}
+                      >
+                        {t.totalQ} Q{t.totalQ === 1 ? "" : "s"} Came ({t.sharePct}%)
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 800,
+                          padding: "3px 8px",
+                          borderRadius: 999,
+                          background: meta.bg,
+                          color: meta.text,
+                          border: `1px solid ${meta.border}`,
+                        }}
+                      >
+                        {meta.label}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Proportional Correct / Wrong / Skipped Progress Bar */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div
+                      style={{
+                        flex: 1,
+                        height: 9,
+                        borderRadius: 999,
+                        background: "#e2e8f0",
+                        overflow: "hidden",
+                        display: "flex",
+                      }}
+                      title={`${t.correct} Correct · ${t.wrong} Wrong · ${t.skipped} Skipped`}
+                    >
+                      {cPct > 0 && <div style={{ width: `${cPct}%`, background: "#16a34a" }} />}
+                      {pPct > 0 && <div style={{ width: `${pPct}%`, background: "#3b82f6" }} />}
+                      {wPct > 0 && <div style={{ width: `${wPct}%`, background: "#ef4444" }} />}
+                      {sPct > 0 && <div style={{ width: `${sPct}%`, background: "#cbd5e1" }} />}
+                    </div>
+                    <strong style={{ fontSize: 13, color: meta.text, minWidth: 40, textAlign: "right" }}>
+                      {t.status === "unattempted" ? "—" : `${t.acc}%`}
+                    </strong>
+                  </div>
+
+                  {/* Compact Bottom Stats */}
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 11.5, color: "#475569", fontWeight: 600 }}>
+                    <span>
+                      <strong style={{ color: "#15803d" }}>{t.correct} Correct</strong> ·{" "}
+                      <strong style={{ color: "#dc2626" }}>{t.wrong} Wrong</strong> ·{" "}
+                      <span>{t.skipped} Skipped</span>
+                    </span>
+                    <span>
+                      Marks: <strong style={{ color: "#0f172a" }}>{t.marks}/{t.maxMarks}</strong> · Time:{" "}
+                      <strong style={{ color: "#0f172a" }}>{t.timeFmt}</strong>
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Row 1: Two Circular Pie Graphs Side-by-Side (Answer Breakdown + 3-Color Time Pie Graph) */}
+      <div className="cbt-tables-2col">
+        {/* Left: Answer Breakdown Circular Donut */}
         <div className="cbt-an-card">
           <div className="cbt-an-navy-head">
             <span>Your Answer Breakdown</span>
@@ -534,7 +844,7 @@ export default function ExamAnalysis({
           </div>
           <div
             style={{
-              padding: "20px 22px",
+              padding: "22px 22px",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-around",
@@ -549,17 +859,17 @@ export default function ExamAnalysis({
               accuracyPct={attempt.accuracy_pct}
             />
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 165 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 170 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, fontSize: 14 }}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#334155", fontWeight: 600 }}>
-                  <span style={{ width: 10, height: 10, borderRadius: 999, background: "#16a34a" }} /> Correct
+                  <span style={{ width: 11, height: 11, borderRadius: 999, background: "#16a34a" }} /> Correct
                 </span>
                 <strong style={{ fontSize: 15, color: "#0f172a" }}>{attempt.correct_count || 0}</strong>
               </div>
 
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, fontSize: 14 }}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#334155", fontWeight: 600 }}>
-                  <span style={{ width: 10, height: 10, borderRadius: 999, background: "#ef4444" }} /> Incorrect
+                  <span style={{ width: 11, height: 11, borderRadius: 999, background: "#ef4444" }} /> Incorrect
                 </span>
                 <strong style={{ fontSize: 15, color: "#0f172a" }}>
                   {Number(attempt.wrong_count || 0) + Number(attempt.partial_count || 0)}
@@ -568,93 +878,109 @@ export default function ExamAnalysis({
 
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, fontSize: 14 }}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#334155", fontWeight: 600 }}>
-                  <span style={{ width: 10, height: 10, borderRadius: 999, background: "#cbd5e1" }} /> Unattempted
+                  <span style={{ width: 11, height: 11, borderRadius: 999, background: "#cbd5e1" }} /> Unattempted
                 </span>
                 <strong style={{ fontSize: 15, color: "#0f172a" }}>{attempt.skipped_count || 0}</strong>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Time Management Breakdown in Circular Graphs (Exact 4 Labels, Minutes & Seconds) */}
-      <div className="cbt-an-card">
-        <div className="cbt-an-navy-head">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-            <Clock size={16} color="#93c5fd" /> Time Management Breakdown (Minutes &amp; Seconds)
-          </span>
-          <span style={{ fontSize: 12, fontWeight: 500, color: "#cbd5e1" }}>
-            Avg per Q: {ta.avgTimePerQuestionFormatted || "0m 0s"}
-          </span>
-        </div>
+        {/* Right: Single 3-Color Circular Time Pie Graph */}
+        <div className="cbt-an-card">
+          <div className="cbt-an-navy-head">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <Clock size={16} color="#93c5fd" /> Time Distribution (Pie Graph)
+            </span>
+            <span style={{ fontSize: 12, fontWeight: 500, color: "#cbd5e1" }}>
+              Avg/Q: {ta.avgTimePerQuestionFormatted || "0m 0s"}
+            </span>
+          </div>
 
-        <div className="cbt-info-grid-4" style={{ padding: 16 }}>
-          {[
-            {
-              title: "Total Time on Attempted Questions",
-              formatted: ta.attemptedTime?.formatted || "0m 0s",
-              avg: `Avg/Q: ${ta.avgAttemptedTimeFormatted || "0m 0s"}`,
-              pct: Math.round((attemptedSec / timeBaseSec) * 100),
-              color: "#2563eb",
-              bg: "#f8fafc",
-              border: "#e2e8f0",
-            },
-            {
-              title: "Total Time on Correct Questions",
-              formatted: ta.correctTime?.formatted || "0m 0s",
-              avg: `Avg/Q: ${ta.avgCorrectTimeFormatted || "0m 0s"}`,
-              pct: Math.round((correctSec / timeBaseSec) * 100),
-              color: "#16a34a",
-              bg: "#f0fdf4",
-              border: "#bbf7d0",
-            },
-            {
-              title: "Total Time on Wrong Questions",
-              formatted: ta.wrongTime?.formatted || "0m 0s",
-              avg: `Avg/Q: ${ta.avgWrongTimeFormatted || "0m 0s"}`,
-              pct: Math.round((wrongSec / timeBaseSec) * 100),
-              color: "#dc2626",
-              bg: "#fef2f2",
-              border: "#fecaca",
-            },
-            {
-              title: "Total Time on Skipped Questions",
-              formatted: ta.skippedTime?.formatted || "0m 0s",
-              avg: `Avg/Q: ${ta.avgSkippedTimeFormatted || "0m 0s"} · Wasted: ${ta.wastedSkipCount || 0}`,
-              pct: Math.round((skippedSec / timeBaseSec) * 100),
-              color: "#d97706",
-              bg: "#fffbeb",
-              border: "#fde68a",
-            },
-          ].map((item) => (
-            <div
-              key={item.title}
-              style={{
-                padding: "14px 12px",
-                border: `1px solid ${item.border}`,
-                borderRadius: 10,
-                background: item.bg,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                textAlign: "center",
-                gap: 8,
-              }}
-            >
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: "#0f172a", lineHeight: 1.3, minHeight: 32, display: "flex", alignItems: "center" }}>
-                {item.title}
-              </div>
-              <CircularRing
-                pct={item.pct}
-                color={item.color}
-                size={90}
-                stroke={7}
-                centerText={item.formatted}
-                subText={`${Math.min(100, Math.max(0, item.pct))}%`}
-              />
-              <div style={{ fontSize: 11.5, color: "#475569", fontWeight: 600 }}>{item.avg}</div>
+          <div
+            style={{
+              padding: "20px 22px 14px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-around",
+              flexWrap: "wrap",
+              gap: 18,
+            }}
+          >
+            <TimeDistributionPie
+              correctSec={correctSec}
+              wrongSec={wrongSec}
+              skippedSec={skippedSec}
+              totalFormatted={totalTimeFormatted}
+            />
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 11, minWidth: 205 }}>
+              {[
+                {
+                  label: "Correct Questions",
+                  color: "#16a34a",
+                  time: ta.correctTime?.formatted || "0m 0s",
+                  pct: Math.round((correctSec / timeBaseSec) * 100),
+                  avg: ta.avgCorrectTimeFormatted || "0m 0s",
+                },
+                {
+                  label: "Wrong Questions",
+                  color: "#ef4444",
+                  time: ta.wrongTime?.formatted || "0m 0s",
+                  pct: Math.round((wrongSec / timeBaseSec) * 100),
+                  avg: ta.avgWrongTimeFormatted || "0m 0s",
+                },
+                {
+                  label: "Unattempted Questions",
+                  color: "#f59e0b",
+                  time: ta.skippedTime?.formatted || "0m 0s",
+                  pct: Math.round((skippedSec / timeBaseSec) * 100),
+                  avg: ta.avgSkippedTimeFormatted || "0m 0s",
+                },
+              ].map((slice) => (
+                <div key={slice.label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ width: 11, height: 11, borderRadius: 999, background: slice.color, flexShrink: 0 }} />
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: "#0f172a" }}>{slice.label}</div>
+                      <div style={{ fontSize: 11, color: "#64748b" }}>Avg/Q: {slice.avg}</div>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a" }}>{slice.time}</div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: slice.color }}>
+                      {Math.min(100, Math.max(0, slice.pct))}%
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
+
+          <div
+            style={{
+              margin: "0 16px 14px",
+              padding: "8px 12px",
+              borderRadius: 8,
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              display: "flex",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+              fontSize: 12,
+              color: "#475569",
+              fontWeight: 600,
+            }}
+          >
+            <span>
+              Attempted Time: <strong style={{ color: "#0f172a" }}>{ta.attemptedTime?.formatted || "0m 0s"}</strong>
+            </span>
+            <span>
+              Fast Correct: <strong style={{ color: "#15803d" }}>{ta.fastCorrectCount || 0}</strong> · Overtime:{" "}
+              <strong style={{ color: "#b45309" }}>{ta.overtimeCount || 0}</strong>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -1094,6 +1420,20 @@ export default function ExamAnalysis({
                     })}
                   </div>
                 )}
+
+                {(() => {
+                  const chosenKey = typeof ans.answer_payload === "string" ? ans.answer_payload.trim().toUpperCase() : "";
+                  const wrongMap = q.wrong_answer_explanations && typeof q.wrong_answer_explanations === "object" ? q.wrong_answer_explanations : {};
+                  const specificTrap =
+                    (outcome === "wrong" && chosenKey && wrongMap[chosenKey]) ||
+                    ((outcome === "wrong" || outcome === "skipped") && wrongMap.trap) ||
+                    "";
+                  return specificTrap ? (
+                    <div style={{ background: "#fffbeb", padding: "8px 12px", borderRadius: 6, border: "1px solid #fde68a", fontSize: 12.5, color: "#92400e" }}>
+                      <strong>Common Trap / Note:</strong> {specificTrap}
+                    </div>
+                  ) : null;
+                })()}
 
                 {(q.solution_latex || q.solution_image_signed_url || (Array.isArray(q.solution_images) && q.solution_images.some((i) => i.signed_url))) && (
                   <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: 6, borderLeft: "3px solid #2563eb", fontSize: 13.5 }}>
