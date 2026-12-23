@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { apiLogin, apiSignup, apiMe, apiRefresh, apiLogoutAll } from "./api.js";
+import { apiLogin, apiSignup, apiMe, apiRefresh, apiLogoutAll, API_BASE } from "./api.js";
 
 const Ctx = createContext(null);
 export const useAuth = () => useContext(Ctx);
@@ -77,9 +77,16 @@ export function AuthProvider({ children }) {
           } catch { /* keep the current token; it's still valid until it isn't */ }
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
-        clearCache(); setToken(""); setUser(null);
+        // ONLY evict the session if the server explicitly rejected the token
+        // (revoked, tampered, or expired 401/403). Never log a student out on
+        // network blips, timeouts, or Render cold-starts (502/503).
+        if (err?.status === 401 || err?.status === 403) {
+          clearCache();
+          setToken("");
+          setUser(null);
+        }
       });
 
     return () => { cancelled = true; };
@@ -115,9 +122,18 @@ export function AuthProvider({ children }) {
       setToken(fresh);
     },
     loginOpen, loginMode,
-    openLogin:   () => { setLoginMode("login");  setLoginOpen(true); },
-    openSignup:  () => { setLoginMode("signup"); setLoginOpen(true); },
-    openReset:   () => { setLoginMode("resetOtp");  setLoginOpen(true); },
+    openLogin:   () => {
+      fetch(`${API_BASE}/health`, { method: "GET", keepalive: true }).catch(() => {});
+      setLoginMode("login");  setLoginOpen(true);
+    },
+    openSignup:  () => {
+      fetch(`${API_BASE}/health`, { method: "GET", keepalive: true }).catch(() => {});
+      setLoginMode("signup"); setLoginOpen(true);
+    },
+    openReset:   () => {
+      fetch(`${API_BASE}/health`, { method: "GET", keepalive: true }).catch(() => {});
+      setLoginMode("resetOtp");  setLoginOpen(true);
+    },
     closeLogin:  () => setLoginOpen(false),
     requireAuth: (fn) => (user ? fn?.() : setLoginOpen(true)),
   };

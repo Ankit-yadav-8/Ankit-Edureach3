@@ -1,5 +1,6 @@
 import express from "express";
 import { requireAdmin } from "../middleware/admin.js";
+import Enrollment from "../models/Enrollment.js";
 import Mentor from "../models/Mentor.js";
 import { query, withTransaction } from "../cbt/db.js";
 import { generateAccessCode } from "../cbt/alerts.js";
@@ -1223,21 +1224,53 @@ router.post("/tests/:id/regrade", async (req, res) => {
 // ── Mentor Upload Approval Management ────────────────────────────────────────
 router.get("/mentors", async (_req, res) => {
   try {
-    const mentors = await Mentor.find()
-      .select("name email phone college students active cbtUploadApproved cbtApprovedAt createdAt")
-      .sort({ createdAt: -1 })
-      .lean();
+    const [mentors, enrollments] = await Promise.all([
+      Mentor.find()
+        .select("name email phone college students active cbtUploadApproved cbtApprovedAt createdAt")
+        .sort({ createdAt: -1 })
+        .lean(),
+      Enrollment.find({
+        status: "paid",
+        plan: { $regex: /^mentor-/ },
+        studentId: { $nin: [null, ""] },
+      })
+        .select("studentId name email plan createdAt")
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
+
+    const enrBySid = new Map();
+    const allStudents = [];
+    for (const e of enrollments) {
+      const sid = String(e.studentId || "").trim().toUpperCase();
+      if (!sid || enrBySid.has(sid)) continue;
+      const item = {
+        studentId: sid,
+        name: e.name || sid,
+        email: (e.email || "").toLowerCase(),
+        plan: e.plan || "",
+      };
+      enrBySid.set(sid, item);
+      allStudents.push(item);
+    }
+
     res.json({
-      mentors: mentors.map((m) => ({
-        id: String(m._id),
-        name: m.name,
-        email: m.email,
-        college: m.college,
-        active: m.active,
-        studentsCount: (m.students || []).length,
-        cbtUploadApproved: !!m.cbtUploadApproved,
-        cbtApprovedAt: m.cbtApprovedAt || null,
-      })),
+      mentors: mentors.map((m) => {
+        const sids = (m.students || []).map((s) => String(s || "").trim().toUpperCase()).filter(Boolean);
+        return {
+          id: String(m._id),
+          name: m.name,
+          email: m.email,
+          college: m.college,
+          active: m.active,
+          studentsCount: sids.length,
+          students: sids,
+          studentsList: sids.map((sid) => enrBySid.get(sid) || { studentId: sid, name: sid, email: "", plan: "" }),
+          cbtUploadApproved: !!m.cbtUploadApproved,
+          cbtApprovedAt: m.cbtApprovedAt || null,
+        };
+      }),
+      students: allStudents,
     });
   } catch (e) {
     console.error("[cbtAdmin/mentors]", e.message);

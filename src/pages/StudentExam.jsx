@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -60,9 +60,10 @@ import ExamAnalysis from "../components/CBT/ExamAnalysis.jsx";
 import PostSubmitOverview from "../components/CBT/PostSubmitOverview.jsx";
 import IssueReportModal from "../components/CBT/IssueReportModal.jsx";
 import MathText from "../components/CBT/MathText.jsx";
+import { lazyRetry } from "../utils/lazyRetry.js";
 import "../styles/exam.css";
 
-const PerformanceTrends = lazy(() => import("../components/CBT/PerformanceTrends.jsx"));
+const PerformanceTrends = lazyRetry(() => import("../components/CBT/PerformanceTrends.jsx"));
 
 function isAnswerEmpty(qType, val) {
   if (val === null || val === undefined) return true;
@@ -1549,7 +1550,13 @@ export default function StudentExam() {
               Consistent mock practice with Campus Point builds rank confidence.
             </div>
             <span style={{ display: "inline-block", padding: "4px 12px", borderRadius: 6, background: "#ff693d", color: "#fff", fontSize: 11.5, fontWeight: 800, letterSpacing: "0.02em" }}>
-              JEE 2027
+              {String(profile?.plan || urlPlan || "JEE 2027").toLowerCase().includes("neet")
+                ? (String(profile?.plan || urlPlan).includes("2028") ? "NEET 2028" : "NEET 2027")
+                : String(profile?.plan || urlPlan || "").toLowerCase().includes("foundation")
+                  ? "FOUNDATION"
+                  : String(profile?.plan || urlPlan || "").includes("2028")
+                    ? "JEE 2028"
+                    : "JEE 2027"}
             </span>
           </div>
 

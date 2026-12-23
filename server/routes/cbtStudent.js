@@ -6,6 +6,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requireBatch } from "../middleware/batchGuard.js";
 import { query, withTransaction } from "../cbt/db.js";
 import { sendAdminIssueAlert } from "../cbt/alerts.js";
+import { areBatchPlansCompatible } from "../cbt/batches.js";
 import {
   buildAssetPath,
   createSignedUrl,
@@ -183,10 +184,13 @@ router.get("/tests", async (req, res) => {
       query(
         `SELECT t.*,
                 (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
-                (SELECT COUNT(*)::int FROM cbt_attempts a_cnt WHERE a_cnt.test_id = t.id AND a_cnt.user_id = $1) AS attempts_used,
+                (SELECT COUNT(*)::int FROM cbt_attempts a_cnt
+                 WHERE a_cnt.test_id = t.id AND a_cnt.user_id = $1
+                   AND (a_cnt.student_id = '' OR UPPER(a_cnt.student_id) = UPPER($4))) AS attempts_used,
                 (SELECT COALESCE(SUM(rr.granted_attempts), 0)::int
                  FROM cbt_reattempt_requests rr
-                 WHERE rr.test_id = t.id AND rr.user_id = $1 AND rr.status = 'approved') AS approved_extra_attempts,
+                 WHERE rr.test_id = t.id AND rr.user_id = $1 AND rr.status = 'approved'
+                   AND (rr.student_id = '' OR UPPER(rr.student_id) = UPPER($4))) AS approved_extra_attempts,
                 la.id AS latest_attempt_id,
                 la.attempt_number AS latest_attempt_number,
                 la.status AS latest_attempt_status,
@@ -205,6 +209,7 @@ router.get("/tests", async (req, res) => {
            SELECT a.*
            FROM cbt_attempts a
            WHERE a.test_id = t.id AND a.user_id = $1
+             AND (a.student_id = '' OR UPPER(a.student_id) = UPPER($4))
            ORDER BY a.attempt_number DESC
            LIMIT 1
          ) la ON TRUE
@@ -212,37 +217,44 @@ router.get("/tests", async (req, res) => {
            SELECT r.*
            FROM cbt_reattempt_requests r
            WHERE r.test_id = t.id AND r.user_id = $1
+             AND (r.student_id = '' OR UPPER(r.student_id) = UPPER($4))
            ORDER BY r.created_at DESC
            LIMIT 1
          ) lr ON TRUE
          WHERE t.is_published = TRUE
            AND t.approval_status = 'approved'
-           AND (
-             t.batch_plan = $2
-             OR t.batch_plan = 'all'
-             OR EXISTS (
-               SELECT 1 FROM cbt_test_assignments a
-               WHERE a.test_id = t.id
-                 AND (a.student_id = $4 OR (a.student_email <> '' AND a.student_email = $5))
-             )
+           AND EXISTS (
+             SELECT 1 FROM cbt_test_assignments a
+             WHERE a.test_id = t.id
+               AND UPPER(a.student_id) = UPPER($4)
            )
            AND ($3 = '' OR t.category = $3)
          ORDER BY t.created_at DESC`,
-        [userId, plan, category, studentId, email]
+        [userId, plan, category, studentId]
       ),
       query(
-        `SELECT a.*, t.title AS test_title, t.duration_minutes, t.total_marks, t.exam_mode
+        `SELECT a.*, t.title AS test_title, t.batch_plan AS test_batch_plan, t.duration_minutes, t.total_marks, t.exam_mode
          FROM cbt_test_assignments a
          JOIN cbt_tests t ON t.id = a.test_id
-         WHERE (a.student_id = $1 OR (a.student_email <> '' AND a.student_email = $2))
+         WHERE t.is_published = TRUE
+           AND t.approval_status = 'approved'
+           AND UPPER(a.student_id) = UPPER($1)
          ORDER BY CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END, a.due_at ASC NULLS LAST, a.created_at DESC`,
-        [studentId, email]
+        [studentId]
       ),
     ]);
 
+    // Strict batch isolation: only expose tests uploaded by mentor for THIS batch student ID
+    const visibleTests = testsRes.rows.filter((t) => areBatchPlansCompatible(t.batch_plan, plan));
+    const visibleAssigns = assignRes.rows.filter(
+      (a) =>
+        areBatchPlansCompatible(a.test_batch_plan, plan) &&
+        (!a.batch_plan || areBatchPlansCompatible(a.batch_plan, plan))
+    );
+
     res.json({
       profile,
-      tests: testsRes.rows.map((t) => {
+      tests: visibleTests.map((t) => {
         const attemptsUsed = Number(t.attempts_used || 0);
         const allowedAttempts = DEFAULT_MAX_TEST_ATTEMPTS + Number(t.approved_extra_attempts || 0);
         return {
@@ -253,7 +265,7 @@ router.get("/tests", async (req, res) => {
           test_number: `CP-${String(t.exam_mode || "JEE").toUpperCase().slice(0, 3)}-${String(t.id).slice(0, 6).toUpperCase()}`,
         };
       }),
-      assignments: assignRes.rows,
+      assignments: visibleAssigns,
     });
   } catch (e) {
     console.error("[cbtStudent/tests]", e.message);
@@ -266,7 +278,7 @@ router.get("/tests/:testId/instructions", async (req, res) => {
   try {
     const { testId } = req.params;
     if (!isUuid(testId)) return res.status(400).json({ error: "Invalid test id" });
-    const { userId, studentId, email, plan } = req.batch;
+    const { userId, studentId, plan } = req.batch;
 
     const testRes = await query(
       `SELECT t.*
@@ -274,21 +286,17 @@ router.get("/tests/:testId/instructions", async (req, res) => {
        WHERE t.id = $1
          AND t.is_published = TRUE
          AND t.approval_status = 'approved'
-         AND (
-           t.batch_plan = $2
-           OR t.batch_plan = 'all'
-           OR EXISTS (
-             SELECT 1 FROM cbt_test_assignments a
-             WHERE a.test_id = t.id
-               AND (a.student_id = $3 OR (a.student_email <> '' AND a.student_email = $4))
-           )
+         AND EXISTS (
+           SELECT 1 FROM cbt_test_assignments a
+           WHERE a.test_id = t.id
+             AND UPPER(a.student_id) = UPPER($2)
          )`,
-      [testId, plan, studentId, email]
+      [testId, studentId]
     );
-    if (!testRes.rows.length) {
-      return res.status(404).json({ error: "Approved published test not found for your batch" });
+    const test = testRes.rows.find((t) => areBatchPlansCompatible(t.batch_plan, plan));
+    if (!test) {
+      return res.status(404).json({ error: "This test has not been uploaded to your batch by your mentor yet." });
     }
-    const test = testRes.rows[0];
 
     const [profile, secRes, metaRes, activeAttRes, policyRes, latestReqRes] = await Promise.all([
       getStudentCbtProfile(req.batch),
@@ -459,21 +467,17 @@ router.post("/tests/:testId/start", startCodeLimiter, async (req, res) => {
        WHERE t.id = $1
          AND t.is_published = TRUE
          AND t.approval_status = 'approved'
-         AND (
-           t.batch_plan = $2
-           OR t.batch_plan = 'all'
-           OR EXISTS (
-             SELECT 1 FROM cbt_test_assignments a
-             WHERE a.test_id = t.id
-               AND (a.student_id = $3 OR (a.student_email <> '' AND a.student_email = $4))
-           )
+         AND EXISTS (
+           SELECT 1 FROM cbt_test_assignments a
+           WHERE a.test_id = t.id
+             AND UPPER(a.student_id) = UPPER($2)
          )`,
-      [testId, plan, studentId, email]
+      [testId, studentId]
     );
-    if (!testRes.rows.length) {
-      return res.status(404).json({ error: "Approved published test not found for your batch" });
+    const test = testRes.rows.find((t) => areBatchPlansCompatible(t.batch_plan, plan));
+    if (!test) {
+      return res.status(404).json({ error: "This test has not been uploaded to your batch by your mentor yet." });
     }
-    const test = testRes.rows[0];
 
     const rawQuestions = await fetchTestQuestions(query, testId);
     if (!rawQuestions.length) return res.status(400).json({ error: "This test has no questions yet" });
@@ -595,13 +599,13 @@ router.post("/tests/:testId/start", startCodeLimiter, async (req, res) => {
         attempt = ins.rows[0];
       }
 
-      // Mark any pending assignment as started
+      // Mark any pending assignment as started for THIS batch student ID only
       await client.query(
         `UPDATE cbt_test_assignments
          SET status = 'started'
          WHERE test_id = $1 AND status = 'assigned'
-           AND (student_id = $2 OR (student_email <> '' AND student_email = $3))`,
-        [testId, studentId, email]
+           AND UPPER(student_id) = UPPER($2)`,
+        [testId, studentId]
       );
 
       const savedRes = await client.query(
@@ -1294,8 +1298,8 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
         `UPDATE cbt_test_assignments
          SET status = 'completed'
          WHERE test_id = $1 AND status IN ('assigned', 'started')
-           AND (student_id = $2 OR (student_email <> '' AND student_email = $3))`,
-        [attempt.test_id, studentId, email]
+           AND UPPER(student_id) = UPPER($2)`,
+        [attempt.test_id, studentId]
       );
 
       return {
@@ -1342,15 +1346,20 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
 router.get("/attempts", async (req, res) => {
   try {
     const r = await query(
-      `SELECT a.*, t.title AS test_title, t.category, t.exam_mode, t.avg_score AS test_avg_score, t.top_score AS test_top_score
+      `SELECT a.*, t.title AS test_title, t.batch_plan AS test_batch_plan, t.category, t.exam_mode,
+              t.avg_score AS test_avg_score, t.top_score AS test_top_score
        FROM cbt_attempts a
        JOIN cbt_tests t ON t.id = a.test_id
        WHERE a.user_id = $1
+         AND (a.student_id = '' OR UPPER(a.student_id) = UPPER($2))
        ORDER BY a.started_at DESC
        LIMIT 50`,
-      [req.batch.userId]
+      [req.batch.userId, req.batch.studentId]
     );
-    res.json({ attempts: r.rows });
+    const filtered = r.rows.filter((a) =>
+      areBatchPlansCompatible(a.batch_plan || a.test_batch_plan, req.batch.plan)
+    );
+    res.json({ attempts: filtered });
   } catch (e) {
     console.error("[cbtStudent/attempts]", e.message);
     res.status(500).json({ error: "Failed to load attempts" });
@@ -1577,20 +1586,25 @@ router.patch("/attempts/:attemptId/answers/:questionId/annotate", async (req, re
 // ── 7. Long-Term Topic Mastery & Mistake Notebook Queue ──────────────────────
 router.get("/analytics/overview", async (req, res) => {
   try {
+    const sid = req.batch.studentId || "";
     const [topicsRes, recentTestsRes, notebookSummaryRes] = await Promise.all([
       query(
         `SELECT * FROM cbt_student_topic_stats
          WHERE user_id = $1
+           AND (student_id = '' OR UPPER(student_id) = UPPER($2))
          ORDER BY accuracy_pct ASC, total_questions DESC`,
-        [req.batch.userId]
+        [req.batch.userId, sid]
       ),
       query(
-        `SELECT id, test_id, score, max_marks, accuracy_pct, percentile, submitted_at
-         FROM cbt_attempts
-         WHERE user_id = $1 AND status = 'submitted'
-         ORDER BY submitted_at ASC
+        `SELECT a.id, a.test_id, a.score, a.max_marks, a.accuracy_pct, a.percentile, a.submitted_at,
+                a.batch_plan, t.batch_plan AS test_batch_plan
+         FROM cbt_attempts a
+         JOIN cbt_tests t ON t.id = a.test_id
+         WHERE a.user_id = $1 AND a.status = 'submitted'
+           AND (a.student_id = '' OR UPPER(a.student_id) = UPPER($2))
+         ORDER BY a.submitted_at ASC
          LIMIT 20`,
-        [req.batch.userId]
+        [req.batch.userId, sid]
       ),
       query(
         `SELECT
@@ -1600,14 +1614,19 @@ router.get("/analytics/overview", async (req, res) => {
            COUNT(*) FILTER (WHERE review_status = 'mastered')::int AS mastered,
            COUNT(*) FILTER (WHERE review_status <> 'mastered' AND next_review_at <= NOW())::int AS due_today
          FROM cbt_mistake_notebook
-         WHERE user_id = $1`,
-        [req.batch.userId]
+         WHERE user_id = $1
+           AND (student_id = '' OR UPPER(student_id) = UPPER($2))`,
+        [req.batch.userId, sid]
       ),
     ]);
 
+    const scopedTrend = recentTestsRes.rows.filter((r) =>
+      areBatchPlansCompatible(r.batch_plan || r.test_batch_plan, req.batch.plan)
+    );
+
     res.json({
       topics: topicsRes.rows,
-      scoreTrend: recentTestsRes.rows,
+      scoreTrend: scopedTrend,
       mistakeNotebook: notebookSummaryRes.rows[0] || {
         total: 0,
         pending: 0,
@@ -1633,6 +1652,10 @@ router.get("/mistake-notebook", async (req, res) => {
 
     const where = ["m.user_id = $1"];
     const params = [req.batch.userId];
+    if (req.batch.studentId) {
+      params.push(req.batch.studentId);
+      where.push(`(m.student_id = '' OR UPPER(m.student_id) = UPPER($${params.length}))`);
+    }
 
     if (subject) {
       params.push(subject);
@@ -1867,22 +1890,18 @@ router.post("/tests/:testId/reattempt-request", async (req, res) => {
     const reason = String(req.body?.reason || "Requesting an additional attempt after 3 attempts.").trim().slice(0, 1000);
 
     const testRes = await query(
-      `SELECT id, title FROM cbt_tests t
+      `SELECT id, title, batch_plan FROM cbt_tests t
        WHERE t.id = $1
          AND t.is_published = TRUE
          AND t.approval_status = 'approved'
-         AND (
-           t.batch_plan = $2
-           OR t.batch_plan = 'all'
-           OR EXISTS (
-             SELECT 1 FROM cbt_test_assignments a
-             WHERE a.test_id = t.id
-               AND (a.student_id = $3 OR (a.student_email <> '' AND a.student_email = $4))
-           )
+         AND EXISTS (
+           SELECT 1 FROM cbt_test_assignments a
+           WHERE a.test_id = t.id
+             AND UPPER(a.student_id) = UPPER($2)
          )`,
-      [testId, plan, studentId, email]
+      [testId, studentId]
     );
-    if (!testRes.rows.length) {
+    if (!testRes.rows.some((t) => areBatchPlansCompatible(t.batch_plan, plan))) {
       return res.status(404).json({ error: "Test not found for your batch" });
     }
 

@@ -1,10 +1,26 @@
 import express from "express";
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import Otp from "../models/Otp.js";
 import { sendOtpEmail } from "../utils/mailer.js";
 import { signStudentToken } from "../utils/tokens.js";
 import { trackStudentActiveSession } from "../utils/studentActivity.js";
+
+function hashOtpCode(email, code) {
+  const secret = process.env.JWT_SECRET || "cp-otp-fallback-salt";
+  return "sha256:" + crypto.createHmac("sha256", secret).update(`${String(email).toLowerCase()}:${String(code)}`).digest("hex");
+}
+
+async function verifyOtpHash(email, code, storedHash) {
+  const h = String(storedHash || "");
+  if (h.startsWith("sha256:")) {
+    const expected = Buffer.from(h.slice(7), "hex");
+    const actual = Buffer.from(hashOtpCode(email, code).slice(7), "hex");
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  }
+  return bcrypt.compare(String(code || ""), h);
+}
 
 const router = express.Router();
 const sign = signStudentToken;
@@ -34,14 +50,12 @@ router.post("/send", async (req, res) => {
 
     const code = String(Math.floor(100000 + Math.random() * 900000));
 
-    // Immediately trigger email dispatch while bcrypt & DB run in parallel!
+    // Immediately trigger email dispatch & fast HMAC OTP persistence in parallel!
     const sendP = sendOtpEmail(email, code);
-    const persistP = bcrypt.hash(code, 6).then((codeHash) =>
-      Otp.findOneAndUpdate(
-        { email },
-        { codeHash, name, attempts: 0, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
-      )
+    const persistP = Otp.findOneAndUpdate(
+      { email },
+      { codeHash: hashOtpCode(email, code), name, attempts: 0, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
     );
 
     const [r] = await Promise.all([sendP, persistP]);
@@ -75,7 +89,7 @@ router.post("/verify", async (req, res) => {
       await otp.deleteOne(); 
       return res.status(429).json({ error: "Too many attempts — request a new code" }); 
     }
-    const ok = await bcrypt.compare(code, otp.codeHash);
+    const ok = await verifyOtpHash(email, code, otp.codeHash);
     if (!ok) { 
       otp.attempts++; 
       await otp.save(); 

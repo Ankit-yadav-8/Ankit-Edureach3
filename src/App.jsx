@@ -148,7 +148,9 @@ export default function App() {
   // We limit this to just 3 highly-visited routes to avoid locking the main 
   // thread parsing megabytes of JS and causing scroll jank on the homepage.
   useEffect(() => {
-    clearChunkReloadFlag();
+    // Wait briefly before clearing the stale-chunk reload guard so a lazy route
+    // failing mid-mount never triggers clear -> immediate retry -> error loop.
+    const tFlag = setTimeout(clearChunkReloadFlag, 1500);
     const tPop = setTimeout(() => setMountPopups(true), 8000);
     const preloadTimer = setTimeout(() => {
       const idle = window.requestIdleCallback || ((cb) => cb());
@@ -157,6 +159,7 @@ export default function App() {
       });
     }, 3500);
     return () => {
+      clearTimeout(tFlag);
       clearTimeout(tPop);
       clearTimeout(preloadTimer);
     };

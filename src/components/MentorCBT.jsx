@@ -81,6 +81,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
   // Upload test with code form
   const [codeInput, setCodeInput] = useState("");
   const [selectedSids, setSelectedSids] = useState([]);
+  const [studentFilterQuery, setStudentFilterQuery] = useState("");
   const [note, setNote] = useState("");
   const [uploading, setUploading] = useState(false);
 
@@ -92,7 +93,12 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
   const [reviewDetail, setReviewDetail] = useState(null);
 
   useEffect(() => {
-    setSelectedSids(students.map((s) => s.studentId).filter(Boolean));
+    setSelectedSids((prev) => {
+      const valid = new Set(students.map((s) => s.studentId).filter(Boolean));
+      const kept = prev.filter((id) => valid.has(id));
+      if (kept.length > 0) return kept;
+      return students.length === 1 && students[0]?.studentId ? [students[0].studentId] : [];
+    });
     if (!viewSid && students[0]?.studentId) setViewSid(students[0].studentId);
   }, [students]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -140,6 +146,9 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
     e.preventDefault();
     setMsg({ type: "", text: "" });
     if (!codeInput.trim()) return setMsg({ type: "err", text: "Enter the test upload code given by Admin." });
+    if (students.length > 0 && selectedSids.length === 0) {
+      return setMsg({ type: "err", text: "Please select at least one student to give this test to." });
+    }
     setUploading(true);
     try {
       const res = await apiCbtMentorUploadTestWithCode(token, {
@@ -284,45 +293,117 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
         </div>
 
         {students.length > 0 && (
-          <div style={{ marginTop: 14 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", marginBottom: 7 }}>
-              Assign to Students ({selectedSids.length}/{students.length} selected):
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {students.map((st) => {
-                const checked = selectedSids.includes(st.studentId);
-                return (
-                  <label
-                    key={st.studentId}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "6px 11px",
-                      borderRadius: 7,
-                      border: `1px solid ${checked ? "#93c5fd" : "#e2e8f0"}`,
-                      background: checked ? "#eff6ff" : "#f8fafc",
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      color: "#0f172a",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setSelectedSids((prev) =>
-                          prev.includes(st.studentId)
-                            ? prev.filter((x) => x !== st.studentId)
-                            : [...prev, st.studentId]
+          <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 10, border: "1px solid #e2e8f0", background: "#f8fafc" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 9 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a" }}>
+                Give Test to Which Student? ({selectedSids.length}/{students.length} selected)
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  style={{ ...BTN, padding: "4px 10px", fontSize: 11.5 }}
+                  onClick={() => setSelectedSids(students.map((s) => s.studentId).filter(Boolean))}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  style={{ ...BTN, padding: "4px 10px", fontSize: 11.5 }}
+                  onClick={() => setSelectedSids([])}
+                >
+                  Clear
+                </button>
+                {Array.from(new Set(students.map((s) => s.batchLabel || s.plan).filter(Boolean))).length > 1 &&
+                  Array.from(new Set(students.map((s) => s.batchLabel || s.plan).filter(Boolean))).map((bLabel) => (
+                    <button
+                      key={bLabel}
+                      type="button"
+                      style={{ ...BTN, padding: "4px 10px", fontSize: 11.5, borderColor: "#bfdbfe", color: "#1d4ed8" }}
+                      onClick={() =>
+                        setSelectedSids(
+                          students.filter((s) => (s.batchLabel || s.plan) === bLabel).map((s) => s.studentId)
                         )
                       }
-                    />
-                    {st.name} ({st.studentId})
-                  </label>
-                );
-              })}
+                    >
+                      Only {bLabel}
+                    </button>
+                  ))}
+              </div>
+            </div>
+
+            {students.length > 4 && (
+              <input
+                type="text"
+                placeholder="Search student by name, ID, or batch..."
+                value={studentFilterQuery}
+                onChange={(e) => setStudentFilterQuery(e.target.value)}
+                style={{ ...INPUT, marginBottom: 9, padding: "7px 11px", fontSize: 12.5 }}
+              />
+            )}
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {students
+                .filter((st) => {
+                  const q = studentFilterQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return `${st.name} ${st.studentId} ${st.batchLabel || ""} ${st.plan || ""}`
+                    .toLowerCase()
+                    .includes(q);
+                })
+                .map((st) => {
+                  const checked = selectedSids.includes(st.studentId);
+                  const batchTag =
+                    st.batchLabel ||
+                    (st.plan ? String(st.plan).replace(/^mentor-|-6m$|-intl$/g, "").toUpperCase() : "");
+                  return (
+                    <label
+                      key={st.studentId}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 7,
+                        padding: "7px 11px",
+                        borderRadius: 8,
+                        border: `1.5px solid ${checked ? "#2563eb" : "#cbd5e1"}`,
+                        background: checked ? "#eff6ff" : "#ffffff",
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        color: "#0f172a",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setSelectedSids((prev) =>
+                            prev.includes(st.studentId)
+                              ? prev.filter((x) => x !== st.studentId)
+                              : [...prev, st.studentId]
+                          )
+                        }
+                      />
+                      <span>{st.name}</span>
+                      <span style={{ fontSize: 11.5, color: "#475569", fontFamily: "monospace" }}>
+                        ({st.studentId})
+                      </span>
+                      {batchTag && (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            padding: "2px 6px",
+                            borderRadius: 999,
+                            background: batchTag.toLowerCase().includes("neet") ? "#fef3c7" : "#dbeafe",
+                            color: batchTag.toLowerCase().includes("neet") ? "#92400e" : "#1e40af",
+                          }}
+                        >
+                          {batchTag}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
             </div>
           </div>
         )}

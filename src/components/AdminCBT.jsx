@@ -94,9 +94,11 @@ const BTN = {
 
 const BATCH_PLANS = [
   { value: "mentor-jee-2027", label: "JEE 2027 Mentorship" },
-  { value: "mentor-jee-2027-jan", label: "JEE Main Jan 2027 Support" },
-  { value: "mentor-jee-2026", label: "JEE 2026 Mentorship" },
-  { value: "mentor-neet", label: "NEET Mentorship" },
+  { value: "mentor-jee-2027-call", label: "JEE 2027 Call & WhatsApp Support" },
+  { value: "mentor-jee-2028", label: "JEE 2028 Mentorship (2-Year)" },
+  { value: "mentor-neet-2027", label: "NEET 2027 Mentorship" },
+  { value: "mentor-neet-2028", label: "NEET 2028 Mentorship (2-Year)" },
+  { value: "mentor-foundation", label: "Foundation Mentorship (Class 9–10)" },
   { value: "all", label: "All Mentorship Batches" },
 ];
 
@@ -2145,7 +2147,7 @@ export default function AdminCBT({ adminToken }) {
                               <KeyRound size={15} color="#1d4ed8" /> Mentor Approval &amp; Confidential Test Code Release
                             </div>
                             <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>
-                              Approve a mentor&apos;s upload permission and generate a test code directly here. The mentor enters this code to release the test to students, and students use the same code to start.
+                              Approve a mentor&apos;s upload permission and generate a test code for that mentor. The mentor picks which students receive the test and shares the code with them to start.
                             </div>
                           </div>
                         </div>
@@ -2156,7 +2158,7 @@ export default function AdminCBT({ adminToken }) {
                             <select
                               style={INPUT}
                               value={inlineCodeForm.mentor_id}
-                              onChange={(e) => setInlineCodeForm((prev) => ({ ...prev, mentor_id: e.target.value }))}
+                              onChange={(e) => setInlineCodeForm((prev) => ({ ...prev, mentor_id: e.target.value, student_id: "" }))}
                             >
                               <option value="">Any Approved Mentor</option>
                               {mentors.map((m) => (
@@ -2915,14 +2917,10 @@ export default function AdminCBT({ adminToken }) {
               </div>
               <div>
                 <label style={{ fontSize: 11.5, fontWeight: 700 }}>Assign to Mentor</label>
-                <select style={INPUT} value={codeForm.mentor_id} onChange={(e) => setCodeForm({ ...codeForm, mentor_id: e.target.value })}>
+                <select style={INPUT} value={codeForm.mentor_id} onChange={(e) => setCodeForm({ ...codeForm, mentor_id: e.target.value, student_id: "" })}>
                   <option value="">Any Approved Mentor</option>
                   {mentors.map((m) => <option key={m.id} value={m.id}>{m.name} {m.cbtUploadApproved ? "✓" : "(Unapproved)"}</option>)}
                 </select>
-              </div>
-              <div>
-                <label style={{ fontSize: 11.5, fontWeight: 700 }}>Student ID (Optional)</label>
-                <input style={INPUT} placeholder="Blank = Any mentee" value={codeForm.student_id} onChange={(e) => setCodeForm({ ...codeForm, student_id: e.target.value.toUpperCase() })} />
               </div>
               <div>
                 <label style={{ fontSize: 11.5, fontWeight: 700 }}>Custom Code (Optional)</label>

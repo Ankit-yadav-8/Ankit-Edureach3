@@ -16,7 +16,7 @@ import MentorCBT from "../components/MentorCBT.jsx";
 import {
   apiMentorLogin, apiMentorMe, apiMentorSetPassword, apiMentorStudents,
   apiMentorStudentProgress, apiMentorStudentTests, apiMentorStudentTasks,
-  apiMentorSetStudentTasks, apiMentorStudentsOverview, apiMentorSetStudentSession,
+  apiMentorSetStudentTasks, apiMentorStudentsOverview,
 } from "../auth/api.js";
 
 const ACCENT = "#FF693D";
@@ -802,23 +802,6 @@ export default function MentorDashboard() {
       const { tasks } = await apiMentorSetStudentTasks(token, activeId, texts);
       setReport((r) => ({ ...r, tasks }));
       return tasks;
-    },
-    [token, activeId]
-  );
-
-  const saveSession = useCallback(
-    async (sessionData) => {
-      if (!token || !activeId) return;
-      try {
-        await apiMentorSetStudentSession(token, activeId, sessionData);
-      } catch (e) {
-        console.warn("apiMentorSetStudentSession fallback to local", e?.message);
-      }
-      try {
-        localStorage.setItem(`cp:mentorSession:${activeId.toUpperCase()}`, JSON.stringify(sessionData));
-        window.dispatchEvent(new CustomEvent("cp:sessionUpdated", { detail: { studentId: activeId, session: sessionData } }));
-      } catch {}
-      return sessionData;
     },
     [token, activeId]
   );
@@ -1757,7 +1740,6 @@ export default function MentorDashboard() {
                     studentId={activeId}
                     student={activeStudent}
                     token={token}
-                    onSaveSession={saveSession}
                     onOpenEmail={() => openEmailForStudent(activeId)}
                   />
                 )}

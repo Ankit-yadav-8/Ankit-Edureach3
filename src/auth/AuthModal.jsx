@@ -5,7 +5,7 @@ import {
   Loader2, Eye, EyeOff, ChevronDown, Shield, Check,
 } from "lucide-react";
 import { useAuth } from "./AuthContext.jsx";
-import { apiForgot, apiReset, apiSendOtp, apiVerifyOtp, apiVerifyResetOtp } from "./api.js";
+import { apiForgot, apiReset, apiSendOtp, apiVerifyOtp, apiVerifyResetOtp, API_BASE } from "./api.js";
 
 /* ── constants ──────────────────────────────────────────────── */
 const OR = "#FF693D";
@@ -484,6 +484,8 @@ export default function AuthModal() {
 
   useEffect(() => {
     if (!loginOpen) return;
+    // Wake Render backend immediately when modal opens while user types
+    fetch(`${API_BASE}/health`, { method: "GET", keepalive: true }).catch(() => {});
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -668,7 +670,7 @@ export default function AuthModal() {
       setBanner({ type: "ok", text: r.message || "A reset link has been sent to your email." });
       if (r.devOtp) set("resetOtp", r.devOtp);
       clearNavTimer();
-      navTimerRef.current = setTimeout(() => go("resetOtp", true), 1200);
+      navTimerRef.current = setTimeout(() => go("resetOtp", true), 400);
     }
   }, "forgot");
 
@@ -678,7 +680,7 @@ export default function AuthModal() {
       setBanner({ type: "ok", text: r.message || "OTP verified! Check your email for the verification token." });
       if (r.devToken) set("verificationToken", r.devToken);
       clearNavTimer();
-      navTimerRef.current = setTimeout(() => go("resetVerify", true), 1200);
+      navTimerRef.current = setTimeout(() => go("resetVerify", true), 400);
     }
   }, "resetOtp");
 

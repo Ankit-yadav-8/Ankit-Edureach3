@@ -7,13 +7,12 @@ import {
   ShieldCheck, ArrowRight, Users, BarChart3, Rocket, Zap, Crosshair, Timer,
   ListChecks, Lock, Loader2, RotateCw, Pencil, Trash2, CalendarDays, Brain,
   BookOpen, Minus, Trophy, Send, Lightbulb, Hourglass, AlertCircle,
-  Video, ExternalLink,
   Menu, X, PanelLeftClose, PanelLeftOpen, LogOut, LayoutDashboard, Layers, Award, ClipboardList
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import {
   apiMyEnrollments, apiSendOtp, apiVerifyOtp, apiLogin, apiSendParentReport,
-  apiMyMentorTasks, apiMyMentor, apiMySession, apiGetProgress, apiSaveProgress,
+  apiMyMentorTasks, apiMyMentor, apiGetProgress, apiSaveProgress,
 } from "../auth/api.js";
 import Community from "../components/mentorship/Community.jsx";
 import { Trend, Gauge, CenterDonut, DonutLegend, Bars } from "../components/Charts.jsx";
@@ -392,7 +391,7 @@ function OtpGate({ email, name, onVerified }) {
    ════════════════════════════════════════════════════════════════ */
 function DashboardBody({ urlPlan = "" }) {
   const { user, token, logout } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const emailKey = (user?.email || "guest").toLowerCase();
@@ -474,22 +473,6 @@ function DashboardBody({ urlPlan = "" }) {
   const [mentorTasks, setMentorTasks] = useState([]);
   // The mentor assigned to this student ID - { name, college } - for the header.
   const [mentor, setMentor] = useState(null);
-  // 1-on-1 session info (updated by mentor from mentor dashboard)
-  const [session, setSession] = useState(() => {
-    try {
-      const sid = identity.studentId || "CP-2026-00002";
-      const cached =
-        localStorage.getItem(`cp:mentorSession:${sid.toUpperCase()}`) ||
-        localStorage.getItem("cp:mentorSession:ACTIVE");
-      if (cached) return JSON.parse(cached);
-    } catch {}
-    return {
-      meetLink: "https://meet.google.com/cp-mentor-live",
-      topic: "Physics Strategy & Mock Test Analysis",
-      time: "6:00 PM – 6:45 PM",
-      dateLabel: "Tomorrow",
-    };
-  });
   // True once this batch's data has been pulled from the server, so the save
   // effect won't overwrite the server with local seed data before it loads.
   const [progressLoaded, setProgressLoaded] = useState(false);
@@ -544,54 +527,6 @@ function DashboardBody({ urlPlan = "" }) {
       .catch(() => { if (alive) setMentor(null); });
     return () => { alive = false; };
   }, [token, identity.studentId]);
-
-  // Sync 1-on-1 session info scheduled by the mentor
-  useEffect(() => {
-    const sid = identity.studentId;
-    if (token && sid) {
-      apiMySession(token, sid)
-        .then((res) => {
-          if (res?.session) {
-            setSession((prev) => ({ ...prev, ...res.session }));
-            try {
-              localStorage.setItem(`cp:mentorSession:${sid.toUpperCase()}`, JSON.stringify(res.session));
-            } catch {}
-          }
-        })
-        .catch(() => {});
-    }
-
-    const handleSessionUpdate = (e) => {
-      if (e.detail?.session) {
-        setSession((prev) => ({ ...prev, ...e.detail.session }));
-      }
-    };
-    const handleStorage = (e) => {
-      if (e.key && e.key.startsWith("cp:mentorSession") && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (parsed) setSession((prev) => ({ ...prev, ...parsed }));
-        } catch {}
-      }
-    };
-    window.addEventListener("cp:sessionUpdated", handleSessionUpdate);
-    window.addEventListener("storage", handleStorage);
-    return () => {
-      window.removeEventListener("cp:sessionUpdated", handleSessionUpdate);
-      window.removeEventListener("storage", handleStorage);
-    };
-  }, [token, identity.studentId]);
-
-  const openMeetingRoom = () => {
-    const link = session?.meetLink ? session.meetLink.trim() : "";
-    if (link && (link.startsWith("http://") || link.startsWith("https://"))) {
-      window.open(link, "_blank", "noopener,noreferrer");
-    } else if (link) {
-      window.open(`https://${link}`, "_blank", "noopener,noreferrer");
-    } else {
-      window.open("https://meet.google.com/new", "_blank", "noopener,noreferrer");
-    }
-  };
 
   // Cross-device sync - LOAD this batch's saved study data from the server so
   // every device shows the same logs/tests/backlog/tasks. The server copy wins
@@ -1232,6 +1167,15 @@ function DashboardBody({ urlPlan = "" }) {
     return validIds.includes(fromUrl) ? fromUrl : "overview";
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Sync activeTab when user presses Browser Back/Forward across dashboard tabs
+  useEffect(() => {
+    const fromUrl = searchParams.get("tab");
+    const validIds = ["overview", "tracking", "analysis", "backlog", "mentor", "community", "reports"];
+    const nextTab = validIds.includes(fromUrl) ? fromUrl : "overview";
+    setActiveTab(nextTab);
+  }, [searchParams]);
+
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
       return localStorage.getItem("student_console_sidebar_collapsed") === "true";
@@ -1251,16 +1195,17 @@ function DashboardBody({ urlPlan = "" }) {
   };
 
   const handleTabChange = useCallback((tabId) => {
-    setActiveTab(tabId);
+    setActiveTab((prev) => (prev === tabId ? prev : tabId));
     setMobileMenuOpen(false);
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set("tab", tabId);
-      window.history.replaceState(null, "", url.toString());
-    } catch {}
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextParams.get("tab") !== tabId) {
+      if (tabId === "overview") nextParams.delete("tab");
+      else nextParams.set("tab", tabId);
+      setSearchParams(nextParams);
+    }
     const mainScroll = document.querySelector(".student-main-scroll");
     if (mainScroll) mainScroll.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
+  }, [searchParams, setSearchParams]);
 
   const tabMap = {
     "live-tracking": "tracking",
@@ -1287,11 +1232,11 @@ function DashboardBody({ urlPlan = "" }) {
   };
 
   const NAV_ITEMS = [
-    { id: "overview", label: "Console Overview", icon: LayoutDashboard, desc: "Welcome, quick stats, 1-on-1 session & highlights" },
+    { id: "overview", label: "Console Overview", icon: LayoutDashboard, desc: "Welcome, quick stats & highlights" },
     { id: "tracking", label: "Live Study Log", icon: Clock, desc: "Daily hours per subject, tasks & habit streak" },
     { id: "analysis", label: "Subject & Test Analysis", icon: TrendingUp, desc: "Hours breakdown, mock tests & predicted rank" },
     { id: "backlog", label: "Backlog Clearing", icon: Layers, desc: "Chapter sprint targets & strength ratings" },
-    { id: "mentor", label: "Mentor & Fix-List", icon: ClipboardList, desc: "Tasks assigned by your mentor & 1-on-1 calls" },
+    { id: "mentor", label: "Mentor & Fix-List", icon: ClipboardList, desc: "Tasks assigned by your mentor & feedback" },
     { id: "community", label: "Batch Community", icon: Users, desc: "Doubt feed, solutions & peer discussions" },
     { id: "reports", label: "Daily & Weekly Reports", icon: Mail, desc: "Previous day's report (10 AM) & weekly booklet" },
     { id: "cbt", label: "CBT Test Portal", icon: Award, desc: "Attend NTA mock tests, Mistake Notebook & analytics", route: "/cbt" },
@@ -1785,9 +1730,10 @@ function DashboardBody({ urlPlan = "" }) {
                     key={item.id}
                     onClick={() => {
                       if (item.route) {
-                        navigate(`${item.route}${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
+                        const targetPlan = selectedPlan || urlPlan;
+                        navigate(`${item.route}${targetPlan ? `?plan=${encodeURIComponent(targetPlan)}` : ""}`);
                       } else {
-                        setActiveTab(item.id);
+                        handleTabChange(item.id);
                       }
                     }}
                     title={item.label}
@@ -1917,9 +1863,10 @@ function DashboardBody({ urlPlan = "" }) {
                     key={item.id}
                     onClick={() => {
                       if (item.route) {
-                        navigate(`${item.route}${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`);
+                        const targetPlan = selectedPlan || urlPlan;
+                        navigate(`${item.route}${targetPlan ? `?plan=${encodeURIComponent(targetPlan)}` : ""}`);
                       } else {
-                        setActiveTab(item.id);
+                        handleTabChange(item.id);
                       }
                       setMobileMenuOpen(false);
                     }}
@@ -2180,7 +2127,10 @@ function DashboardBody({ urlPlan = "" }) {
                           <span>Add Mock Test</span>
                         </button>
                         <button
-                          onClick={() => navigate(`/cbt${urlPlan ? `?plan=${encodeURIComponent(urlPlan)}` : ""}`)}
+                          onClick={() => {
+                            const targetPlan = selectedPlan || urlPlan;
+                            navigate(`/cbt${targetPlan ? `?plan=${encodeURIComponent(targetPlan)}` : ""}`);
+                          }}
                           style={{
                             background: "#1d4ed8",
                             color: "#fff",
@@ -2245,85 +2195,6 @@ function DashboardBody({ urlPlan = "" }) {
                     )}
                   </div>
                 </div>
-
-                {/* 1-on-1 Mentor Session Card */}
-                {session?.meetLink && (
-                  <div
-                    style={{
-                      background: "#ffffff",
-                      borderRadius: 12,
-                      border: "1px solid rgba(255,105,61,0.2)",
-                      padding: "12px 16px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 16,
-                      boxShadow: "0 4px 14px -6px rgba(255,105,61,0.15)",
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 220, flex: 1 }}>
-                      <div
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 10,
-                          background: "linear-gradient(135deg, #FF693D 0%, #ea580c 100%)",
-                          display: "grid",
-                          placeItems: "center",
-                          color: "#fff",
-                          flexShrink: 0,
-                          boxShadow: "0 2px 8px rgba(255,105,61,0.2)",
-                        }}
-                      >
-                        <Video size={16} />
-                      </div>
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <span style={{ fontSize: 9, fontWeight: 700, color: "#FF693D", textTransform: "uppercase", letterSpacing: 0.4 }}>
-                            1-on-1 Mentor Session
-                          </span>
-                          {session.dateLabel && (
-                            <span style={{ fontSize: 10, fontWeight: 700, background: "#fff7ed", color: "#ea580c", padding: "1px 6px", borderRadius: 4, border: "1px solid #fed7aa" }}>
-                              {session.dateLabel}
-                            </span>
-                          )}
-                          {session.time && <span style={{ fontSize: 11, color: "#64748b" }}>• {session.time}</span>}
-                        </div>
-                        <div style={{ fontSize: 11.5, fontWeight: 600, color: "#0f172a", marginTop: 1 }}>
-                          {session.topic || "Physics Strategy & Mock Test Analysis"}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={openMeetingRoom}
-                      style={{
-                        background: "linear-gradient(135deg, #FF693D 0%, #ea580c 100%)",
-                        color: "#ffffff",
-                        border: "none",
-                        padding: "6px 12px",
-                        borderRadius: 50,
-                        fontFamily: INTER,
-                        fontWeight: 700,
-                        fontSize: 10.5,
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 7,
-                        whiteSpace: "nowrap",
-                        boxShadow: "0 4px 14px rgba(255,105,61,0.35)",
-                        transition: "transform 0.15s ease",
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.transform = "scale(1.03)"; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
-                    >
-                      <Video size={15} />
-                      <span>Join Google Meet</span>
-                      <ExternalLink size={13} />
-                    </button>
-                  </div>
-                )}
 
                 {/* Key Stats Row (4 Cards) */}
                 <div
@@ -2501,7 +2372,14 @@ function DashboardBody({ urlPlan = "" }) {
                       return (
                         <button
                           key={item.id}
-                          onClick={() => handleTabChange(item.id)}
+                          onClick={() => {
+                            if (item.route) {
+                              const targetPlan = selectedPlan || urlPlan;
+                              navigate(`${item.route}${targetPlan ? `?plan=${encodeURIComponent(targetPlan)}` : ""}`);
+                            } else {
+                              handleTabChange(item.id);
+                            }
+                          }}
                           style={{
                             textAlign: "left",
                             background: "#ffffff",

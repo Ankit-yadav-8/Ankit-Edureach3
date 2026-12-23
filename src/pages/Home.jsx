@@ -2,23 +2,24 @@
    Hero → tools → branch catalog → rank-to-cutoff → branch vs college →
    plans → explore/premium colleges → admission timeline → FAQ. News, the
    application radar and top-colleges blocks now live on dedicated pages. */
-import React, { lazy, Suspense } from "react";
+import React, { Suspense } from "react";
 import Seo from "../components/Seo.jsx";
 import Hero from "../components/home/Hero.jsx";
 import Defer from "../components/Defer.jsx";
+import { lazyRetry } from "../utils/lazyRetry.js";
 
-const MentorshipBanner = lazy(() => import("../components/home/MentorshipBanner.jsx"));
-const ToolsGrid = lazy(() => import("../components/home/ToolsGrid.jsx"));
+const MentorshipBanner = lazyRetry(() => import("../components/home/MentorshipBanner.jsx"));
+const ToolsGrid = lazyRetry(() => import("../components/home/ToolsGrid.jsx"));
 
-const BranchCatalog = lazy(() => import("../components/home/BranchCatalog.jsx"));
-const AdvancedPredictorHome = lazy(() => import("../components/home/AdvancedPredictorHome.jsx"));
-const CollegeReviews = lazy(() => import("../components/home/CollegeReviews.jsx"));
-const BranchVsCollege = lazy(() => import("../components/home/BranchVsCollege.jsx"));
-const PlansSection = lazy(() => import("../components/home/PlansSection.jsx"));
-const ExploreColleges = lazy(() => import("../components/home/ExploreColleges.jsx"));
-const PremiumColleges = lazy(() => import("../components/home/PremiumColleges.jsx"));
-const AdmissionTimeline = lazy(() => import("../components/home/AdmissionTimeline.jsx"));
-const FaqSection = lazy(() => import("../components/home/FaqSection.jsx"));
+const BranchCatalog = lazyRetry(() => import("../components/home/BranchCatalog.jsx"));
+const AdvancedPredictorHome = lazyRetry(() => import("../components/home/AdvancedPredictorHome.jsx"));
+const CollegeReviews = lazyRetry(() => import("../components/home/CollegeReviews.jsx"));
+const BranchVsCollege = lazyRetry(() => import("../components/home/BranchVsCollege.jsx"));
+const PlansSection = lazyRetry(() => import("../components/home/PlansSection.jsx"));
+const ExploreColleges = lazyRetry(() => import("../components/home/ExploreColleges.jsx"));
+const PremiumColleges = lazyRetry(() => import("../components/home/PremiumColleges.jsx"));
+const AdmissionTimeline = lazyRetry(() => import("../components/home/AdmissionTimeline.jsx"));
+const FaqSection = lazyRetry(() => import("../components/home/FaqSection.jsx"));
 
 export default function Home({ onSearch }) {
   const jsonLd = {

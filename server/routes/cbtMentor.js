@@ -6,6 +6,7 @@ import {
 } from "../middleware/mentor.js";
 import { query, withTransaction } from "../cbt/db.js";
 import { generateAccessCode } from "../cbt/alerts.js";
+import { areBatchPlansCompatible } from "../cbt/batches.js";
 import { formatDurationParts } from "../cbt/evaluator.js";
 import {
   buildAssetPath,
@@ -386,9 +387,14 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
 
     const mentorId = String(req.mentor._id);
     const mentorName = String(req.mentor.name || "Mentor");
-    const requestedSids = Array.isArray(req.body?.student_ids)
+    const hasExplicitSelection = Array.isArray(req.body?.student_ids);
+    const requestedSids = hasExplicitSelection
       ? req.body.student_ids.map((s) => String(s).trim().toUpperCase()).filter(Boolean)
       : (req.mentor.students || []).map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+
+    if (hasExplicitSelection && requestedSids.length === 0) {
+      return res.status(400).json({ error: "Please select at least one student to give this test to." });
+    }
 
     const resolvedStudents = [];
     for (const sid of requestedSids) {
@@ -398,7 +404,7 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
 
     const out = await withTransaction(async (client) => {
       const codeRes = await client.query(
-        `SELECT c.*, t.title AS test_title, t.duration_minutes, t.total_marks
+        `SELECT c.*, t.title AS test_title, t.batch_plan AS test_batch_plan, t.duration_minutes, t.total_marks
          FROM cbt_test_codes c
          JOIN cbt_tests t ON t.id = c.test_id
          WHERE UPPER(c.code) = $1
@@ -432,6 +438,7 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
       );
 
       let assignedCount = 0;
+      const skippedBatches = new Set();
       const dueAt = req.body?.due_at ? new Date(req.body.due_at) : null;
       const note = String(req.body?.note || `Assigned by Mentor ${mentorName}. Ask your mentor for the test access code.`).slice(0, 1000);
 
@@ -439,8 +446,12 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
         if (codeRow.student_id && codeRow.student_id.toUpperCase() !== enr.studentId.toUpperCase()) {
           continue;
         }
+        if (!areBatchPlansCompatible(codeRow.test_batch_plan, enr.plan)) {
+          skippedBatches.add(enr.plan);
+          continue;
+        }
         const existingAssign = await client.query(
-          `SELECT id FROM cbt_test_assignments WHERE test_id = $1 AND student_id = $2`,
+          `SELECT id FROM cbt_test_assignments WHERE test_id = $1 AND UPPER(student_id) = UPPER($2)`,
           [codeRow.test_id, enr.studentId]
         );
         if (!existingAssign.rows.length) {
@@ -454,11 +465,24 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
         }
       }
 
+      if (assignedCount === 0 && skippedBatches.size > 0 && resolvedStudents.length > 0) {
+        return {
+          batchMismatch: true,
+          testBatchPlan: codeRow.test_batch_plan,
+          skippedBatches: Array.from(skippedBatches),
+        };
+      }
+
       return { code: updCode.rows[0], testTitle: codeRow.test_title, assignedCount };
     });
 
     if (!out) {
       return res.status(404).json({ error: "Invalid, expired, or unassigned mentor test code." });
+    }
+    if (out.batchMismatch) {
+      return res.status(400).json({
+        error: `This test belongs to batch "${out.testBatchPlan}", so it was not assigned to students in ${out.skippedBatches.join(", ")}.`,
+      });
     }
     res.json(out);
   } catch (e) {
@@ -539,7 +563,8 @@ router.get("/students/:studentId/overview", async (req, res) => {
                 a.skipped_count, a.time_spent_seconds, a.submitted_at, a.mentor_feedback, a.reviewed_at
          FROM cbt_attempts a
          JOIN cbt_tests t ON t.id = a.test_id
-         WHERE a.status = 'submitted' AND (a.student_id = $1 OR a.student_email = $2)
+         WHERE a.status = 'submitted'
+           AND (UPPER(a.student_id) = UPPER($1) OR (a.student_id = '' AND a.student_email = $2))
          ORDER BY a.submitted_at DESC
          LIMIT 25`,
         [sid, studentEmail]
@@ -562,10 +587,10 @@ router.get("/students/:studentId/overview", async (req, res) => {
         `SELECT a.*, t.title AS test_title, t.exam_mode, t.total_marks
          FROM cbt_test_assignments a
          JOIN cbt_tests t ON t.id = a.test_id
-         WHERE a.student_id = $1 OR a.student_email = $2
+         WHERE UPPER(a.student_id) = UPPER($1)
          ORDER BY a.created_at DESC
          LIMIT 20`,
-        [sid, studentEmail]
+        [sid]
       ),
     ]);
 
@@ -664,10 +689,15 @@ router.post("/students/:studentId/assign", async (req, res) => {
     if (!isUuid(test_id)) return res.status(400).json({ error: "Valid test_id is required" });
 
     const testCheck = await query(
-      `SELECT id FROM cbt_tests WHERE id = $1 AND is_published = TRUE AND approval_status = 'approved'`,
+      `SELECT id, batch_plan FROM cbt_tests WHERE id = $1 AND is_published = TRUE AND approval_status = 'approved'`,
       [test_id]
     );
     if (!testCheck.rows.length) return res.status(404).json({ error: "Approved published test not found" });
+    if (!areBatchPlansCompatible(testCheck.rows[0].batch_plan, enr.plan)) {
+      return res.status(400).json({
+        error: `This test is configured for batch "${testCheck.rows[0].batch_plan}" and cannot be assigned to a student in "${enr.plan}".`,
+      });
+    }
 
     const ins = await query(
       `INSERT INTO cbt_test_assignments
