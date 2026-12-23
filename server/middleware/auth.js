@@ -39,10 +39,13 @@ function readToken(token) {
  * existing userbase isn't logged out — but the moment such an account bumps its
  * version (reset/logout-all), those old tokens stop working too.
  */
-async function notRevoked(payload) {
-  const user = await User.findById(payload.id).select("tokenVersion").lean();
-  if (!user) return false;
-  return (user.tokenVersion || 0) === (payload.v || 0);
+async function verifySessionUser(payload) {
+  const user = await User.findById(payload.id)
+    .select("tokenVersion name email phone region coaching homeState studentClass photoPath lastLogin createdAt")
+    .lean();
+  if (!user) return null;
+  if ((user.tokenVersion || 0) !== (payload.v || 0)) return null;
+  return user;
 }
 
 export async function requireAuth(req, res, next) {
@@ -59,9 +62,11 @@ export async function requireAuth(req, res, next) {
     }
   }
   try {
-    if (!(await notRevoked(payload))) {
+    const authUser = await verifySessionUser(payload);
+    if (!authUser) {
       return res.status(401).json({ error: "Session ended, please sign in again" });
     }
+    req.authUser = authUser;
   } catch (e) {
     console.error("[auth/revocation-check]", e.message);
     return res.status(503).json({ error: "Could not verify session, try again" });
@@ -77,7 +82,13 @@ export async function requireAuth(req, res, next) {
 export async function optionalAuth(req, _res, next) {
   const payload = readToken(bearer(req));
   if (payload) {
-    try { if (await notRevoked(payload)) req.user = payload; }
+    try {
+      const authUser = await verifySessionUser(payload);
+      if (authUser) {
+        req.user = payload;
+        req.authUser = authUser;
+      }
+    }
     catch { /* a revocation lookup failure must not break a logged-out-capable route */ }
   }
   next();

@@ -540,6 +540,63 @@ router.post("/parent-report", requireAuth, async (req, res) => {
 // them into the weekly parent report.
 // ─────────────────────────────────────────────────────────────────────────────
 
+router.get("/my-tasks", requireAuth, async (req, res) => {
+  try {
+    const user = req.authUser || await User.findById(req.user.id).select("email").lean();
+    const email = (user?.email || "").toLowerCase();
+    const studentId = String(req.query.studentId || "").trim().toUpperCase();
+    if (!email || !studentId) return res.json({ tasks: [] });
+    const owns = await Enrollment.exists({ studentId, email, status: "paid" });
+    if (!owns) return res.json({ tasks: [] });
+    const doc = await MentorTask.findOne({ studentId }).select("tasks").lean();
+    res.json({ tasks: doc?.tasks || [] });
+  } catch (e) {
+    console.error("[mentorship/my-tasks]", e.message);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+router.get("/my-mentor", requireAuth, async (req, res) => {
+  try {
+    const user = req.authUser || await User.findById(req.user.id).select("email").lean();
+    const email = (user?.email || "").toLowerCase();
+    let studentId = String(req.query.studentId || "").trim().toUpperCase();
+    if (!email) return res.json({ mentor: null });
+
+    let enr = null;
+    if (studentId) {
+      enr = await Enrollment.findOne({ studentId, email, status: "paid" }).select("studentId").lean();
+    }
+    if (!enr) {
+      enr = await Enrollment.findOne({ email, status: "paid", plan: { $gte: "mentor-", $lt: "mentor." } })
+        .sort({ createdAt: -1 })
+        .select("studentId")
+        .lean();
+    }
+    if (!enr) return res.json({ mentor: null });
+    studentId = String(enr.studentId || studentId).trim().toUpperCase();
+    if (!studentId) return res.json({ mentor: null });
+
+    const [mentorDoc, taskDoc] = await Promise.all([
+      Mentor.findOne({
+        students: { $in: [studentId, studentId.toLowerCase()] },
+        active: true,
+      }).select("name college").lean(),
+      MentorTask.findOne({ studentId }).select("assignedByName").lean(),
+    ]);
+
+    let mentor = mentorDoc;
+    if (!mentor && taskDoc?.assignedByName) {
+      mentor = { name: taskDoc.assignedByName, college: "IIT Roorkee Mentor" };
+    }
+
+    res.json({ mentor: mentor ? { name: mentor.name, college: mentor.college || "Senior IITian · IIT Roorkee" } : null });
+  } catch (e) {
+    console.error("[mentorship/my-mentor]", e.message);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
 // Cross-device dashboard sync — the student's study data (daily logs, tests,
 // backlog, weekly tasks, prefs) is stored per account + plan so every device
 // they sign in from shows the same thing (localStorage alone is per-browser).
@@ -547,7 +604,7 @@ router.post("/parent-report", requireAuth, async (req, res) => {
 
 router.get("/progress", requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select("email lastLogin").lean();
+    const user = req.authUser || await User.findById(req.user.id).select("email lastLogin").lean();
     const email = (user?.email || "").toLowerCase();
     const plan = String(req.query.plan || "default").trim();
     if (!email) return res.json({ data: null });
@@ -573,7 +630,7 @@ router.get("/progress", requireAuth, async (req, res) => {
 
 router.put("/progress", requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select("email").lean();
+    const user = req.authUser || await User.findById(req.user.id).select("email").lean();
     const email = (user?.email || "").toLowerCase();
     const plan = String(req.query.plan || "default").trim();
     if (!email) return res.status(400).json({ error: "No account email" });

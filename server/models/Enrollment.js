@@ -84,6 +84,8 @@ const enrollmentSchema = new mongoose.Schema(
 // this, that read scanned every enrolment in the collection on each dashboard
 // open — which only gets slower as enrolments grow.
 enrollmentSchema.index({ status: 1, createdAt: -1 });
+enrollmentSchema.index({ email: 1, status: 1, createdAt: -1 });
+enrollmentSchema.index({ studentId: 1, email: 1, status: 1 });
 
 // Keep phone10 in step with phone automatically, so nothing has to remember to
 // set it at each of the places an enrolment is written.

@@ -13,7 +13,7 @@ import { ensureStudentId } from "../utils/studentId.js";
 // ─────────────────────────────────────────────────────────────────────────────
 export async function requireBatch(req, res, next) {
   try {
-    const user = await User.findById(req.user.id).select("email name region").lean();
+    const user = req.authUser || await User.findById(req.user.id).select("email name region photoPath").lean();
     if (!user?.email) return res.status(403).json({ error: "No account found." });
     const email = user.email.toLowerCase();
 
@@ -27,12 +27,12 @@ export async function requireBatch(req, res, next) {
         .sort({ createdAt: -1 })
         .lean();
     }
-    // No (or unowned) plan requested → their most recent mentorship batch.
+    // No (or unowned) plan requested → their most recent mentorship batch (prefix range uses B-tree index).
     if (!enr) {
       enr = await Enrollment.findOne({
         status: "paid",
         email,
-        plan: { $regex: /^mentor-/ },
+        plan: { $gte: "mentor-", $lt: "mentor." },
       })
         .sort({ createdAt: -1 })
         .lean();
@@ -45,7 +45,8 @@ export async function requireBatch(req, res, next) {
       });
     }
 
-    const studentId = await ensureStudentId(enr._id, enr.createdAt);
+    // Fast-path: avoid redundant DB lookup if studentId is already assigned on the enrollment
+    const studentId = enr.studentId || await ensureStudentId(enr._id, enr.createdAt);
 
     req.batch = {
       enrollmentId: enr._id,
@@ -54,7 +55,8 @@ export async function requireBatch(req, res, next) {
       studentId,
       name: enr.name || user.name || "Student",
       region: enr.region || user.region || "Indian",
-      email: user.email.toLowerCase(),
+      email,
+      photoPath: user.photoPath || "",
       parentEmail: (enr.parentEmail || "").toLowerCase(),
       createdAt: enr.createdAt,
     };

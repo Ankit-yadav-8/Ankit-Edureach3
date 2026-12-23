@@ -118,7 +118,11 @@ router.post("/login", async (req, res) => {
 });
 
 router.get("/me", requireAuth, async (req, res) => {
-  const user = await User.findById(req.user.id).select("-passwordHash -resetTokenHash").lean();
+  if (req.authUser) {
+    const { tokenVersion: _tv, ...safeUser } = req.authUser;
+    return res.json({ user: safeUser });
+  }
+  const user = await User.findById(req.user.id).select("-passwordHash -resetTokenHash -tokenVersion").lean();
   if (!user) return res.status(404).json({ error: "Not found" });
   res.json({ user });
 });

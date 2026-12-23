@@ -101,26 +101,54 @@ function clearAttemptCache(attemptId) {
   }
 }
 
+const CBT_DASH_CACHE_PREFIX = "cp_cbt_dash_v1_";
+
+function readCbtDashCache(email, plan) {
+  if (typeof window === "undefined" || !email) return null;
+  try {
+    const raw = window.localStorage.getItem(`${CBT_DASH_CACHE_PREFIX}${email.toLowerCase()}_${plan || "default"}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.tests)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCbtDashCache(email, plan, data) {
+  if (typeof window === "undefined" || !email) return;
+  try {
+    window.localStorage.setItem(
+      `${CBT_DASH_CACHE_PREFIX}${email.toLowerCase()}_${plan || "default"}`,
+      JSON.stringify({ ...data, cachedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
 export default function StudentExam() {
   const { user, token, openLogin } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const urlPlan = searchParams.get("plan") || "";
+  const initialDashCache = readCbtDashCache(user?.email || "", urlPlan);
 
   // Views: 'dashboard' | 'instructions' | 'exam' | 'analysis'
   const [view, setView] = useState("dashboard");
   const [dashTab, setDashTab] = useState("tests"); // 'tests' | 'mistakes' | 'history'
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Dashboard State
-  const [loadingDash, setLoadingDash] = useState(true);
+  // Dashboard State (pre-populated from cache if available for instant paint)
+  const [loadingDash, setLoadingDash] = useState(() => !initialDashCache);
   const [dashError, setDashError] = useState("");
   const [dashNotice, setDashNotice] = useState("");
   const [requestingTestId, setRequestingTestId] = useState("");
-  const [profile, setProfile] = useState(null);
-  const [tests, setTests] = useState([]);
-  const [assignments, setAssignments] = useState([]);
-  const [attempts, setAttempts] = useState([]);
+  const [profile, setProfile] = useState(() => initialDashCache?.profile || null);
+  const [tests, setTests] = useState(() => initialDashCache?.tests || []);
+  const [assignments, setAssignments] = useState(() => initialDashCache?.assignments || []);
+  const [attempts, setAttempts] = useState(() => initialDashCache?.attempts || []);
   const [mistakes, setMistakes] = useState([]);
   const [mistakesLoaded, setMistakesLoaded] = useState(false);
   const [retryInputs, setRetryInputs] = useState({});
@@ -210,7 +238,8 @@ export default function StudentExam() {
       setLoadingDash(false);
       return;
     }
-    setLoadingDash(true);
+    const cached = readCbtDashCache(user?.email || "", urlPlan);
+    if (!cached) setLoadingDash(true);
     setDashError("");
     try {
       const [tData, attData] = await Promise.all([
@@ -221,6 +250,12 @@ export default function StudentExam() {
       setTests(tData.tests || []);
       setAssignments(tData.assignments || []);
       setAttempts(attData.attempts || []);
+      writeCbtDashCache(user?.email || "", urlPlan, {
+        profile: tData.profile || null,
+        tests: tData.tests || [],
+        assignments: tData.assignments || [],
+        attempts: attData.attempts || [],
+      });
       const inProgress = (tData.tests || []).find((t) => t.latest_attempt_status === "in_progress");
       if (!autoResumedOnBootRef.current) {
         autoResumedOnBootRef.current = true;
@@ -236,11 +271,11 @@ export default function StudentExam() {
         }
       }
     } catch (e) {
-      setDashError(e?.message || "Could not load CBT Test Portal");
+      if (!cached) setDashError(e?.message || "Could not load CBT Test Portal");
     } finally {
       setLoadingDash(false);
     }
-  }, [token, urlPlan]);
+  }, [token, urlPlan, user?.email]);
 
   useEffect(() => {
     loadDashboard();

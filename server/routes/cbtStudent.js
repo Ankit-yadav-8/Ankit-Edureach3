@@ -9,7 +9,7 @@ import { sendAdminIssueAlert } from "../cbt/alerts.js";
 import { areBatchPlansCompatible } from "../cbt/batches.js";
 import {
   buildAssetPath,
-  createSignedUrl,
+  createSignedUrls,
   hydrateQuestionsWithSignedUrls,
   uploadImageBase64,
 } from "../cbt/storage.js";
@@ -112,28 +112,29 @@ async function fetchTestQuestions(clientOrQuery, testId) {
 
 // ── 0. Student CBT Profile, Photo Upload & Mentor Info ──────────────────────
 async function getStudentCbtProfile(batch) {
-  const [userDoc, mentorDoc] = await Promise.all([
-    User.findById(batch.userId).select("photoPath").lean(),
+  const photoPath = batch.photoPath !== undefined
+    ? batch.photoPath
+    : ((await User.findById(batch.userId).select("photoPath").lean())?.photoPath || "");
+
+  const [mentorDoc, signedMap] = await Promise.all([
     batch.studentId
       ? Mentor.findOne({ students: batch.studentId.toUpperCase(), active: true })
           .select("name college")
           .lean()
       : Promise.resolve(null),
+    photoPath ? createSignedUrls([photoPath], 7200).catch(() => new Map()) : Promise.resolve(new Map()),
   ]);
 
-  let photoSignedUrl = "";
-  if (userDoc?.photoPath) {
-    photoSignedUrl = (await createSignedUrl(userDoc.photoPath, 7200).catch(() => "")) || "";
-  }
+  const photoSignedUrl = photoPath ? (signedMap.get(photoPath) || "") : "";
 
   return {
     studentName: batch.name,
     studentId: batch.studentId,
     email: batch.email,
     plan: batch.plan,
-    photoPath: userDoc?.photoPath || "",
+    photoPath,
     photoSignedUrl,
-    hasPhoto: Boolean(userDoc?.photoPath),
+    hasPhoto: Boolean(photoPath),
     mentorName: mentorDoc?.name || "Campus Point Mentor",
     mentorCollege: mentorDoc?.college || "",
   };

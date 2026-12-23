@@ -7,7 +7,7 @@ import {
   ShieldCheck, ArrowRight, Users, BarChart3, Rocket, Zap, Crosshair, Timer,
   ListChecks, Lock, Loader2, RotateCw, Pencil, Trash2, CalendarDays, Brain,
   BookOpen, Minus, Trophy, Send, Lightbulb, Hourglass, AlertCircle,
-  Menu, X, PanelLeftClose, PanelLeftOpen, LogOut, LayoutDashboard, Layers, Award, ClipboardList
+  Menu, X, PanelLeftClose, PanelLeftOpen, ArrowLeft, LayoutDashboard, Layers, Award, ClipboardList
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import {
@@ -390,9 +390,27 @@ function OtpGate({ email, name, onVerified }) {
    DASHBOARD BODY
    ════════════════════════════════════════════════════════════════ */
 function DashboardBody({ urlPlan = "" }) {
-  const { user, token, logout } = useAuth();
+  const { user, token } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+
+  const cachedMentors = useMemo(() => {
+    try {
+      const raw = localStorage.getItem("cp:plans");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      const me = (user?.email || "").toLowerCase();
+      if (!me || String(parsed?.email || "").toLowerCase() !== me) return [];
+      return (Array.isArray(parsed?.plans) ? parsed.plans : []).filter((e) => String(e.plan).startsWith("mentor-"));
+    } catch {
+      return [];
+    }
+  }, [user?.email]);
+
+  const initialMatched = useMemo(
+    () => cachedMentors.find((e) => e.plan === urlPlan) || cachedMentors[0] || null,
+    [cachedMentors, urlPlan]
+  );
 
   const emailKey = (user?.email || "guest").toLowerCase();
   // Per-batch namespace so a student in more than one plan keeps separate study
@@ -427,14 +445,30 @@ function DashboardBody({ urlPlan = "" }) {
   const L_PREFS = `mdash:reportprefs:${emailKey}`;
   const L_AUTO = `mdash:autosent:${emailKey}`;
 
-  // The batch this dashboard is scoped to (resolved from the user's enrolments).
-  const [selectedPlan, setSelectedPlan] = useState(urlPlan || "");
-  const [myBatches, setMyBatches] = useState([]); // [{ plan, label }]
+  // The batch this dashboard is scoped to (resolved from cache first, then verified against enrolments).
+  const [selectedPlan, setSelectedPlan] = useState(() => initialMatched?.plan || urlPlan || "");
+  const [myBatches, setMyBatches] = useState(() =>
+    cachedMentors.map((e) => ({ plan: e.plan, label: e.batchLabel || e.planLabel || e.plan }))
+  );
 
-  const [planLabel, setPlanLabel] = useState("Mentorship Program");
-  const [planExam, setPlanExam] = useState("JEE / NEET");
+  const [planLabel, setPlanLabel] = useState(() => initialMatched?.planLabel || initialMatched?.plan || "Mentorship Program");
+  const [planExam, setPlanExam] = useState(() =>
+    initialMatched
+      ? (initialMatched.targetExam || (String(initialMatched.plan).includes("neet") ? "NEET" : String(initialMatched.plan).includes("foundation") ? "Foundation" : "JEE"))
+      : "JEE / NEET"
+  );
   // Identity shown in the left ID card (student ID, batch, validity window).
-  const [identity, setIdentity] = useState({ studentId: "", batchLabel: "", enrolledOn: null, validUntil: null, status: "" });
+  const [identity, setIdentity] = useState(() =>
+    initialMatched
+      ? {
+          studentId: initialMatched.studentId || "",
+          batchLabel: initialMatched.batchLabel || initialMatched.planLabel || initialMatched.plan,
+          enrolledOn: initialMatched.createdAt || null,
+          validUntil: initialMatched.validUntil || null,
+          status: (initialMatched.validUntil && new Date(initialMatched.validUntil) < new Date()) ? "expired" : "active",
+        }
+      : { studentId: "", batchLabel: "", enrolledOn: null, validUntil: null, status: "" }
+  );
   const subjects = useMemo(() => subjectsFor(planExam), [planExam]);
   const isFoundation = /foundation/i.test(planExam);
   const isNEET = /neet/i.test(planExam) && !/jee/i.test(planExam);
@@ -460,7 +494,7 @@ function DashboardBody({ urlPlan = "" }) {
   const [blForm, setBlForm] = useState({ subject: "", topic: "", strength: "weak", targetDate: "" });
   const [wtInput, setWtInput] = useState("");
   const [wtEdit, setWtEdit] = useState({ id: null, text: "" });
-  const [parentEmail, setParentEmail] = useState("");
+  const [parentEmail, setParentEmail] = useState(() => initialMatched?.parentEmail || "");
   const [weeklyState, setWeeklyState] = useState({ sending: false, msg: { type: "", text: "" } });
   const [dailyState, setDailyState] = useState({ sending: false, msg: { type: "", text: "" } });
   const [alertState, setAlertState] = useState({ sending: false, msg: { type: "", text: "" } });
@@ -486,7 +520,12 @@ function DashboardBody({ urlPlan = "" }) {
     apiMyEnrollments(token)
       .then((d) => {
         if (!alive) return;
-        const mentors = (d.enrollments || []).filter((e) => String(e.plan).startsWith("mentor-"));
+        const allEnr = d.enrollments || [];
+        try {
+          const me = (user?.email || "").toLowerCase();
+          if (me) localStorage.setItem("cp:plans", JSON.stringify({ email: me, plans: allEnr }));
+        } catch {}
+        const mentors = allEnr.filter((e) => String(e.plan).startsWith("mentor-"));
         setMyBatches(mentors.map((e) => ({ plan: e.plan, label: e.batchLabel || e.planLabel || e.plan })));
         // Honour the requested batch only if the student actually owns it.
         const m = mentors.find((e) => e.plan === urlPlan) || mentors[0];
@@ -1226,9 +1265,9 @@ function DashboardBody({ urlPlan = "" }) {
     }
   };
 
-  const signOut = () => {
-    logout();
-    navigate("/");
+  const exitToDashboard = () => {
+    setMobileMenuOpen(false);
+    navigate("/dashboard");
   };
 
   const NAV_ITEMS = [
@@ -1907,8 +1946,8 @@ function DashboardBody({ urlPlan = "" }) {
               </div>
 
               <button
-                onClick={signOut}
-                title="Sign Out of Console"
+                onClick={exitToDashboard}
+                title="Back to Dashboard"
                 style={{
                   width: 38,
                   height: 38,
@@ -1922,9 +1961,9 @@ function DashboardBody({ urlPlan = "" }) {
                   transition: "all 0.15s ease",
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.color = "#dc2626";
-                  e.currentTarget.style.borderColor = "#fca5a5";
-                  e.currentTarget.style.background = "#fef2f2";
+                  e.currentTarget.style.color = ACCENT;
+                  e.currentTarget.style.borderColor = "#fdba74";
+                  e.currentTarget.style.background = "#fff7ed";
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.color = "#64748b";
@@ -1932,7 +1971,7 @@ function DashboardBody({ urlPlan = "" }) {
                   e.currentTarget.style.background = "#f8fafc";
                 }}
               >
-                <LogOut size={16} />
+                <ArrowLeft size={16} />
               </button>
             </div>
           ) : (
@@ -1979,7 +2018,7 @@ function DashboardBody({ urlPlan = "" }) {
               </div>
 
               <button
-                onClick={signOut}
+                onClick={exitToDashboard}
                 style={{
                   width: "100%",
                   padding: "10px 14px",
@@ -1999,19 +2038,19 @@ function DashboardBody({ urlPlan = "" }) {
                   flexShrink: 0,
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.color = "#dc2626";
-                  e.currentTarget.style.borderColor = "#fca5a5";
-                  e.currentTarget.style.background = "#fef2f2";
+                  e.currentTarget.style.color = ACCENT;
+                  e.currentTarget.style.borderColor = "#fdba74";
+                  e.currentTarget.style.background = "#fff7ed";
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.color = "#475569";
                   e.currentTarget.style.borderColor = "#e2e8f0";
                   e.currentTarget.style.background = "#f8fafc";
                 }}
-                title="Sign out of Student Console"
+                title="Back to Student Dashboard"
               >
-                <LogOut size={15} />
-                <span>Sign Out of Console</span>
+                <ArrowLeft size={15} />
+                <span>Back to Dashboard</span>
               </button>
             </div>
           )}

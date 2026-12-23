@@ -695,7 +695,7 @@ router.post("/webhook", async (req, res) => {
 router.get("/my-enrollments", requireAuth, async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
-    const user = await User.findById(req.user.id).select("email phone").lean();
+    const user = req.authUser || await User.findById(req.user.id).select("email phone").lean();
     // Match a purchase to this account by ANY stable identifier: the account id
     // stored at checkout, the account email, or the account phone (matched on
     // the last 10 digits so formatting differences don't hide a paid enrolment).
