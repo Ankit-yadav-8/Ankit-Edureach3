@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertTriangle, BookOpen, Calculator, Clock, FileText, Hash, Search, UserCheck, User } from "lucide-react";
+import { AlertTriangle, BookOpen, Clock, FileText, Hash, Search, UserCheck, User } from "lucide-react";
 
 export function formatHms(totalSeconds) {
   const s = Math.max(0, Math.floor(Number(totalSeconds || 0)));
@@ -17,8 +17,6 @@ export default function ExamHeader({
   mentorName,
   remainingSeconds,
   zoomPct,
-  calculatorOpen,
-  onToggleCalculator,
   onCycleZoom,
   onOpenInstructions,
   onOpenPaper,
@@ -39,16 +37,6 @@ export default function ExamHeader({
         </div>
 
         <div className="cbt-topbar-actions">
-          <button
-            type="button"
-            className={`cbt-top-btn cbt-top-btn--secondary cbt-calc-top-btn ${calculatorOpen ? "cbt-top-btn--active-calc" : ""}`}
-            onClick={onToggleCalculator}
-            title="Toggle JEE simple calculator (Laptop / Desktop view)"
-            aria-pressed={Boolean(calculatorOpen)}
-          >
-            <Calculator size={14} />
-            <span className="cbt-btn-text-desktop">{calculatorOpen ? "Hide Calc" : "Calculator"}</span>
-          </button>
           <button
             type="button"
             className="cbt-top-btn cbt-top-btn--secondary"

@@ -1063,8 +1063,6 @@ export default function StudentExam() {
           mentorName={profile?.mentorName || "Campus Point Mentor"}
           remainingSeconds={remainingSeconds}
           zoomPct={zoomPct}
-          calculatorOpen={calculatorOpen}
-          onToggleCalculator={() => setCalculatorOpen((v) => !v)}
           onCycleZoom={() => setZoomPct((z) => (z === 100 ? 115 : z === 115 ? 130 : 100))}
           onOpenInstructions={() => setInstructionsModalOpen(true)}
           onOpenPaper={() => setPaperModalOpen(true)}
@@ -1086,7 +1084,8 @@ export default function StudentExam() {
               sections={groupedSections}
               activeSectionKey={activeSectionObj?.key || ""}
               onSelectSection={handleSelectSection}
-              currentQuestion={currentQuestion}
+              calculatorOpen={calculatorOpen}
+              onToggleCalculator={() => setCalculatorOpen((v) => !v)}
             />
 
             <QuestionPanel

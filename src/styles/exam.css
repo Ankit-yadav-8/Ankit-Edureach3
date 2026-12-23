@@ -1482,16 +1482,25 @@
 
 /* ── Responsive (Mobile Screenshot Layout Match) ─────────────────────────── */
 @media (max-width: 980px) {
-  .cbt-calc-top-btn,
-  .cbt-calc-dock {
-    display: none !important;
-  }
-  .cbt-body {
+  .cbt-body,
+  .cbt-body--with-calc {
     flex: 1;
     min-height: 0;
     grid-template-columns: 1fr;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  .cbt-calc-dock {
+    position: fixed;
+    right: 12px;
+    bottom: 66px;
+    width: 286px;
+    max-width: calc(100vw - 24px);
+    max-height: 62vh;
+    z-index: 60;
+    border: 1.5px solid #93c5fd;
+    border-radius: 12px;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.28);
   }
   .cbt-shell {
     height: 100vh;
@@ -1823,6 +1832,39 @@
   color: #334155;
 }
 
+.cbt-an-review-row {
+  align-items: stretch;
+}
+
+.cbt-an-review-left {
+  display: flex;
+  flex-direction: column;
+  height: 320px;
+}
+
+.cbt-an-qgrid-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+}
+
+.cbt-an-qgrid-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.cbt-an-qgrid-scroll::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 999px;
+}
+
+.cbt-an-qgrid-scroll::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 999px;
+}
+
 .cbt-an-insights-card {
   background: linear-gradient(135deg, #f8fbff 0%, #eff6ff 100%);
   border: 1px solid #dbe6f5;
@@ -1832,6 +1874,17 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
+  min-height: 320px;
+}
+
+@media (max-width: 980px) {
+  .cbt-an-review-left {
+    height: auto;
+    max-height: 320px;
+  }
+  .cbt-an-insights-card {
+    min-height: 0;
+  }
 }
 
 .cbt-ov-hero-2 {

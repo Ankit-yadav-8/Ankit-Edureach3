@@ -212,16 +212,15 @@ export default function PostSubmitOverview({
         <div className="cbt-an-card" style={{ padding: "16px 18px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
             <Trophy size={15} color="#ca8a04" />
-            <span>{showRankAndPercentile ? "Cohort Rank" : "Attempt Status"}</span>
+            <span>{showRankAndPercentile ? (attempt.exam_mode === "jee_advanced" ? "JEE Adv Predicted Rank" : "JEE Main Predicted Rank") : "Attempt Status"}</span>
           </div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: "#0f172a", marginTop: 8 }}>
+          <div style={{ fontSize: 22, fontWeight: 800, color: "#0f172a", marginTop: 8 }}>
             {showRankAndPercentile ? (
-              <>
-                #{attempt.cohort_rank || 1}
-                <span style={{ fontSize: 14, color: "#64748b", fontWeight: 700 }}>
-                  /{attempt.test_total_attempts || 1}
-                </span>
-              </>
+              attempt.predicted_rank?.crl ? (
+                <>AIR ~{Number(attempt.predicted_rank.crl).toLocaleString("en-IN")}</>
+              ) : (
+                <>{attempt.percentile}%ile</>
+              )
             ) : (
               <>
                 Attempt #{attempt.attempt_number || 1}

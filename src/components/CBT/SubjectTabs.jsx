@@ -1,14 +1,13 @@
-import React, { useState } from "react";
-import { ChevronDown, ChevronUp, Info } from "lucide-react";
+import React from "react";
+import { Calculator } from "lucide-react";
 
 export default function SubjectTabs({
   sections = [],
   activeSectionKey,
   onSelectSection,
-  currentQuestion,
+  calculatorOpen = false,
+  onToggleCalculator,
 }) {
-  const [showScheme, setShowScheme] = useState(false);
-
   return (
     <div>
       <div className="cbt-tabs-bar">
@@ -31,43 +30,16 @@ export default function SubjectTabs({
 
         <button
           type="button"
-          className="cbt-btn"
-          style={{ padding: "5px 10px", fontSize: 12 }}
-          onClick={() => setShowScheme((v) => !v)}
+          className={`cbt-btn ${calculatorOpen ? "cbt-btn--primary" : ""}`}
+          style={{ padding: "5px 11px", fontSize: 12, fontWeight: 700, flexShrink: 0 }}
+          aria-pressed={Boolean(calculatorOpen)}
+          onClick={onToggleCalculator}
+          title="Open or close Calculator"
         >
-          <Info size={13} color="#2563eb" />
-          Marking Scheme
-          {showScheme ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          <Calculator size={14} color={calculatorOpen ? "#ffffff" : "#2563eb"} />
+          <span>{calculatorOpen ? "Hide Calculator" : "Calculator"}</span>
         </button>
       </div>
-
-      {showScheme && currentQuestion && (
-        <div
-          style={{
-            padding: "8px 16px",
-            background: "#f8fafc",
-            borderBottom: "1px solid #e2e8f0",
-            fontSize: 12.5,
-            color: "#334155",
-            display: "flex",
-            gap: 18,
-            flexWrap: "wrap",
-          }}
-        >
-          <span>
-            <strong>Correct:</strong> +{currentQuestion.marks_correct ?? 4}
-          </span>
-          <span>
-            <strong>Incorrect:</strong> {currentQuestion.marks_wrong ?? -1}
-          </span>
-          <span>
-            <strong>Unattempted:</strong> 0
-          </span>
-          <span>
-            <strong>Partial Marking:</strong> {currentQuestion.partial_marking ? "Enabled (JEE Adv)" : "No"}
-          </span>
-        </div>
-      )}
     </div>
   );
 }

@@ -274,6 +274,7 @@ export default function ExamAnalysis({
   const { attempt = {}, topicStats = [], review = [] } = analysis || {};
   const [filter, setFilter] = useState("all"); // all | wrong | correct | skipped
   const [topicViewMode, setTopicViewMode] = useState("topic"); // topic | chapter
+  const [topicSubjectFilter, setTopicSubjectFilter] = useState("");
   const [strengthFilter, setStrengthFilter] = useState("all"); // all | strong | average | weak | unattempted
   const [reflection, setReflection] = useState(attempt.self_reflection || "");
   const [confidence, setConfidence] = useState(attempt.self_rated_confidence || 3);
@@ -291,6 +292,8 @@ export default function ExamAnalysis({
   const [savingMentor, setSavingMentor] = useState(false);
   const [mentorSaved, setMentorSaved] = useState(false);
   const [visibleOptionsMap, setVisibleOptionsMap] = useState({});
+  const [visibleSolutionsMap, setVisibleSolutionsMap] = useState({});
+  const [reviewSubjectFilter, setReviewSubjectFilter] = useState("__ALL__");
 
   const showRankAndPercentile =
     attempt.category === "full" &&
@@ -382,18 +385,53 @@ export default function ExamAnalysis({
     return mapped.sort((a, b) => b.totalQ - a.totalQ || rankWeight[a.status] - rankWeight[b.status] || b.acc - a.acc);
   }, [topicStats, attempt.chapter_breakdown, attempt.topic_breakdown, topicViewMode, totalQs]);
 
+  const topicSubjectTabs = useMemo(() => {
+    const order = ["Physics", "Chemistry", "Mathematics", "Maths"];
+    const map = new Map();
+    for (const r of normalizedTopicRows) {
+      const sub = r.subject || "General";
+      if (!map.has(sub)) map.set(sub, { subject: sub, topics: 0, questions: 0 });
+      const entry = map.get(sub);
+      entry.topics += 1;
+      entry.questions += r.totalQ;
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const ia = order.findIndex((o) => o.toLowerCase() === a.subject.toLowerCase());
+      const ib = order.findIndex((o) => o.toLowerCase() === b.subject.toLowerCase());
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.subject.localeCompare(b.subject);
+    });
+  }, [normalizedTopicRows]);
+
+  const activeTopicSubject =
+    topicSubjectFilter === "__ALL__" || topicSubjectTabs.some((t) => t.subject === topicSubjectFilter)
+      ? topicSubjectFilter
+      : topicSubjectTabs[0]?.subject || "__ALL__";
+
+  const subjectTopicRows = useMemo(
+    () =>
+      activeTopicSubject === "__ALL__"
+        ? normalizedTopicRows
+        : normalizedTopicRows.filter((r) => r.subject === activeTopicSubject),
+    [normalizedTopicRows, activeTopicSubject]
+  );
+
+  const subjectTotalQs = useMemo(
+    () => subjectTopicRows.reduce((acc, r) => acc + Number(r.totalQ || 0), 0),
+    [subjectTopicRows]
+  );
+
   const strengthCounts = useMemo(() => {
     const counts = { strong: 0, average: 0, weak: 0, unattempted: 0 };
-    for (const r of normalizedTopicRows) counts[r.status] = (counts[r.status] || 0) + 1;
+    for (const r of subjectTopicRows) counts[r.status] = (counts[r.status] || 0) + 1;
     return counts;
-  }, [normalizedTopicRows]);
+  }, [subjectTopicRows]);
 
   const visibleTopicRows = useMemo(
     () =>
       strengthFilter === "all"
-        ? normalizedTopicRows
-        : normalizedTopicRows.filter((r) => r.status === strengthFilter),
-    [normalizedTopicRows, strengthFilter]
+        ? subjectTopicRows
+        : subjectTopicRows.filter((r) => r.status === strengthFilter),
+    [subjectTopicRows, strengthFilter]
   );
 
   const weakTopics = useMemo(
@@ -434,17 +472,69 @@ export default function ExamAnalysis({
     return list;
   }, [attempt.accuracy_pct, scorePct, strongTopics, weakTopics, normalizedTopicRows.length, ta.wastedSkipCount]);
 
-  const filteredReview = review.filter((item) => {
+  const reviewSubjectTabs = useMemo(() => {
+    const order = ["Physics", "Chemistry", "Mathematics", "Maths"];
+    const map = new Map();
+    for (const item of review) {
+      const sub = item.subject || "General";
+      map.set(sub, (map.get(sub) || 0) + 1);
+    }
+    return Array.from(map.entries())
+      .map(([subject, count]) => ({ subject, count }))
+      .sort((a, b) => {
+        const ia = order.findIndex((o) => o.toLowerCase() === a.subject.toLowerCase());
+        const ib = order.findIndex((o) => o.toLowerCase() === b.subject.toLowerCase());
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.subject.localeCompare(b.subject);
+      });
+  }, [review]);
+
+  const activeReviewSubject =
+    reviewSubjectFilter === "__ALL__" || reviewSubjectTabs.some((t) => t.subject === reviewSubjectFilter)
+      ? reviewSubjectFilter
+      : "__ALL__";
+
+  const matchesOutcome = (item) => {
     const out = item.attempt_answer?.outcome || "skipped";
     if (filter === "wrong") return out === "wrong" || out === "partial";
     if (filter === "correct") return out === "correct";
     if (filter === "skipped") return out === "skipped";
     return true;
-  });
+  };
+
+  const quickGridReview = review.filter(matchesOutcome);
+
+  const subjectScopedReview =
+    activeReviewSubject === "__ALL__"
+      ? review
+      : review.filter((item) => (item.subject || "General") === activeReviewSubject);
+
+  const filteredReview = subjectScopedReview.filter(matchesOutcome);
+
+  const reviewOutcomeCounts = useMemo(() => {
+    let wrong = 0;
+    let correct = 0;
+    let skipped = 0;
+    for (const item of subjectScopedReview) {
+      const out = item.attempt_answer?.outcome || "skipped";
+      if (out === "wrong" || out === "partial") wrong += 1;
+      else if (out === "correct") correct += 1;
+      else skipped += 1;
+    }
+    return { all: subjectScopedReview.length, wrong, correct, skipped };
+  }, [subjectScopedReview]);
 
   const scrollToSection = (id) => {
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const scrollToQuestion = (q) => {
+    if (activeReviewSubject !== "__ALL__" && (q.subject || "General") !== activeReviewSubject) {
+      setReviewSubjectFilter(q.subject || "__ALL__");
+      setTimeout(() => scrollToSection(`cbt-qrev-${q.id}`), 50);
+    } else {
+      scrollToSection(`cbt-qrev-${q.id}`);
+    }
   };
 
   const handleReflectionSave = async (e) => {
@@ -579,11 +669,6 @@ export default function ExamAnalysis({
             <div style={{ fontSize: 25, fontWeight: 800, color: "#0f172a", marginTop: 3 }}>
               {attempt.score} <span style={{ fontSize: 14, color: "#64748b", fontWeight: 700 }}>/ {attempt.max_marks}</span>
             </div>
-            {attempt.test_avg_score != null ? (
-              <div style={{ fontSize: 11.5, color: "#15803d", fontWeight: 600, marginTop: 2 }}>
-                Avg: {attempt.test_avg_score} · Top: {attempt.test_top_score}
-              </div>
-            ) : null}
           </div>
           <CircularRing pct={scorePct} color="#16a34a" size={64} stroke={6} centerText={`${scorePct}%`} />
         </div>
@@ -625,22 +710,20 @@ export default function ExamAnalysis({
           />
         </div>
 
-        {/* 4. Rank (ONLY for full-syllabus JEE Main / JEE Advanced tests) */}
+        {/* 4. Rank (ONLY for full-syllabus JEE Main / JEE Advanced Predictor — no 1,2,3 cohort rank) */}
         <div className="cbt-an-kpi-cell">
           {showRankAndPercentile ? (
             <div style={{ minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#475569", fontWeight: 700 }}>
-                <Trophy size={15} color="#f59e0b" /> Rank
+                <Trophy size={15} color="#f59e0b" /> {attempt.exam_mode === "jee_advanced" ? "JEE Adv Predicted Rank" : "JEE Main Predicted Rank"}
               </div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: "#0f172a", marginTop: 3 }}>
-                #{attempt.cohort_rank || 1}{" "}
-                <span style={{ fontSize: 14, color: "#64748b", fontWeight: 700 }}>
-                  / {attempt.test_total_attempts || 1}
-                </span>
+              <div style={{ fontSize: 22, fontWeight: 800, color: "#0f172a", marginTop: 3 }}>
+                {attempt.predicted_rank?.crl
+                  ? `AIR ~${Number(attempt.predicted_rank.crl).toLocaleString("en-IN")}`
+                  : `${attempt.percentile}%ile`}
               </div>
               <div style={{ fontSize: 11.5, color: "#1d4ed8", fontWeight: 700, marginTop: 2 }}>
-                {attempt.percentile}%ile · {attempt.exam_mode === "jee_advanced" ? "JEE Adv" : "JEE Main"} Predictor
-                {attempt.predicted_rank?.crl ? ` (AIR ~${Number(attempt.predicted_rank.crl).toLocaleString("en-IN")})` : ""}
+                {attempt.percentile}%ile · {attempt.exam_mode === "jee_advanced" ? "out of 1,80,000" : "out of 14,00,000"}
               </div>
             </div>
           ) : (
@@ -665,7 +748,7 @@ export default function ExamAnalysis({
           <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
             <span>Topic-Wise Strength &amp; Question Distribution</span>
             <span style={{ fontSize: 11.5, fontWeight: 600, background: "rgba(255,255,255,0.14)", padding: "2px 9px", borderRadius: 999 }}>
-              {normalizedTopicRows.length} {topicViewMode === "chapter" ? "Chapters" : "Topics"} · {totalQs} Questions Total
+              {subjectTopicRows.length} {topicViewMode === "chapter" ? "Chapters" : "Topics"} · {subjectTotalQs || totalQs} Questions
             </span>
           </div>
 
@@ -697,6 +780,66 @@ export default function ExamAnalysis({
             ))}
           </div>
         </div>
+
+        {/* Subject Switcher: Physics / Chemistry / Mathematics / All */}
+        {topicSubjectTabs.length > 0 && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              flexWrap: "wrap",
+              padding: "11px 16px 0",
+            }}
+          >
+            {topicSubjectTabs.map((tab) => {
+              const active = activeTopicSubject === tab.subject;
+              return (
+                <button
+                  key={tab.subject}
+                  type="button"
+                  onClick={() => {
+                    setTopicSubjectFilter(tab.subject);
+                    setStrengthFilter("all");
+                  }}
+                  style={{
+                    padding: "6px 13px",
+                    borderRadius: 999,
+                    border: `1.5px solid ${active ? "#1d4ed8" : "#cbd5e1"}`,
+                    background: active ? "#1d4ed8" : "#f8fafc",
+                    color: active ? "#ffffff" : "#0f2447",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {tab.subject} ({tab.questions} Qs)
+                </button>
+              );
+            })}
+            {topicSubjectTabs.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTopicSubjectFilter("__ALL__");
+                  setStrengthFilter("all");
+                }}
+                style={{
+                  padding: "6px 13px",
+                  borderRadius: 999,
+                  border: `1.5px solid ${activeTopicSubject === "__ALL__" ? "#0f2447" : "#cbd5e1"}`,
+                  background: activeTopicSubject === "__ALL__" ? "#0f2447" : "#ffffff",
+                  color: activeTopicSubject === "__ALL__" ? "#ffffff" : "#475569",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                All ({totalQs} Qs)
+              </button>
+            )}
+          </div>
+        )}
 
         {/* 4-Box Strongness Summary Filter Strip */}
         <div className="cbt-an-strength-strip">
@@ -988,10 +1131,10 @@ export default function ExamAnalysis({
         </div>
       </div>
 
-      {/* Row 2: Question Review Pill Grid + Key Insights */}
-      <div className="cbt-tables-2col">
+      {/* Row 2: Question Review Pill Grid + Key Insights (Matched Height + Scrollable Grid) */}
+      <div className="cbt-tables-2col cbt-an-review-row">
         {/* Question Review Quick Grid matching Mockup */}
-        <div className="cbt-an-card">
+        <div className="cbt-an-card cbt-an-review-left">
           <div className="cbt-an-navy-head">
             <span>Question Review</span>
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
@@ -1025,19 +1168,19 @@ export default function ExamAnalysis({
             </div>
           </div>
 
-          <div style={{ padding: 16 }}>
-            {filteredReview.length === 0 ? (
+          <div className="cbt-an-qgrid-scroll">
+            {quickGridReview.length === 0 ? (
               <div style={{ color: "#64748b", fontSize: 13 }}>No questions in this filter.</div>
             ) : (
               <div className="cbt-an-qgrid">
-                {filteredReview.map((q) => {
+                {quickGridReview.map((q) => {
                   const out = q.attempt_answer?.outcome || "skipped";
                   return (
                     <button
                       key={q.id}
                       type="button"
                       className={`cbt-an-qpill cbt-an-qpill--${out}`}
-                      onClick={() => scrollToSection(`cbt-qrev-${q.id}`)}
+                      onClick={() => scrollToQuestion(q)}
                       title={`Jump to Q${q.qno}`}
                     >
                       <span>{q.qno}</span>
@@ -1230,10 +1373,10 @@ export default function ExamAnalysis({
           <span>Question-by-Question Review &amp; Solutions ({filteredReview.length})</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {[
-              { id: "all", label: `All (${review.length})` },
-              { id: "wrong", label: `Wrong/Partial (${Number(attempt.wrong_count || 0) + Number(attempt.partial_count || 0)})` },
-              { id: "correct", label: `Correct (${attempt.correct_count || 0})` },
-              { id: "skipped", label: `Skipped (${attempt.skipped_count || 0})` },
+              { id: "all", label: `All (${reviewOutcomeCounts.all})` },
+              { id: "wrong", label: `Wrong/Partial (${reviewOutcomeCounts.wrong})` },
+              { id: "correct", label: `Correct (${reviewOutcomeCounts.correct})` },
+              { id: "skipped", label: `Skipped (${reviewOutcomeCounts.skipped})` },
             ].map((f) => (
               <button
                 key={f.id}
@@ -1256,10 +1399,61 @@ export default function ExamAnalysis({
           </div>
         </div>
 
+        {/* Subject Filter Tabs for Question Review: All / Physics / Chemistry / Mathematics */}
+        {reviewSubjectTabs.length > 0 && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "12px 16px 0" }}>
+            {reviewSubjectTabs.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setReviewSubjectFilter("__ALL__")}
+                style={{
+                  padding: "6px 13px",
+                  borderRadius: 999,
+                  border: `1.5px solid ${activeReviewSubject === "__ALL__" ? "#0f2447" : "#cbd5e1"}`,
+                  background: activeReviewSubject === "__ALL__" ? "#0f2447" : "#ffffff",
+                  color: activeReviewSubject === "__ALL__" ? "#ffffff" : "#475569",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                All Subjects ({review.length})
+              </button>
+            )}
+            {reviewSubjectTabs.map((tab) => {
+              const active = activeReviewSubject === tab.subject;
+              return (
+                <button
+                  key={tab.subject}
+                  type="button"
+                  onClick={() => setReviewSubjectFilter(tab.subject)}
+                  style={{
+                    padding: "6px 13px",
+                    borderRadius: 999,
+                    border: `1.5px solid ${active ? "#1d4ed8" : "#cbd5e1"}`,
+                    background: active ? "#1d4ed8" : "#f8fafc",
+                    color: active ? "#ffffff" : "#0f2447",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {tab.subject} ({tab.count})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
           {filteredReview.map((q) => {
             const ans = q.attempt_answer || {};
             const outcome = ans.outcome || "skipped";
+            const hasSolution = Boolean(
+              q.solution_latex ||
+                q.solution_image_signed_url ||
+                (Array.isArray(q.solution_images) && q.solution_images.some((i) => i.signed_url))
+            );
             return (
               <div
                 key={q.id}
@@ -1355,18 +1549,33 @@ export default function ExamAnalysis({
                     <span style={{ color: "#15803d" }}>Correct Answer: <strong>{fmtAns(q.correct_answer)}</strong></span>
                   </div>
 
-                  {Array.isArray(q.options) && q.options.length > 0 && (
-                    <button
-                      type="button"
-                      className="cbt-btn cbt-btn--coral"
-                      style={{ padding: "5px 12px", fontSize: 12, fontWeight: 700, borderRadius: 6, marginLeft: "auto" }}
-                      onClick={() =>
-                        setVisibleOptionsMap((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
-                      }
-                    >
-                      {visibleOptionsMap[q.id] ? "Hide Options" : "Show Options"}
-                    </button>
-                  )}
+                  <div style={{ display: "flex", gap: 8, marginLeft: "auto", flexWrap: "wrap" }}>
+                    {Array.isArray(q.options) && q.options.length > 0 && (
+                      <button
+                        type="button"
+                        className="cbt-btn cbt-btn--coral"
+                        style={{ padding: "5px 12px", fontSize: 12, fontWeight: 700, borderRadius: 6 }}
+                        onClick={() =>
+                          setVisibleOptionsMap((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
+                        }
+                      >
+                        {visibleOptionsMap[q.id] ? "Hide Options" : "Show Options"}
+                      </button>
+                    )}
+
+                    {hasSolution && (
+                      <button
+                        type="button"
+                        className="cbt-btn cbt-btn--primary"
+                        style={{ padding: "5px 12px", fontSize: 12, fontWeight: 700, borderRadius: 6 }}
+                        onClick={() =>
+                          setVisibleSolutionsMap((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
+                        }
+                      >
+                        {visibleSolutionsMap[q.id] ? "Hide Solution" : "Show Solution"}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {visibleOptionsMap[q.id] && Array.isArray(q.options) && q.options.length > 0 && (
@@ -1439,7 +1648,7 @@ export default function ExamAnalysis({
                   ) : null;
                 })()}
 
-                {(q.solution_latex || q.solution_image_signed_url || (Array.isArray(q.solution_images) && q.solution_images.some((i) => i.signed_url))) && (
+                {visibleSolutionsMap[q.id] && hasSolution && (
                   <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: 6, borderLeft: "3px solid #2563eb", fontSize: 13.5 }}>
                     <div style={{ fontWeight: 700, color: "#1d4ed8", fontSize: 12, marginBottom: 4 }}>SOLUTION</div>
                     {q.solution_latex && <MathText text={q.solution_latex} />}
