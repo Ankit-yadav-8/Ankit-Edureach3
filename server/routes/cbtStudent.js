@@ -20,6 +20,7 @@ import {
   nextReviewSchedule,
   scoreQuestion,
 } from "../cbt/evaluator.js";
+import { predictCbtPercentileAndRank } from "../cbt/rankPredictor.js";
 
 const router = express.Router();
 router.use(requireAuth, requireBatch);
@@ -1167,15 +1168,23 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
         );
       }
 
-      // Rank & percentile computed ONLY for full-syllabus JEE Main / JEE Advanced
-      // using ONE best score per distinct OTHER student (never counting re-attempts as separate students).
+      // Percentile & Predicted AIR use Campus Point's calibrated JEE Main / JEE Advanced
+      // Rank Predictor; batch cohort_rank counts unique peer students ONLY for full-syllabus JEE tests.
       let percentile = null;
       let cohortRank = null;
+      let predictedRank = null;
       if (isFullSyllabusJee) {
+        const predicted = predictCbtPercentileAndRank({
+          examMode: testMeta.exam_mode,
+          score: evaluation.score,
+          maxMarks: evaluation.max_marks,
+          subjectBreakdown: evaluation.subject_breakdown,
+        });
+        percentile = predicted.percentile;
+        predictedRank = predicted.predictedRank;
+
         const cohortRes = await client.query(
-          `SELECT COUNT(*) FILTER (WHERE best_score < $2)::int AS lower_count,
-                  COUNT(*) FILTER (WHERE best_score > $2)::int AS higher_count,
-                  COUNT(*)::int AS other_students
+          `SELECT COUNT(*) FILTER (WHERE best_score > $2)::int AS higher_count
            FROM (
              SELECT user_id, MAX(score) AS best_score
              FROM cbt_attempts
@@ -1185,11 +1194,6 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
           [attempt.test_id, evaluation.score, userId]
         );
         const cohort = cohortRes.rows[0];
-        const totalStudents = (cohort?.other_students || 0) + 1;
-        percentile =
-          totalStudents > 1
-            ? Math.round((((cohort?.lower_count || 0) + 0.5) / totalStudents) * 10000) / 100
-            : 100;
         cohortRank = (cohort?.higher_count || 0) + 1;
       }
 
@@ -1216,7 +1220,8 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
            changed_answer_summary = $17::jsonb,
            mistake_summary = $18::jsonb,
            attempt_strategy = $19::jsonb,
-           auto_submit_reason = CASE WHEN $20 <> '' THEN $20 ELSE auto_submit_reason END
+           auto_submit_reason = CASE WHEN $20 <> '' THEN $20 ELSE auto_submit_reason END,
+           predicted_rank = $21::jsonb
          WHERE id = $1
          RETURNING *`,
         [
@@ -1240,6 +1245,7 @@ router.post("/attempts/:attemptId/submit", async (req, res) => {
           JSON.stringify(evaluation.mistake_summary),
           JSON.stringify(evaluation.attempt_strategy),
           autoSubmitReason,
+          predictedRank ? JSON.stringify(predictedRank) : null,
         ]
       );
 

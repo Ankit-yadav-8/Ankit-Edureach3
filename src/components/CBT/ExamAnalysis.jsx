@@ -639,7 +639,8 @@ export default function ExamAnalysis({
                 </span>
               </div>
               <div style={{ fontSize: 11.5, color: "#1d4ed8", fontWeight: 700, marginTop: 2 }}>
-                {attempt.percentile}%ile Percentile
+                {attempt.percentile}%ile · {attempt.exam_mode === "jee_advanced" ? "JEE Adv" : "JEE Main"} Predictor
+                {attempt.predicted_rank?.crl ? ` (AIR ~${Number(attempt.predicted_rank.crl).toLocaleString("en-IN")})` : ""}
               </div>
             </div>
           ) : (

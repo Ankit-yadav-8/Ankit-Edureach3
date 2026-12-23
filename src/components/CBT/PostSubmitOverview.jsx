@@ -151,16 +151,21 @@ export default function PostSubmitOverview({
             <>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <span style={{ fontSize: 13, fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                  Percentile
+                  {attempt.exam_mode === "jee_advanced" ? "Predicted JEE Advanced Percentile" : "Predicted JEE Main Percentile"}
                 </span>
                 <Percent size={20} color="#2563eb" />
               </div>
 
-              <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 46, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.03em", color: "#0f2447" }}>
                   {attempt.percentile}
                 </span>
                 <span style={{ fontSize: 18, fontWeight: 700, color: "#2563eb" }}>%ile</span>
+                {attempt.predicted_rank?.crl ? (
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#475569", marginLeft: 4 }}>
+                    · Predicted AIR ~{Number(attempt.predicted_rank.crl).toLocaleString("en-IN")}
+                  </span>
+                ) : null}
               </div>
 
               <div style={{ display: "flex", gap: 18, flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid #dbe6f5" }}>

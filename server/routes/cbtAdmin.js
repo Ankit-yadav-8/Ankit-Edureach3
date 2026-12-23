@@ -4,6 +4,7 @@ import Mentor from "../models/Mentor.js";
 import { query, withTransaction } from "../cbt/db.js";
 import { generateAccessCode } from "../cbt/alerts.js";
 import { evaluateAttemptSnapshot } from "../cbt/evaluator.js";
+import { predictCbtPercentileAndRank } from "../cbt/rankPredictor.js";
 import {
   buildAssetPath,
   deleteAsset,
@@ -1057,8 +1058,14 @@ async function regradeSubmittedAttemptsForTest(testId) {
     );
     if (!qRes.rows.length) return 0;
 
+    const testMetaRes = await client.query(`SELECT category, exam_mode FROM cbt_tests WHERE id = $1`, [testId]);
+    const testMeta = testMetaRes.rows[0] || {};
+    const isFullSyllabusJee =
+      testMeta.category === "full" &&
+      (testMeta.exam_mode === "jee_main" || testMeta.exam_mode === "jee_advanced");
+
     const attRes = await client.query(
-      `SELECT id FROM cbt_attempts WHERE test_id = $1 AND status = 'submitted' FOR UPDATE`,
+      `SELECT id, user_id FROM cbt_attempts WHERE test_id = $1 AND status = 'submitted' FOR UPDATE`,
       [testId]
     );
     if (!attRes.rows.length) return 0;
@@ -1080,13 +1087,28 @@ async function regradeSubmittedAttemptsForTest(testId) {
         );
       }
 
+      let percentile = null;
+      let predictedRank = null;
+      if (isFullSyllabusJee) {
+        const predicted = predictCbtPercentileAndRank({
+          examMode: testMeta.exam_mode,
+          score: evaluation.score,
+          maxMarks: evaluation.max_marks,
+          subjectBreakdown: evaluation.subject_breakdown,
+        });
+        percentile = predicted.percentile;
+        predictedRank = predicted.predictedRank;
+      }
+
       await client.query(
         `UPDATE cbt_attempts SET
            score = $2, max_marks = $3, correct_count = $4, partial_count = $5,
            wrong_count = $6, skipped_count = $7, accuracy_pct = $8,
-           subject_breakdown = $9::jsonb, chapter_breakdown = $10::jsonb,
-           topic_breakdown = $11::jsonb, difficulty_breakdown = $12::jsonb,
-           time_analytics = $13::jsonb, changed_answer_summary = $14::jsonb
+           percentile = $9,
+           predicted_rank = $10::jsonb,
+           subject_breakdown = $11::jsonb, chapter_breakdown = $12::jsonb,
+           topic_breakdown = $13::jsonb, difficulty_breakdown = $14::jsonb,
+           time_analytics = $15::jsonb, changed_answer_summary = $16::jsonb
          WHERE id = $1`,
         [
           att.id,
@@ -1097,6 +1119,8 @@ async function regradeSubmittedAttemptsForTest(testId) {
           evaluation.wrong_count,
           evaluation.skipped_count,
           evaluation.accuracy_pct,
+          percentile,
+          predictedRank ? JSON.stringify(predictedRank) : null,
           JSON.stringify(evaluation.subject_breakdown),
           JSON.stringify(evaluation.chapter_breakdown),
           JSON.stringify(evaluation.topic_breakdown),
@@ -1107,16 +1131,38 @@ async function regradeSubmittedAttemptsForTest(testId) {
       );
     }
 
+    if (isFullSyllabusJee) {
+      await client.query(
+        `UPDATE cbt_attempts a SET
+           cohort_rank = (
+             SELECT COUNT(*)::int + 1
+             FROM (
+               SELECT user_id, MAX(score) AS best_s
+               FROM cbt_attempts
+               WHERE test_id = $1 AND status = 'submitted' AND user_id <> a.user_id
+               GROUP BY user_id
+             ) peers
+             WHERE peers.best_s > a.score
+           )
+         WHERE a.test_id = $1 AND a.status = 'submitted'`,
+        [testId]
+      );
+    }
+
     await client.query(
       `UPDATE cbt_tests t SET
          avg_score = sub.avg_s,
          top_score = sub.max_s,
          total_attempts_count = sub.cnt
        FROM (
-         SELECT COALESCE(AVG(score), 0)::numeric(8,2) AS avg_s,
-                COALESCE(MAX(score), 0)::numeric(8,2) AS max_s,
+         SELECT COALESCE(AVG(best_s), 0)::numeric(8,2) AS avg_s,
+                COALESCE(MAX(best_s), 0)::numeric(8,2) AS max_s,
                 COUNT(*)::int AS cnt
-         FROM cbt_attempts WHERE test_id = $1 AND status = 'submitted'
+         FROM (
+           SELECT user_id, MAX(score) AS best_s
+           FROM cbt_attempts WHERE test_id = $1 AND status = 'submitted'
+           GROUP BY user_id
+         ) per_student
        ) sub
        WHERE t.id = $1`,
       [testId]
