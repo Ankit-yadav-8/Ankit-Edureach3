@@ -186,11 +186,11 @@ router.get("/tests", async (req, res) => {
                 (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
                 (SELECT COUNT(*)::int FROM cbt_attempts a_cnt
                  WHERE a_cnt.test_id = t.id AND a_cnt.user_id = $1
-                   AND (a_cnt.student_id = '' OR UPPER(a_cnt.student_id) = UPPER($4))) AS attempts_used,
+                   AND (a_cnt.student_id = '' OR UPPER(a_cnt.student_id) = UPPER($3))) AS attempts_used,
                 (SELECT COALESCE(SUM(rr.granted_attempts), 0)::int
                  FROM cbt_reattempt_requests rr
                  WHERE rr.test_id = t.id AND rr.user_id = $1 AND rr.status = 'approved'
-                   AND (rr.student_id = '' OR UPPER(rr.student_id) = UPPER($4))) AS approved_extra_attempts,
+                   AND (rr.student_id = '' OR UPPER(rr.student_id) = UPPER($3))) AS approved_extra_attempts,
                 la.id AS latest_attempt_id,
                 la.attempt_number AS latest_attempt_number,
                 la.status AS latest_attempt_status,
@@ -209,7 +209,7 @@ router.get("/tests", async (req, res) => {
            SELECT a.*
            FROM cbt_attempts a
            WHERE a.test_id = t.id AND a.user_id = $1
-             AND (a.student_id = '' OR UPPER(a.student_id) = UPPER($4))
+             AND (a.student_id = '' OR UPPER(a.student_id) = UPPER($3))
            ORDER BY a.attempt_number DESC
            LIMIT 1
          ) la ON TRUE
@@ -217,7 +217,7 @@ router.get("/tests", async (req, res) => {
            SELECT r.*
            FROM cbt_reattempt_requests r
            WHERE r.test_id = t.id AND r.user_id = $1
-             AND (r.student_id = '' OR UPPER(r.student_id) = UPPER($4))
+             AND (r.student_id = '' OR UPPER(r.student_id) = UPPER($3))
            ORDER BY r.created_at DESC
            LIMIT 1
          ) lr ON TRUE
@@ -226,11 +226,11 @@ router.get("/tests", async (req, res) => {
            AND EXISTS (
              SELECT 1 FROM cbt_test_assignments a
              WHERE a.test_id = t.id
-               AND UPPER(a.student_id) = UPPER($4)
+               AND UPPER(a.student_id) = UPPER($3)
            )
-           AND ($3 = '' OR t.category = $3)
+           AND ($2 = '' OR t.category = $2)
          ORDER BY t.created_at DESC`,
-        [userId, plan, category, studentId]
+        [userId, category, studentId]
       ),
       query(
         `SELECT a.*, t.title AS test_title, t.batch_plan AS test_batch_plan, t.duration_minutes, t.total_marks, t.exam_mode

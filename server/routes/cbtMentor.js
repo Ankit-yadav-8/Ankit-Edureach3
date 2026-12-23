@@ -438,6 +438,7 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
       );
 
       let assignedCount = 0;
+      let alreadyAssignedCount = 0;
       const skippedBatches = new Set();
       const dueAt = req.body?.due_at ? new Date(req.body.due_at) : null;
       const note = String(req.body?.note || `Assigned by Mentor ${mentorName}. Ask your mentor for the test access code.`).slice(0, 1000);
@@ -462,10 +463,12 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
             [codeRow.test_id, mentorId, mentorName, enr.studentId, enr.email.toLowerCase(), enr.plan, dueAt, note]
           );
           assignedCount += 1;
+        } else {
+          alreadyAssignedCount += 1;
         }
       }
 
-      if (assignedCount === 0 && skippedBatches.size > 0 && resolvedStudents.length > 0) {
+      if (assignedCount === 0 && alreadyAssignedCount === 0 && skippedBatches.size > 0 && resolvedStudents.length > 0) {
         return {
           batchMismatch: true,
           testBatchPlan: codeRow.test_batch_plan,
@@ -473,7 +476,7 @@ router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => 
         };
       }
 
-      return { code: updCode.rows[0], testTitle: codeRow.test_title, assignedCount };
+      return { code: updCode.rows[0], testTitle: codeRow.test_title, assignedCount, alreadyAssignedCount };
     });
 
     if (!out) {

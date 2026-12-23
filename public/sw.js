@@ -1,6 +1,6 @@
-/* Service Worker v22 — network-first HTML navigations + safe asset handling.
-   Never caches HTML fallback responses for JS/CSS chunks after deployments. */
-const CACHE = "edureach-v22";
+/* Service Worker v23 — network-first HTML navigations + safe asset handling.
+   Lets browser fetch images natively when online so image rendering is never delayed or dropped. */
+const CACHE = "edureach-v23";
 const SHELL = ["/manifest.webmanifest", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -56,50 +56,20 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Hashed Vite chunks (/assets/*.js, /assets/*.css): bypass SW cache completely so
-  // new deploys never collide, and convert SPA HTML-200 fallbacks into real 404s.
-  if (url.pathname.startsWith("/assets/")) {
+  // Hashed Vite chunks (/assets/*.js, /assets/*.css): convert SPA HTML-200 fallbacks into real 404s.
+  if (url.pathname.startsWith("/assets/") && /\.(m?js|css)$/i.test(url.pathname)) {
     e.respondWith(
       (async () => {
         try {
           const res = await fetch(request);
           const ct = (res.headers.get("content-type") || "").toLowerCase();
-          if ((url.pathname.endsWith(".js") || url.pathname.endsWith(".mjs")) && ct.includes("text/html")) {
-            return new Response("", { status: 404, statusText: "Stale JS Chunk" });
-          }
           if (url.pathname.endsWith(".css") && ct.includes("text/html")) {
             return new Response("", { status: 404, statusText: "Stale CSS Chunk" });
           }
-          return res;
-        } catch {
-          return new Response("", { status: 408, statusText: "Network Timeout" });
-        }
-      })()
-    );
-    return;
-  }
-
-  // Unhashed media (/images/, /assets/team/): Stale-While-Revalidate
-  const isMedia = url.pathname.startsWith("/images/") || /\.(png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(url.pathname);
-  if (isMedia) {
-    e.respondWith(
-      (async () => {
-        try {
-          const cached = await caches.match(request);
-          const networkFetch = fetch(request)
-            .then((res) => {
-              if (res && res.status === 200) {
-                const copy = res.clone();
-                caches.open(CACHE).then((c) => c.put(request, copy)).catch(() => {});
-              }
-              return res;
-            })
-            .catch(() => null);
-          if (cached) {
-            e.waitUntil(networkFetch);
-            return cached;
+          if (/\.(m?js)$/i.test(url.pathname) && ct.includes("text/html")) {
+            return new Response("", { status: 404, statusText: "Stale JS Chunk" });
           }
-          return (await networkFetch) || new Response("", { status: 404 });
+          return res;
         } catch {
           return new Response("", { status: 408, statusText: "Network Timeout" });
         }

@@ -156,10 +156,17 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
         student_ids: selectedSids,
         note: note.trim() || undefined,
       });
-      setMsg({
-        type: "ok",
-        text: `Uploaded "${res.testTitle}" to ${res.assignedCount} student dashboard(s)! Share code ${res.code.code} with your student to start the test.`,
-      });
+      const newlyAssigned = Number(res.assignedCount || 0);
+      const alreadyAssigned = Number(res.alreadyAssignedCount || 0);
+      const summaryText =
+        newlyAssigned > 0 && alreadyAssigned > 0
+          ? `Uploaded "${res.testTitle}" to ${newlyAssigned} new student(s) (${alreadyAssigned} already had this test). Share code ${res.code.code} with your student to start.`
+          : newlyAssigned > 0
+            ? `Uploaded "${res.testTitle}" to ${newlyAssigned} student dashboard(s)! Share code ${res.code.code} with your student to start the test.`
+            : alreadyAssigned > 0
+              ? `"${res.testTitle}" is already live on ${alreadyAssigned} selected student dashboard(s). Share code ${res.code.code} with them to start the test.`
+              : `Code verified for "${res.testTitle}" (${res.code.code}), but no selected student matched.`;
+      setMsg({ type: newlyAssigned + alreadyAssigned > 0 ? "ok" : "err", text: summaryText });
       setCodeInput("");
       setNote("");
       await loadMentorCbt();

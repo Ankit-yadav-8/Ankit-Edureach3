@@ -176,7 +176,7 @@ export async function createSignedUrls(paths = [], expiresInSeconds = 3600) {
   const uniquePaths = [...new Set(
     (paths || [])
       .map((p) => String(p || "").trim())
-      .filter((p) => p && !/^https?:\/\//i.test(p))
+      .filter((p) => p && !/^(?:https?:\/\/|data:image\/|blob:)/i.test(p))
   )];
 
   if (!url || !key || uniquePaths.length === 0) return map;
@@ -251,8 +251,14 @@ export async function deleteAsset(storagePath) {
 
 function resolveSigned(pathOrUrl, signedMap) {
   if (!pathOrUrl) return "";
-  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
-  return signedMap.get(pathOrUrl) || "";
+  if (/^(?:https?:\/\/|data:image\/|blob:)/i.test(pathOrUrl)) return pathOrUrl;
+  const direct = signedMap.get(pathOrUrl);
+  if (direct) return direct;
+  try {
+    return signedMap.get(sanitizeStoragePath(pathOrUrl)) || "";
+  } catch {
+    return "";
+  }
 }
 
 export async function hydrateQuestionsWithSignedUrls(
