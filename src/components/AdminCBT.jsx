@@ -93,12 +93,11 @@ const BTN = {
 };
 
 const BATCH_PLANS = [
-  { value: "mentor-jee-2027", label: "JEE 2027 Mentorship" },
-  { value: "mentor-jee-2027-call", label: "JEE 2027 Call & WhatsApp Support" },
-  { value: "mentor-jee-2028", label: "JEE 2028 Mentorship (2-Year)" },
-  { value: "mentor-neet-2027", label: "NEET 2027 Mentorship" },
-  { value: "mentor-neet-2028", label: "NEET 2028 Mentorship (2-Year)" },
-  { value: "mentor-foundation", label: "Foundation Mentorship (Class 9–10)" },
+  { value: "mentor-jee-2027", label: "JEE 2027 Batch (Till JEE Mains 2027)" },
+  { value: "mentor-jee-2028", label: "JEE 2028 Batch (Class 11)" },
+  { value: "mentor-neet-2027", label: "NEET 2027 Batch" },
+  { value: "mentor-neet-2028", label: "NEET 2028 Batch (Class 11)" },
+  { value: "mentor-foundation", label: "Foundation Batch (Class 9–10)" },
   { value: "all", label: "All Mentorship Batches" },
 ];
 
