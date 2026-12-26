@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BarChart3,
   CheckCircle2,
@@ -15,7 +15,7 @@ import {
   apiCbtMentorTests,
   apiCbtMentorUploadTestWithCode,
 } from "../auth/api.js";
-import ExamAnalysis from "./CBT/ExamAnalysis.jsx";
+import MentorCbtReport from "./CBT/MentorCbtReport.jsx";
 
 const FONT_BODY = "'DM Sans', 'Inter', system-ui, -apple-system, sans-serif";
 const FONT_HEAD = "'Sora', 'DM Sans', system-ui, sans-serif";
@@ -178,11 +178,16 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
     }
   };
 
+  const reviewSectionRef = useRef(null);
+
   const handleOpenAttemptReview = async (attemptId) => {
     setLoadingReportId(attemptId);
     try {
       const res = await apiCbtMentorAttemptDetail(token, viewSid, attemptId);
       setReviewDetail(res);
+      setTimeout(() => {
+        reviewSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
     } catch (err) {
       setMsg({ type: "err", text: err?.message || "Could not load attempt review" });
     } finally {
@@ -542,11 +547,10 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
             )}
 
             {reviewDetail && (
-              <div style={{ marginTop: 8, borderTop: "2px solid #e2e8f0", paddingTop: 12 }}>
-                <ExamAnalysis
+              <div ref={reviewSectionRef} style={{ marginTop: 10, borderTop: "2px solid #e2e8f0", paddingTop: 14 }}>
+                <MentorCbtReport
                   analysis={reviewDetail}
-                  mentorMode
-                  onBack={() => setReviewDetail(null)}
+                  onClose={() => setReviewDetail(null)}
                   onSaveMentorReview={handleSaveMentorReview}
                 />
               </div>
