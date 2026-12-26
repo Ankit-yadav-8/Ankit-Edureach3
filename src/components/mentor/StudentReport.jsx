@@ -46,7 +46,7 @@ function weekKey(d = new Date()) {
 
 /* Consecutive days logged, counting back from today (yesterday if today is blank). */
 function streakOf(entries) {
-  const set = new Set(entries.map((e) => e.date));
+  const set = new Set((entries || []).map((e) => isoDay(e.date)).filter(Boolean));
   let streak = 0;
   const d = new Date();
   if (!set.has(isoDay(d))) d.setDate(d.getDate() - 1);
@@ -92,7 +92,7 @@ function HoursBars({ entries }) {
       const d = new Date();
       d.setDate(d.getDate() - i);
       const iso = isoDay(d);
-      const e = entries.find((x) => x.date === iso);
+      const e = entries.find((x) => x.date === iso || (x.date && isoDay(x.date) === iso));
       out.push({ iso, hours: e?.hours || 0, label: d.toLocaleDateString(undefined, { weekday: "narrow" }) });
     }
     return out;

@@ -556,7 +556,9 @@ router.get("/students/:studentId/overview", async (req, res) => {
     const enr = await resolveAssignedStudent(req.mentor, req.params.studentId);
     if (!enr) return res.status(404).json({ error: "Student not found" });
 
-    const studentEmail = enr.email.toLowerCase();
+    const candidateEmails = Array.isArray(enr.candidateEmails) && enr.candidateEmails.length
+      ? enr.candidateEmails
+      : [enr.email.toLowerCase()];
     const sid = enr.studentId;
 
     const [attemptsRes, topicsRes, mistakeRes, assignmentsRes] = await Promise.all([
@@ -567,10 +569,10 @@ router.get("/students/:studentId/overview", async (req, res) => {
          FROM cbt_attempts a
          JOIN cbt_tests t ON t.id = a.test_id
          WHERE a.status = 'submitted'
-           AND (UPPER(a.student_id) = UPPER($1) OR (a.student_id = '' AND a.student_email = $2))
+           AND (UPPER(a.student_id) = UPPER($1) OR (a.student_id = '' AND LOWER(a.student_email) = ANY($2::text[])))
          ORDER BY a.submitted_at DESC
          LIMIT 25`,
-        [sid, studentEmail]
+        [sid, candidateEmails]
       ),
       query(
         `SELECT * FROM cbt_student_topic_stats
@@ -618,14 +620,18 @@ router.get("/students/:studentId/attempts/:attemptId", async (req, res) => {
     const enr = await resolveAssignedStudent(req.mentor, studentId);
     if (!enr) return res.status(404).json({ error: "Student not found" });
 
+    const candidateEmails = Array.isArray(enr.candidateEmails) && enr.candidateEmails.length
+      ? enr.candidateEmails
+      : [enr.email.toLowerCase()];
+
     const attRes = await query(
       `SELECT a.*, t.title AS test_title, t.category, t.exam_mode, t.duration_minutes,
               t.avg_score AS test_avg_score, t.top_score AS test_top_score,
               t.total_attempts_count AS test_total_attempts
        FROM cbt_attempts a
        JOIN cbt_tests t ON t.id = a.test_id
-       WHERE a.id = $1 AND a.status = 'submitted' AND (a.student_id = $2 OR a.student_email = $3)`,
-      [attemptId, enr.studentId, enr.email.toLowerCase()]
+       WHERE a.id = $1 AND a.status = 'submitted' AND (UPPER(a.student_id) = UPPER($2) OR LOWER(a.student_email) = ANY($3::text[]))`,
+      [attemptId, enr.studentId, candidateEmails]
     );
     if (!attRes.rows.length) return res.status(404).json({ error: "Submitted attempt not found" });
     const attempt = attRes.rows[0];
@@ -736,15 +742,19 @@ router.patch("/students/:studentId/attempts/:attemptId/review", async (req, res)
     const mentorFeedback = String(req.body?.mentor_feedback ?? "").slice(0, 3000);
     const remarks = Array.isArray(req.body?.question_remarks) ? req.body.question_remarks : [];
 
+    const candidateEmails = Array.isArray(enr.candidateEmails) && enr.candidateEmails.length
+      ? enr.candidateEmails
+      : [enr.email.toLowerCase()];
+
     const out = await withTransaction(async (client) => {
       const attRes = await client.query(
         `UPDATE cbt_attempts
          SET mentor_feedback = $1,
              reviewed_by_mentor_id = $2,
              reviewed_at = NOW()
-         WHERE id = $3 AND status = 'submitted' AND (student_id = $4 OR student_email = $5)
+         WHERE id = $3 AND status = 'submitted' AND (UPPER(student_id) = UPPER($4) OR LOWER(student_email) = ANY($5::text[]))
          RETURNING id, user_id, mentor_feedback, reviewed_by_mentor_id, reviewed_at`,
-        [mentorFeedback, String(req.mentor._id), attemptId, enr.studentId, enr.email.toLowerCase()]
+        [mentorFeedback, String(req.mentor._id), attemptId, enr.studentId, candidateEmails]
       );
       if (!attRes.rows.length) return null;
       const attempt = attRes.rows[0];

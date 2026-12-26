@@ -1,6 +1,6 @@
 export const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000";
 
-async function req(path, { method = "GET", body, token } = {}) {
+async function req(path, { method = "GET", body, token, keepalive = false } = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000); // 60 s - Render free tier can take 30–50 s to cold-start
 
@@ -8,6 +8,7 @@ async function req(path, { method = "GET", body, token } = {}) {
     const res = await fetch(API_BASE + path, {
       method,
       signal: controller.signal,
+      keepalive,
       headers: {
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -57,8 +58,13 @@ export const apiMyMentor = (token, studentId) =>
 // Cross-device dashboard sync - load/save the study-data blob per account + plan.
 export const apiGetProgress = (token, plan) =>
   req(`/api/mentorship/progress${plan ? `?plan=${encodeURIComponent(plan)}` : ""}`, { token });
-export const apiSaveProgress = (token, plan, data) =>
-  req(`/api/mentorship/progress${plan ? `?plan=${encodeURIComponent(plan)}` : ""}`, { method: "PUT", body: { data }, token });
+export const apiSaveProgress = (token, plan, data, opts = {}) =>
+  req(`/api/mentorship/progress${plan ? `?plan=${encodeURIComponent(plan)}` : ""}`, {
+    method: "PUT",
+    body: { data },
+    token,
+    keepalive: Boolean(opts.keepalive),
+  });
 
 // ── Community (per-batch doubt forum) ───────────────────────────────────────
 // `plan` scopes the call to ONE of the student's batches (they may belong to

@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import Mentor from "../models/Mentor.js";
 import Enrollment from "../models/Enrollment.js";
+import User from "../models/User.js";
 
 // Every token this app issues is signed with the same JWT_SECRET, so the claim
 // set is the ONLY thing separating a student token from an admin or mentor one.
@@ -53,12 +54,76 @@ export function requirePasswordChanged(req, res, next) {
   next();
 }
 
+// Collect all email addresses a student may save progress/tests under:
+// checkout Enrollment.email plus the linked User account email (matched by
+// userId or 10-digit phone when checkout email differs from login email).
+export async function buildStudentIdentityMaps(enrollments) {
+  const userIds = enrollments.map((e) => e.userId).filter(Boolean);
+  const enrEmails = [...new Set(enrollments.map((e) => String(e.email || "").toLowerCase().trim()).filter(Boolean))];
+  const phones = [...new Set(
+    enrollments
+      .map((e) => String(e.phone10 || e.phone || "").replace(/\D/g, "").slice(-10))
+      .filter((p) => p.length === 10)
+  )];
+
+  const or = [];
+  if (userIds.length) or.push({ _id: { $in: userIds } });
+  if (enrEmails.length) or.push({ email: { $in: enrEmails } });
+  if (phones.length) {
+    or.push({ phone: { $in: phones } });
+    or.push({ phone: { $in: phones.map((p) => `+91${p}`) } });
+    or.push({ phone: { $in: phones.map((p) => `91${p}`) } });
+  }
+
+  const users = or.length
+    ? await User.find({ $or: or }).select("_id email phone lastLogin").lean()
+    : [];
+
+  const byId = new Map(users.map((u) => [String(u._id), u]));
+  const byEmail = new Map();
+  const byPhone10 = new Map();
+  for (const u of users) {
+    if (u.email) byEmail.set(u.email.toLowerCase().trim(), u);
+    const p10 = String(u.phone || "").replace(/\D/g, "").slice(-10);
+    if (p10.length === 10 && !byPhone10.has(p10)) byPhone10.set(p10, u);
+  }
+
+  const allEmailsSet = new Set(enrEmails);
+  const emailsBySid = new Map();
+  const userBySid = new Map();
+
+  for (const e of enrollments) {
+    const sid = String(e.studentId || "").toUpperCase();
+    const p10 = String(e.phone10 || e.phone || "").replace(/\D/g, "").slice(-10);
+    const enrEmail = String(e.email || "").toLowerCase().trim();
+    const matchedUser =
+      (e.userId && byId.get(String(e.userId))) ||
+      (enrEmail && byEmail.get(enrEmail)) ||
+      (p10.length === 10 && byPhone10.get(p10)) ||
+      null;
+
+    const cands = [];
+    if (matchedUser?.email) cands.push(matchedUser.email.toLowerCase().trim());
+    if (enrEmail && !cands.includes(enrEmail)) cands.push(enrEmail);
+
+    cands.forEach((em) => allEmailsSet.add(em));
+    emailsBySid.set(sid, cands);
+    userBySid.set(sid, matchedUser);
+  }
+
+  return {
+    allEmails: [...allEmailsSet],
+    emailsBySid,
+    userBySid,
+  };
+}
+
 // The single chokepoint for "may this mentor see this student?".
 //
 // Answering from the mentor's own `students` array alone is not enough: an
 // admin could assign a CP ID that was never a real paid enrolment, so we also
-// confirm the enrolment exists. Returns the enrolment (which carries the email
-// + plan the student's data is actually keyed by) or null.
+// confirm the enrolment exists. Returns the enrolment (including candidateEmails
+// covering both checkout email and login User email) or null.
 export async function resolveAssignedStudent(mentor, rawStudentId) {
   const studentId = String(rawStudentId || "").trim().toUpperCase();
   if (!studentId) return null;
@@ -67,14 +132,21 @@ export async function resolveAssignedStudent(mentor, rawStudentId) {
   if (!assigned.includes(studentId)) return null;
 
   const enr = await Enrollment.findOne({ studentId, status: "paid" })
-    .select("studentId name email parentEmail phone plan createdAt")
+    .select("studentId userId name email parentEmail phone phone10 plan createdAt")
     .lean();
   if (!enr) return null;
 
-  // Enrollment.email defaults to "". A student's data is keyed by email, so an
-  // empty one would turn every scoped lookup into `{ email: "" }` — a query
-  // that silently matches every other emailless record. Refuse instead.
-  if (!enr.email) return null;
+  const { emailsBySid, userBySid } = await buildStudentIdentityMaps([enr]);
+  const candidateEmails = emailsBySid.get(studentId) || [];
+  const linkedUser = userBySid.get(studentId) || null;
+  const primaryEmail = (enr.email || linkedUser?.email || "").toLowerCase().trim();
 
-  return enr;
+  if (!primaryEmail && candidateEmails.length === 0) return null;
+
+  return {
+    ...enr,
+    email: primaryEmail,
+    candidateEmails: candidateEmails.length ? candidateEmails : [primaryEmail],
+    linkedUser,
+  };
 }

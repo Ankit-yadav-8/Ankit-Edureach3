@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -596,14 +596,42 @@ function DashboardBody({ urlPlan = "" }) {
   }, [token, selectedPlan]);
 
   // Cross-device sync - SAVE the study data back to the server (debounced) on
-  // any change, but only after the initial load so we never clobber the server
-  // copy with seed data. localStorage still acts as an offline cache.
+  // any change, AND flush immediately if navigating away / hiding tab so no
+  // study log or test score is ever lost in an un-fired debounce timer.
+  const pendingSaveRef = useRef(null);
+  const saveTimerRef = useRef(null);
+
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+    apiSaveProgress(pending.token, pending.plan, pending.data, { keepalive: true }).catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (!token || !selectedPlan || !progressLoaded) return;
     const data = { entries, tests, backlog, weeklyTasks, chapterLog, fixDone, reportPrefs, lastAuto };
-    const t = setTimeout(() => { apiSaveProgress(token, selectedPlan, data).catch(() => {}); }, 900);
-    return () => clearTimeout(t);
-  }, [token, selectedPlan, progressLoaded, entries, tests, backlog, weeklyTasks, chapterLog, fixDone, reportPrefs, lastAuto]);
+    pendingSaveRef.current = { token, plan: selectedPlan, data };
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(flushPendingSave, 350);
+  }, [token, selectedPlan, progressLoaded, entries, tests, backlog, weeklyTasks, chapterLog, fixDone, reportPrefs, lastAuto, flushPendingSave]);
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flushPendingSave();
+    };
+    window.addEventListener("pagehide", flushPendingSave);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", flushPendingSave);
+      document.removeEventListener("visibilitychange", onHide);
+      flushPendingSave();
+    };
+  }, [token, selectedPlan, flushPendingSave]);
 
   // Purge any pre-enrolment demo residue. Earlier builds seeded the last 7 days
   // and persisted it, so a student who joined on (say) Thursday could show fake
