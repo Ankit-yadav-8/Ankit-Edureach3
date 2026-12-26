@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BarChart3,
-  CheckCircle2,
   Loader2,
   RefreshCw,
   ShieldAlert,
@@ -215,40 +214,36 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, fontFamily: FONT_BODY, WebkitFontSmoothing: "antialiased" }}>
-      {/* Admin Approval Status Banner */}
-      <div
-        style={{
-          ...CARD,
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 12,
-          background: status?.cbtUploadApproved ? "#f0fdf4" : "#fffbeb",
-          borderColor: status?.cbtUploadApproved ? "#bbf7d0" : "#fde68a",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-          {status?.cbtUploadApproved ? (
-            <CheckCircle2 size={20} color="#15803d" />
-          ) : (
+      {/* Show Admin Approval banner ONLY when permission is still pending (hidden once approved) */}
+      {!status?.cbtUploadApproved && (
+        <div
+          style={{
+            ...CARD,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+            background: "#fffbeb",
+            borderColor: "#fde68a",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
             <ShieldAlert size={20} color="#b45309" />
-          )}
-          <div>
-            <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15, letterSpacing: "-0.015em", color: "#0f172a" }}>
-              CBT Upload Permission: {status?.cbtUploadApproved ? "Approved by Admin" : "Pending Admin Approval"}
-            </div>
-            <div style={{ fontSize: 13, color: "#475569", marginTop: 2, lineHeight: 1.45 }}>
-              {status?.cbtUploadApproved
-                ? "Enter the confidential code provided to you by Admin below to upload a test to your mentees, then share the same code with students to begin."
-                : "Ask Admin to approve your CBT upload permission and share a confidential test code with you before uploading tests to students."}
+            <div>
+              <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15, letterSpacing: "-0.015em", color: "#0f172a" }}>
+                CBT Upload Permission: Pending Admin Approval
+              </div>
+              <div style={{ fontSize: 13, color: "#475569", marginTop: 2, lineHeight: 1.45 }}>
+                Ask Admin to approve your CBT upload permission and share a confidential test code with you before uploading tests to students.
+              </div>
             </div>
           </div>
+          <button type="button" style={BTN} onClick={loadMentorCbt}>
+            <RefreshCw size={14} /> Refresh
+          </button>
         </div>
-        <button type="button" style={BTN} onClick={loadMentorCbt}>
-          <RefreshCw size={14} /> Refresh
-        </button>
-      </div>
+      )}
 
       {msg.text && (
         <div
@@ -324,6 +319,10 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
             )}
           </button>
         </div>
+
+        <button type="button" style={BTN} onClick={loadMentorCbt} title="Refresh tests and attempts">
+          <RefreshCw size={14} /> Refresh
+        </button>
       </div>
 
       {/* Upload Test Using Confidential Admin Code */}
