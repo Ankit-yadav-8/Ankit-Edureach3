@@ -22,7 +22,7 @@ import { normalizeTestScore } from "../../utils/testScoring.js";
 ══════════════════════════════════════════════ */
 
 const ACCENT = "#FF693D";
-const SORA = "Sora, system-ui, sans-serif";
+const SORA = "'Sora', 'Plus Jakarta Sans', system-ui, sans-serif";
 
 // Local calendar day (YYYY-MM-DD) - MUST match the student dashboard's isoDay,
 // which uses local (not UTC) time, so the day keys the student writes line up

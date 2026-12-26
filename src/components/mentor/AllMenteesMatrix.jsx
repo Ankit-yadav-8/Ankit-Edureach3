@@ -8,7 +8,7 @@ import {
 import { apiMentorStudentsOverview } from "../../auth/api.js";
 
 const ACCENT = "#FF693D";
-const SORA = "Sora, system-ui, sans-serif";
+const SORA = "'Sora', 'Plus Jakarta Sans', system-ui, sans-serif";
 
 function timeAgo(iso) {
   if (!iso) return "Never";

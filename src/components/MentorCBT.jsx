@@ -17,8 +17,9 @@ import {
 } from "../auth/api.js";
 import MentorCbtReport from "./CBT/MentorCbtReport.jsx";
 
-const FONT_BODY = "'DM Sans', 'Inter', system-ui, -apple-system, sans-serif";
-const FONT_HEAD = "'Sora', 'DM Sans', system-ui, sans-serif";
+const FONT_BODY = "'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif";
+const FONT_HEAD = "'Sora', 'Plus Jakarta Sans', system-ui, sans-serif";
+const CORAL = "#FF693D";
 
 const CARD = {
   background: "#ffffff",
@@ -87,6 +88,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
 
   // Student CBT Analytics
   const [viewSid, setViewSid] = useState(activeStudentId || students[0]?.studentId || "");
+  const [cbtSubTab, setCbtSubTab] = useState("review"); // "review" | "release"
   const [overview, setOverview] = useState(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
   const [loadingReportId, setLoadingReportId] = useState("");
@@ -264,10 +266,71 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
         </div>
       )}
 
+      {/* Clean 2-Tab Navigation Switcher */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+        <div style={{ display: "inline-flex", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 11, padding: 4, gap: 4, boxShadow: "0 1px 3px rgba(15,23,42,0.03)" }}>
+          <button
+            type="button"
+            onClick={() => setCbtSubTab("review")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              padding: "8px 15px",
+              borderRadius: 8,
+              border: "none",
+              background: cbtSubTab === "review" ? CORAL : "transparent",
+              color: cbtSubTab === "review" ? "#ffffff" : "#475569",
+              fontFamily: FONT_HEAD,
+              fontSize: 12.5,
+              fontWeight: 700,
+              cursor: "pointer",
+              boxShadow: cbtSubTab === "review" ? "0 3px 10px rgba(255,105,61,0.25)" : "none",
+              transition: "all 0.15s ease",
+            }}
+          >
+            <BarChart3 size={14} /> Review Mentee CBT
+            {overview?.attempts?.length > 0 && (
+              <span style={{ fontSize: 11, padding: "1px 7px", borderRadius: 999, background: cbtSubTab === "review" ? "rgba(255,255,255,0.22)" : "#fff7ed", color: cbtSubTab === "review" ? "#fff" : CORAL }}>
+                {overview.attempts.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setCbtSubTab("release")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              padding: "8px 15px",
+              borderRadius: 8,
+              border: "none",
+              background: cbtSubTab === "release" ? CORAL : "transparent",
+              color: cbtSubTab === "release" ? "#ffffff" : "#475569",
+              fontFamily: FONT_HEAD,
+              fontSize: 12.5,
+              fontWeight: 700,
+              cursor: "pointer",
+              boxShadow: cbtSubTab === "release" ? "0 3px 10px rgba(255,105,61,0.25)" : "none",
+              transition: "all 0.15s ease",
+            }}
+          >
+            <UploadCloud size={14} /> Release Test with Code
+            {mentorTests.length > 0 && (
+              <span style={{ fontSize: 11, padding: "1px 7px", borderRadius: 999, background: cbtSubTab === "release" ? "rgba(255,255,255,0.22)" : "#fff7ed", color: cbtSubTab === "release" ? "#fff" : CORAL }}>
+                {mentorTests.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
       {/* Upload Test Using Confidential Admin Code */}
+      {cbtSubTab === "release" && (
       <form onSubmit={handleUploadWithCode} style={CARD}>
         <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15.5, letterSpacing: "-0.015em", color: "#0f172a", marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>
-          <UploadCloud size={17} color="#1d4ed8" /> Upload Test to Student Dashboard (With Admin Code)
+          <UploadCloud size={17} color={CORAL} /> Upload Test to Student Dashboard (With Admin Code)
         </div>
         <p style={{ margin: "0 0 14px", fontSize: 13, color: "#64748b", lineHeight: 1.5 }}>
           Admin prepares the paper and gives you a confidential access code privately. Enter that code below to release the test to your assigned students, then share the same code with students to attend.
@@ -330,7 +393,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                     <button
                       key={bLabel}
                       type="button"
-                      style={{ ...BTN, padding: "4px 10px", fontSize: 11.5, borderColor: "#bfdbfe", color: "#1d4ed8" }}
+                      style={{ ...BTN, padding: "4px 10px", fontSize: 11.5, borderColor: "#fed7aa", color: CORAL, background: "#fff7ed" }}
                       onClick={() =>
                         setSelectedSids(
                           students.filter((s) => (s.batchLabel || s.plan) === bLabel).map((s) => s.studentId)
@@ -376,8 +439,8 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                         gap: 7,
                         padding: "7px 11px",
                         borderRadius: 8,
-                        border: `1.5px solid ${checked ? "#2563eb" : "#cbd5e1"}`,
-                        background: checked ? "#eff6ff" : "#ffffff",
+                        border: `1.5px solid ${checked ? CORAL : "#cbd5e1"}`,
+                        background: checked ? "#fff7ed" : "#ffffff",
                         fontSize: 12.5,
                         fontWeight: 600,
                         color: "#0f172a",
@@ -406,8 +469,8 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                             fontWeight: 700,
                             padding: "2px 6px",
                             borderRadius: 999,
-                            background: batchTag.toLowerCase().includes("neet") ? "#fef3c7" : "#dbeafe",
-                            color: batchTag.toLowerCase().includes("neet") ? "#92400e" : "#1e40af",
+                            background: batchTag.toLowerCase().includes("neet") ? "#fef3c7" : "#fff7ed",
+                            color: batchTag.toLowerCase().includes("neet") ? "#92400e" : CORAL,
                           }}
                         >
                           {batchTag}
@@ -426,10 +489,11 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
             disabled={!status?.cbtUploadApproved || uploading}
             style={{
               ...BTN,
-              background: status?.cbtUploadApproved ? "#1d4ed8" : "#94a3b8",
+              background: status?.cbtUploadApproved ? CORAL : "#94a3b8",
               color: "#ffffff",
-              borderColor: status?.cbtUploadApproved ? "#1d4ed8" : "#94a3b8",
+              borderColor: status?.cbtUploadApproved ? CORAL : "#94a3b8",
               padding: "9px 16px",
+              boxShadow: status?.cbtUploadApproved ? "0 3px 10px rgba(255,105,61,0.25)" : "none",
             }}
           >
             <UploadCloud size={15} />
@@ -437,9 +501,10 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
           </button>
         </div>
       </form>
+      )}
 
       {/* Tests Released to Mentor Dashboard by Admin (Codes kept confidential) */}
-      {mentorTests.length > 0 && (
+      {cbtSubTab === "release" && mentorTests.length > 0 && (
         <div style={CARD}>
           <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15, letterSpacing: "-0.015em", color: "#0f172a", marginBottom: 4 }}>
             Available CBT Tests Released by Admin ({mentorTests.length})
@@ -461,11 +526,11 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                   gap: 4,
                 }}
               >
-                <div style={{ fontWeight: 700, fontSize: 13.5, color: "#0f2447" }}>{t.title}</div>
+                <div style={{ fontWeight: 700, fontSize: 13.5, color: "#0f172a" }}>{t.title}</div>
                 <div style={{ fontSize: 12, color: "#475569" }}>
                   {t.subject || "JEE"} · {t.question_count || 0} Qs · {Number(t.total_marks || 0)} Marks · {t.duration_minutes} mins
                 </div>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: t.is_published ? "#15803d" : "#1d4ed8", marginTop: 2 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: t.is_published ? "#15803d" : CORAL, marginTop: 2 }}>
                   {t.is_published ? "Live for Student Access" : "Ready for Mentor Upload (Ask Admin for Code)"}
                 </div>
               </div>
@@ -475,10 +540,11 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
       )}
 
       {/* Mentee CBT Performance & Attempt Review */}
+      {cbtSubTab === "review" && (
       <div style={CARD}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
           <div style={{ fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 15.5, letterSpacing: "-0.015em", color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
-            <BarChart3 size={16} color="#1d4ed8" /> Mentee CBT Performance &amp; Review
+            <BarChart3 size={16} color={CORAL} /> Mentee CBT Performance &amp; Review
           </div>
           <select style={{ ...SELECT, width: 250 }} value={viewSid} onChange={(e) => { setViewSid(e.target.value); setReviewDetail(null); }}>
             {students.map((st) => (
@@ -531,7 +597,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                           <td style={{ padding: 9 }}>
                             <button
                               type="button"
-                              style={{ ...BTN, padding: "5px 12px", fontSize: 12, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
+                              style={{ ...BTN, padding: "6px 13px", fontSize: 12, background: CORAL, color: "#fff", borderColor: CORAL, boxShadow: "0 2px 8px rgba(255,105,61,0.22)" }}
                               disabled={loadingReportId === a.id}
                               onClick={() => handleOpenAttemptReview(a.id)}
                             >
@@ -558,6 +624,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -20,7 +20,8 @@ import {
 } from "../auth/api.js";
 
 const ACCENT = "#FF693D";
-const SORA = "Sora, system-ui, sans-serif";
+const SORA = "'Sora', 'Plus Jakarta Sans', system-ui, sans-serif";
+const FONT_UI = "'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif";
 
 const TOKEN_KEY = "cp:mentorToken";
 const readToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; } };
@@ -923,11 +924,13 @@ export default function MentorDashboard() {
           height: "100vh",
           overflow: "hidden",
           background: "#f8fafc",
-          fontFamily: "Inter, system-ui, sans-serif",
+          fontFamily: FONT_UI,
           color: "#0f172a",
           boxSizing: "border-box",
           position: "relative",
           width: "100%",
+          WebkitFontSmoothing: "antialiased",
+          MozOsxFontSmoothing: "grayscale",
         }}
       >
         <style>{`
@@ -953,6 +956,17 @@ export default function MentorDashboard() {
 
           @keyframes admUp { from { opacity:0; transform: translateY(10px); } to { opacity:1; transform: none; } }
           @keyframes admSpin { to { transform: rotate(360deg); } }
+          @keyframes mentorShimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+          .mentor-skel {
+            background: linear-gradient(90deg, #f1f5f9 25%, #fff5f1 50%, #f1f5f9 75%);
+            background-size: 200% 100%;
+            animation: mentorShimmer 1.4s ease-in-out infinite;
+          }
+          .mentor-console-root button,
+          .mentor-console-root input,
+          .mentor-console-root select {
+            font-family: inherit;
+          }
           .adm-fade { animation: admUp .3s cubic-bezier(.4,0,.2,1) both; }
 
           html, body {
@@ -1718,30 +1732,161 @@ export default function MentorDashboard() {
                     </p>
                   </div>
                 ) : loadingStudent ? (
-                  <div
-                    style={{
-                      background: "#fff",
-                      border: "1px solid #e2e8f0",
-                      borderRadius: 16,
-                      minHeight: 380,
-                      display: "grid",
-                      placeItems: "center",
-                    }}
-                  >
-                    <Loader2 size={24} className="cp-spin" color={ACCENT} />
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderLeft: `4px solid ${ACCENT}`, borderRadius: 14, padding: "16px 18px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <div className="mentor-skel" style={{ width: 40, height: 40, borderRadius: "50%" }} />
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                          <div className="mentor-skel" style={{ width: 170, height: 15, borderRadius: 6 }} />
+                          <div className="mentor-skel" style={{ width: 120, height: 11, borderRadius: 6 }} />
+                        </div>
+                      </div>
+                      <div className="mentor-skel" style={{ width: 110, height: 32, borderRadius: 8 }} />
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
+                      {[1, 2, 3, 4].map((k) => (
+                        <div key={k} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+                          <div className="mentor-skel" style={{ width: "60%", height: 12, borderRadius: 6 }} />
+                          <div className="mentor-skel" style={{ width: "45%", height: 22, borderRadius: 6 }} />
+                          <div className="mentor-skel" style={{ width: "75%", height: 10, borderRadius: 6 }} />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mentor-skel" style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 14, height: 220 }} />
                   </div>
                 ) : (
-                  <StudentReport
-                    progress={report.progress}
-                    tests={report.tests}
-                    tasks={report.tasks}
-                    updatedAt={report.updatedAt}
-                    onSaveTasks={saveTasks}
-                    studentId={activeId}
-                    student={activeStudent}
-                    token={token}
-                    onOpenEmail={() => openEmailForStudent(activeId)}
-                  />
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    {activeStudent && (
+                      <div
+                        style={{
+                          background: "#ffffff",
+                          border: "1px solid #e2e8f0",
+                          borderLeft: `4px solid ${ACCENT}`,
+                          borderRadius: 14,
+                          padding: "14px 18px",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 12,
+                          boxShadow: "0 2px 10px rgba(15, 23, 42, 0.03)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                          <div
+                            style={{
+                              width: 40,
+                              height: 40,
+                              borderRadius: "50%",
+                              background: "linear-gradient(135deg, #FF693D 0%, #FF8A65 100%)",
+                              color: "#ffffff",
+                              display: "grid",
+                              placeItems: "center",
+                              fontFamily: SORA,
+                              fontWeight: 800,
+                              fontSize: 15,
+                              flexShrink: 0,
+                              boxShadow: "0 4px 10px rgba(255, 105, 61, 0.25)",
+                            }}
+                          >
+                            {(activeStudent.name || "S").charAt(0).toUpperCase()}
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                              <h3 style={{ margin: 0, fontFamily: SORA, fontWeight: 800, fontSize: 16, color: "#0f172a", letterSpacing: "-0.015em" }}>
+                                {activeStudent.name}
+                              </h3>
+                              <span style={{ fontFamily: "monospace", fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 6, background: "#fff7ed", color: ACCENT, border: "1px solid #fed7aa" }}>
+                                {activeStudent.studentId}
+                              </span>
+                              {activeStudent.plan && (
+                                <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#f1f5f9", color: "#475569", textTransform: "uppercase" }}>
+                                  {activeStudent.plan.replace(/^mentor-|-6m$|-intl$/g, "")}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                              {activeStudent.email || "Mentee workspace"} · Active 1-on-1 tracking
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={refreshData}
+                            disabled={syncing}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              padding: "7px 12px",
+                              borderRadius: 8,
+                              border: "1px solid #e2e8f0",
+                              background: "#f8fafc",
+                              color: "#475569",
+                              fontSize: 12,
+                              fontWeight: 700,
+                              cursor: syncing ? "wait" : "pointer",
+                            }}
+                          >
+                            <RefreshCw size={13} className={syncing ? "cp-spin" : ""} /> {syncing ? "Syncing..." : "Sync"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("cbt")}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              padding: "7px 12px",
+                              borderRadius: 8,
+                              border: "1px solid #fed7aa",
+                              background: "#fff7ed",
+                              color: ACCENT,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Award size={13} /> CBT Reports
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEmailForStudent(activeId)}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              padding: "7px 13px",
+                              borderRadius: 8,
+                              border: "none",
+                              background: ACCENT,
+                              color: "#ffffff",
+                              fontSize: 12,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                              boxShadow: "0 3px 10px rgba(255, 105, 61, 0.25)",
+                            }}
+                          >
+                            <Mail size={13} /> Email Mentee
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <StudentReport
+                      progress={report.progress}
+                      tests={report.tests}
+                      tasks={report.tasks}
+                      updatedAt={report.updatedAt}
+                      onSaveTasks={saveTasks}
+                      studentId={activeId}
+                      student={activeStudent}
+                      token={token}
+                      onOpenEmail={() => openEmailForStudent(activeId)}
+                    />
+                  </div>
                 )}
               </div>
             )}

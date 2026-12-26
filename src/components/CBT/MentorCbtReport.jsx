@@ -31,8 +31,8 @@ const MISTAKE_TAGS = {
   overtime_skip: "Spent Too Long & Skipped",
 };
 
-const FONT_HEAD = "'Sora', 'DM Sans', system-ui, sans-serif";
-const FONT_BODY = "'DM Sans', 'Inter', system-ui, sans-serif";
+const FONT_HEAD = "'Sora', 'Plus Jakarta Sans', system-ui, sans-serif";
+const FONT_BODY = "'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif";
 
 function fmtAns(val) {
   if (val === null || val === undefined || val === "") return "Skipped";
@@ -465,6 +465,7 @@ export default function MentorCbtReport({
         borderRadius: 16,
         overflow: "hidden",
         boxShadow: "0 10px 30px rgba(15, 23, 42, 0.07)",
+        WebkitFontSmoothing: "antialiased",
       }}
     >
       <style>{`
@@ -486,7 +487,8 @@ export default function MentorCbtReport({
       {/* Top Sticky Header Bar */}
       <div
         style={{
-          background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
+          background: "linear-gradient(135deg, #0f172a 0%, #1e1b2e 100%)",
+          borderBottom: "3px solid #FF693D",
           color: "#ffffff",
           padding: "14px 20px",
           display: "flex",
