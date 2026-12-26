@@ -94,7 +94,7 @@ async function fetchPgCbtAttemptsForStudents(studentIds = [], candidateEmails = 
               t.title, t.category, t.exam_mode, t.batch_plan,
               a.score, a.max_marks, a.accuracy_pct, a.percentile,
               a.correct_count, a.wrong_count, a.skipped_count,
-              a.time_spent_seconds, a.submitted_at, a.created_at
+              a.time_spent_seconds, a.subject_breakdown, a.submitted_at, a.created_at
        FROM cbt_attempts a
        JOIN cbt_tests t ON t.id = a.test_id
        WHERE a.status = 'submitted'
@@ -355,6 +355,7 @@ router.get("/students/:studentId/tests", requireMentor, requirePasswordChanged, 
           skippedCount: norm.skippedCount,
           totalQuestions: norm.totalQuestions,
           percentile: a.percentile != null ? Number(a.percentile) : null,
+          subjectBreakdown: Array.isArray(a.subject_breakdown) ? a.subject_breakdown : null,
           source: "cbt",
         };
       }),
@@ -383,6 +384,7 @@ router.get("/students/:studentId/tests", requireMentor, requirePasswordChanged, 
           wrongCount: norm.wrongCount,
           skippedCount: norm.skippedCount,
           totalQuestions: norm.totalQuestions,
+          sectionTimes: a.sectionTimes || null,
           source: "cbt",
         };
       }),
@@ -420,6 +422,11 @@ router.get("/students/:studentId/tests", requireMentor, requirePasswordChanged, 
         overspent: t.overspent || "",
         weak: Array.isArray(t.weak) ? t.weak : [],
         rank: t.rank || null,
+        subjects: t.subjects || null,
+        times: t.times || null,
+        timeTotal: Number(t.timeTotal) || 0,
+        mp: t.mp, mc: t.mc, mm: t.mm,
+        mp2: t.mp2, mc2: t.mc2, mm2: t.mm2,
         source: "manual",
       };
     });

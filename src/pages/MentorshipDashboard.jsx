@@ -1041,6 +1041,17 @@ function DashboardBody({ urlPlan = "" }) {
     // per-section minutes spent (0 when the student didn't log it)
     const times = Object.fromEntries(examSections.map((sec) => [sec, Number(testForm.times?.[sec]) || 0]));
     const timeTotal = Object.values(times).reduce((s, v) => s + v, 0);
+    let subjectScores = null;
+    if (rankEnabled && (testForm.type === "main" || advPaper)) {
+      const p = Number(testForm.mp) || 0, c = Number(testForm.mc) || 0, m = Number(testForm.mm) || 0;
+      subjectScores = advPaper
+        ? {
+            Physics: p + (Number(testForm.mp2) || 0),
+            Chemistry: c + (Number(testForm.mc2) || 0),
+            Mathematics: m + (Number(testForm.mm2) || 0),
+          }
+        : { Physics: p, Chemistry: c, Mathematics: m };
+    }
     const t = {
       id: `${Date.now()}`, name: testForm.name.trim(), type: testForm.type, date: todayIso, total, scored,
       correct: Number(testForm.correct) || 0,
@@ -1050,6 +1061,7 @@ function DashboardBody({ urlPlan = "" }) {
       sillyTopic: testForm.sillyTopic.trim(),
       overspent: testForm.overspent.trim(),
       weak: testForm.weak.split(",").map((x) => x.trim()).filter(Boolean),
+      subjects: subjectScores,
       times, timeTotal,
       rank,
     };

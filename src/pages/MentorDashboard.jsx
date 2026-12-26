@@ -1674,12 +1674,26 @@ export default function MentorDashboard() {
             display: "flex",
             flexDirection: "column",
             minWidth: 0,
-            overflowY: "auto",
+            minHeight: 0,
+            overflowY: activeTab === "workspace" ? "hidden" : "auto",
             boxSizing: "border-box",
           }}
         >
           {/* Main Body Content Container */}
-          <main className="mentor-main-content">
+          <main
+            className="mentor-main-content"
+            style={
+              activeTab === "workspace"
+                ? {
+                    height: "100%",
+                    display: "flex",
+                    flexDirection: "column",
+                    overflow: "hidden",
+                    paddingBottom: 16,
+                  }
+                : undefined
+            }
+          >
             {err && (
               <div
                 style={{
@@ -1710,9 +1724,9 @@ export default function MentorDashboard() {
               />
             )}
 
-            {/* TAB 1: Student Workspace (Individual Mentee Study Log, Allen Test Analysis, Backlog, Tasks) */}
+            {/* TAB 1: Student Workspace (Sticky Top Strip & Tabs, Middle-Only Smooth Scroll) */}
             {activeTab === "workspace" && (
-              <div>
+              <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
                 {students.length === 0 ? (
                   <div
                     style={{
@@ -1755,15 +1769,16 @@ export default function MentorDashboard() {
                     <div className="mentor-skel" style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 14, height: 220 }} />
                   </div>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 }}>
                     {activeStudent && (
                       <div
                         style={{
+                          flexShrink: 0,
                           background: "#ffffff",
                           border: "1px solid #e2e8f0",
                           borderLeft: `4px solid ${ACCENT}`,
                           borderRadius: 14,
-                          padding: "14px 18px",
+                          padding: "13px 18px",
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",

@@ -1,11 +1,12 @@
 import { useMemo, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Flame, Clock, ClipboardList, Layers, TrendingUp, TrendingDown,
   ChevronLeft, ChevronRight, AlertTriangle, CheckCircle2, Eye,
   Plus, Trash2, Save, Loader2, Pencil, Lock, History, UserCheck,
   Target, Award, Zap, BarChart2, BookOpen, Percent, Search,
-  Mail,
+  Mail, X, ExternalLink,
 } from "lucide-react";
 import { normalizeTestScore } from "../../utils/testScoring.js";
 
@@ -172,10 +173,80 @@ function StudyLog({ entries }) {
   );
 }
 
+/* ── Subject breakdown extraction helper for small test popup window ── */
+function extractSubjectRows(t) {
+  if (!t) return [];
+  if (Array.isArray(t.subjectBreakdown) && t.subjectBreakdown.length > 0) {
+    return t.subjectBreakdown.map((s) => {
+      const marks = Number(s.marks_obtained ?? s.marks ?? 0);
+      const maxMarks = Number(s.max_marks ?? s.maxMarks ?? 0);
+      const pct = maxMarks > 0 ? Math.max(0, Math.min(100, Math.round((marks / maxMarks) * 100))) : 0;
+      const att = Number(s.correct || 0) + Number(s.wrong || 0);
+      const acc = s.accuracyPct != null ? Math.round(Number(s.accuracyPct)) : (att > 0 ? Math.round((Number(s.correct || 0) / att) * 100) : null);
+      const timeSec = Number(s.timeSeconds ?? s.total_time_seconds ?? 0);
+      return {
+        subject: s.subject || "General",
+        hasMarks: true,
+        marks,
+        maxMarks,
+        pct,
+        correct: s.correct,
+        wrong: s.wrong,
+        skipped: s.skipped,
+        acc,
+        timeLabel: timeSec > 0 ? `${Math.floor(timeSec / 60)}m ${timeSec % 60}s` : null,
+      };
+    });
+  }
+
+  const out = [];
+  const subjMap = t.subjects && typeof t.subjects === "object" ? t.subjects : null;
+  const hasExplicitManual = t.mp != null || t.mc != null || t.mm != null;
+  const resolved = subjMap || (hasExplicitManual
+    ? {
+        Physics: (Number(t.mp) || 0) + (Number(t.mp2) || 0),
+        Chemistry: (Number(t.mc) || 0) + (Number(t.mc2) || 0),
+        Mathematics: (Number(t.mm) || 0) + (Number(t.mm2) || 0),
+      }
+    : null);
+
+  if (resolved) {
+    const entries = Object.entries(resolved);
+    const estMax = entries.length && Number(t.maxMarks) > 0 ? Math.round(Number(t.maxMarks) / entries.length) : 100;
+    const timesObj = t.times || {};
+    entries.forEach(([sub, val]) => {
+      const marks = Number(val) || 0;
+      const pct = estMax > 0 ? Math.max(0, Math.min(100, Math.round((marks / estMax) * 100))) : 0;
+      const mins = Number(timesObj[sub] || timesObj[sub.slice(0, 4)] || 0);
+      out.push({
+        subject: sub,
+        hasMarks: true,
+        marks,
+        maxMarks: estMax,
+        pct,
+        timeLabel: mins > 0 ? `${mins} min` : null,
+      });
+    });
+    return out;
+  }
+
+  const timeOnlyMap = t.sectionTimes || t.times;
+  if (timeOnlyMap && typeof timeOnlyMap === "object" && Object.keys(timeOnlyMap).length > 0) {
+    Object.entries(timeOnlyMap).forEach(([sub, val]) => {
+      const num = Number(val) || 0;
+      if (num <= 0) return;
+      const label = t.sectionTimes ? `${Math.floor(num / 60)}m ${num % 60}s` : `${num} min`;
+      out.push({ subject: sub, hasMarks: false, timeLabel: label });
+    });
+  }
+  return out;
+}
+
 /* ── Section 2 - test analysis (Allen-inspired academic analytics) ── */
 function TestAnalysis({ tests }) {
   const [filterType, setFilterType] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedTest, setSelectedTest] = useState(null);
 
   if (!tests.length) return <Empty>No tests recorded yet for this student.</Empty>;
 
@@ -334,6 +405,16 @@ function TestAnalysis({ tests }) {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, delay: i * 0.03 }}
+              onClick={() => setSelectedTest(t)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setSelectedTest(t);
+                }
+              }}
+              className="mentor-test-card"
               style={{
                 background: "#ffffff",
                 border: "1.5px solid var(--line)",
@@ -343,6 +424,8 @@ function TestAnalysis({ tests }) {
                 flexDirection: "column",
                 gap: 10,
                 boxShadow: "0 2px 6px rgba(15,23,42,0.02)",
+                cursor: "pointer",
+                transition: "border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease",
               }}
             >
               {/* Card Header: Title + Complete Score + Percentage Pill */}
@@ -356,10 +439,13 @@ function TestAnalysis({ tests }) {
                       {t.type || "Mock"}
                     </span>
                     {t.source === "cbt" && (
-                      <span style={{ fontSize: 10, fontWeight: 800, background: "#ede9fe", color: "#6d28d9", padding: "2px 6px", borderRadius: 4 }}>
+                      <span style={{ fontSize: 10, fontWeight: 800, background: "#fff7ed", color: ACCENT, border: "1px solid #fed7aa", padding: "2px 6px", borderRadius: 4 }}>
                         ⚡ CBT Exam
                       </span>
                     )}
+                    <span style={{ fontSize: 10.5, fontWeight: 700, color: ACCENT, display: "inline-flex", alignItems: "center", gap: 3 }}>
+                      Subject Report <ExternalLink size={10} />
+                    </span>
                   </div>
                   <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
                     Attempted on {t.date} · {t.totalQuestions} Questions Paper
@@ -448,6 +534,188 @@ function TestAnalysis({ tests }) {
           );
         })}
       </div>
+
+      {/* Small Subject-Wise Test Report Window (Opens on clicking any test card) */}
+      {selectedTest && typeof document !== "undefined" && createPortal(
+        <div
+          onClick={() => setSelectedTest(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.55)",
+            backdropFilter: "blur(3px)",
+            zIndex: 1400,
+            display: "grid",
+            placeItems: "center",
+            padding: 16,
+          }}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96 }}
+            transition={{ duration: 0.18 }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(560px, 100%)",
+              maxHeight: "86vh",
+              background: "#ffffff",
+              borderRadius: 16,
+              border: "1px solid #e2e8f0",
+              borderTop: `4px solid ${ACCENT}`,
+              boxShadow: "0 24px 60px rgba(15, 23, 42, 0.25)",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              fontFamily: "'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif",
+            }}
+          >
+            {/* Modal Header */}
+            <div style={{ padding: "14px 18px", borderBottom: "1px solid #f1f5f9", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, background: "#fffaf8" }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                  <h4 style={{ margin: 0, fontFamily: SORA, fontWeight: 800, fontSize: 16, color: "#0f172a" }}>
+                    {selectedTest.name}
+                  </h4>
+                  <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "#fff7ed", color: ACCENT, border: "1px solid #fed7aa", textTransform: "uppercase" }}>
+                    {selectedTest.source === "cbt" ? "CBT Exam" : (selectedTest.type || "Mock")}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: "#64748b", marginTop: 3 }}>
+                  Attempted on {selectedTest.date} · {selectedTest.totalQuestions} Questions
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedTest(null)}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 8,
+                  border: "1px solid #e2e8f0",
+                  background: "#ffffff",
+                  color: "#475569",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+                aria-label="Close test summary"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div style={{ padding: "16px 18px 18px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
+              {/* Overall KPI Row */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+                <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 11, padding: "10px 12px" }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: "#9a3412", textTransform: "uppercase" }}>Total Score</div>
+                  <div style={{ fontFamily: SORA, fontWeight: 800, fontSize: 18, color: "#0f172a", marginTop: 2 }}>
+                    {selectedTest.score} <span style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>/ {selectedTest.maxMarks}</span>
+                  </div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: ACCENT }}>{selectedTest.percent}%</div>
+                </div>
+
+                <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 11, padding: "10px 12px" }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: "#166534", textTransform: "uppercase" }}>Accuracy</div>
+                  <div style={{ fontFamily: SORA, fontWeight: 800, fontSize: 18, color: "#0f172a", marginTop: 2 }}>
+                    {selectedTest.accuracy}%
+                  </div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: "#15803d" }}>
+                    {selectedTest.correct} ✓ · {selectedTest.wrong} ✗
+                  </div>
+                </div>
+
+                <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 11, padding: "10px 12px" }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>Unanswered</div>
+                  <div style={{ fontFamily: SORA, fontWeight: 800, fontSize: 18, color: "#0f172a", marginTop: 2 }}>
+                    {selectedTest.skipped}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#64748b" }}>
+                    of {selectedTest.totalQuestions} Qs
+                  </div>
+                </div>
+              </div>
+
+              {/* Subject-Wise Score Report */}
+              <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: "12px 14px", background: "#f8fafc" }}>
+                <div style={{ fontFamily: SORA, fontWeight: 800, fontSize: 13, color: "#0f172a", marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>
+                  <BarChart2 size={14} color={ACCENT} /> Subject-Wise Score Report
+                </div>
+
+                {(() => {
+                  const rows = extractSubjectRows(selectedTest);
+                  if (rows.length === 0) {
+                    return (
+                      <div style={{ fontSize: 12, color: "#64748b", background: "#ffffff", borderRadius: 8, padding: "10px 12px", border: "1px dashed #cbd5e1" }}>
+                        Subject-wise marks breakdown was not stored on this test entry. Overall score: <strong>{selectedTest.score}/{selectedTest.maxMarks}</strong> ({selectedTest.accuracy}% accuracy).
+                      </div>
+                    );
+                  }
+                  return (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+                      {rows.map((r) => (
+                        <div key={r.subject} style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 9, padding: "10px 12px" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: r.hasMarks ? 6 : 0 }}>
+                            <span style={{ fontWeight: 700, fontSize: 13, color: "#0f172a" }}>{r.subject}</span>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              {r.timeLabel && (
+                                <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>{r.timeLabel}</span>
+                              )}
+                              {r.hasMarks && (
+                                <span style={{ fontFamily: SORA, fontWeight: 800, fontSize: 13, color: ACCENT }}>
+                                  {r.marks} <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>/ {r.maxMarks}</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {r.hasMarks && (
+                            <>
+                              <div style={{ height: 6, borderRadius: 999, background: "#f1f5f9", overflow: "hidden" }}>
+                                <div style={{ width: `${Math.max(4, r.pct)}%`, height: "100%", background: r.pct >= 70 ? "#16a34a" : r.pct >= 45 ? ACCENT : "#ef4444", borderRadius: 999 }} />
+                              </div>
+                              {(r.correct != null || r.acc != null) && (
+                                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#64748b", marginTop: 5 }}>
+                                  <span>{r.correct ?? 0}✓ · {r.wrong ?? 0}✗ · {r.skipped ?? 0} skip</span>
+                                  {r.acc != null && <span style={{ fontWeight: 700, color: "#0f172a" }}>{r.acc}% accuracy</span>}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Extra Diagnostics if recorded */}
+              {(selectedTest.silly > 0 || (Array.isArray(selectedTest.weak) && selectedTest.weak.length > 0) || selectedTest.rank?.crl || selectedTest.rank?.rank) && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {selectedTest.silly > 0 && (
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "#b45309", background: "#fef3c7", padding: "4px 9px", borderRadius: 6 }}>
+                      {selectedTest.silly} Silly mistakes{selectedTest.sillyTopic ? ` (${selectedTest.sillyTopic})` : ""}
+                    </span>
+                  )}
+                  {Array.isArray(selectedTest.weak) && selectedTest.weak.length > 0 && (
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "#b91c1c", background: "#fee2e2", padding: "4px 9px", borderRadius: 6 }}>
+                      Weak: {selectedTest.weak.join(", ")}
+                    </span>
+                  )}
+                  {(selectedTest.rank?.crl || selectedTest.rank?.rank) && (
+                    <span style={{ fontSize: 11, fontWeight: 700, color: ACCENT, background: "#fff7ed", border: "1px solid #fed7aa", padding: "4px 9px", borderRadius: 6 }}>
+                      Projected AIR ~{selectedTest.rank.crl || selectedTest.rank.rank} ({selectedTest.rank.percentile}%ile)
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        </div>,
+        document.body
+      )}
 
       {/* Allen Performance Diagnostic Note */}
       <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: "12px 14px", fontSize: 11.5, color: "#64748b", display: "flex", alignItems: "center", gap: 9 }}>
@@ -780,6 +1048,9 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
         wrong: norm.wrongCount,
         skipped: norm.skippedCount,
         totalQuestions: norm.totalQuestions,
+        percentile: a.percentile != null ? Number(a.percentile) : null,
+        subjectBreakdown: Array.isArray(a.subjectBreakdown) ? a.subjectBreakdown : null,
+        sectionTimes: a.sectionTimes || null,
         source: "cbt",
       });
     });
@@ -815,6 +1086,10 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
           overspent: t.overspent || "",
           weak: Array.isArray(t.weak) ? t.weak : (typeof t.weak === "string" ? [t.weak] : []),
           rank: t.rank || null,
+          subjects: t.subjects || null,
+          times: t.times || null,
+          mp: t.mp, mc: t.mc, mm: t.mm,
+          mp2: t.mp2, mc2: t.mc2, mm2: t.mm2,
           source: "manual",
         });
       }
@@ -842,9 +1117,9 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
   const go = (d) => setI((p) => Math.min(Math.max(p + d, 0), SECTIONS.length - 1));
 
   return (
-    <div style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }}>
-      {/* section switcher */}
-      <div className="mentor-sections cp-custom-scroll">
+    <div style={{ width: "100%", maxWidth: "100%", minWidth: 0, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", boxSizing: "border-box" }}>
+      {/* section switcher (Sticky / Fixed Top) */}
+      <div className="mentor-sections cp-custom-scroll" style={{ flexShrink: 0 }}>
         {SECTIONS.map((s, idx) => {
           const on = idx === i;
           const Ic = s.icon;
@@ -868,8 +1143,8 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
         })}
       </div>
 
-      <div className="card" style={{ minHeight: 340, width: "100%", maxWidth: "100%", boxSizing: "border-box" }}>
-        <div style={{ marginBottom: 14 }}>
+      <div className="card" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", width: "100%", maxWidth: "100%", boxSizing: "border-box" }}>
+        <div style={{ marginBottom: 14, flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <h3 style={{ fontFamily: SORA, fontWeight: 800, fontSize: 17, color: "var(--navy)", margin: 0 }}>
@@ -945,24 +1220,31 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
           </p>
         </div>
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={section.key}
-            initial={{ opacity: 0, x: 12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -12 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {section.key === "log"     && <StudyLog entries={entries} />}
-            {section.key === "tests"   && <TestAnalysis tests={testList} />}
-            {section.key === "backlog" && <Backlog backlog={backlog} />}
-            {section.key === "tasks"   && <Tasks tasks={tasks || []} onSave={onSaveTasks}
-              completedTexts={completedTexts} history={history} studentTasks={studentTasks} />}
-          </motion.div>
-        </AnimatePresence>
+        <div className="cp-custom-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", scrollBehavior: "smooth", paddingRight: 2 }}>
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={section.key}
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {section.key === "log"     && <StudyLog entries={entries} />}
+              {section.key === "tests"   && <TestAnalysis tests={testList} />}
+              {section.key === "backlog" && <Backlog backlog={backlog} />}
+              {section.key === "tasks"   && <Tasks tasks={tasks || []} onSave={onSaveTasks}
+                completedTexts={completedTexts} history={history} studentTasks={studentTasks} />}
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </div>
 
       <style>{`
+        .mentor-test-card:hover {
+          border-color: rgba(255, 105, 61, 0.45) !important;
+          box-shadow: 0 6px 18px rgba(255, 105, 61, 0.08) !important;
+          transform: translateY(-1px);
+        }
         .mentor-sections {
           display: grid;
           grid-template-columns: repeat(4, 1fr);
