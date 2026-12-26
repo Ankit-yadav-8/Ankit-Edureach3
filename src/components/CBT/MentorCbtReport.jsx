@@ -487,9 +487,10 @@ export default function MentorCbtReport({
       {/* Top Sticky Header Bar */}
       <div
         style={{
-          background: "linear-gradient(135deg, #0f172a 0%, #1e1b2e 100%)",
-          borderBottom: "3px solid #FF693D",
-          color: "#ffffff",
+          background: "linear-gradient(135deg, #ffffff 0%, #fff7f3 100%)",
+          borderBottom: "2px solid #fed7aa",
+          borderLeft: "4px solid #FF693D",
+          color: "#0f172a",
           padding: "14px 20px",
           display: "flex",
           justifyContent: "space-between",
@@ -502,9 +503,9 @@ export default function MentorCbtReport({
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span
               style={{
-                background: "rgba(255, 105, 61, 0.22)",
-                border: "1px solid rgba(255, 105, 61, 0.45)",
-                color: "#ff9b7b",
+                background: "#fff7ed",
+                border: "1px solid #fed7aa",
+                color: "#FF693D",
                 fontSize: 10.5,
                 fontWeight: 800,
                 padding: "2px 8px",
@@ -516,12 +517,12 @@ export default function MentorCbtReport({
               Mentor CBT Report · Attempt #{attempt.attempt_number || 1}
             </span>
             {attempt.submitted_at && (
-              <span style={{ fontSize: 12, color: "#cbd5e1" }}>
+              <span style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>
                 {new Date(attempt.submitted_at).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
               </span>
             )}
           </div>
-          <h3 style={{ margin: "4px 0 0", fontFamily: FONT_HEAD, fontSize: 17, fontWeight: 800, color: "#ffffff" }}>
+          <h3 style={{ margin: "4px 0 0", fontFamily: FONT_HEAD, fontSize: 17, fontWeight: 800, color: "#0f172a" }}>
             {attempt.test_title || "CBT Mock Test"}
           </h3>
         </div>
@@ -535,9 +536,9 @@ export default function MentorCbtReport({
             gap: 6,
             padding: "7px 13px",
             borderRadius: 8,
-            border: "1px solid rgba(255,255,255,0.22)",
-            background: "rgba(255,255,255,0.1)",
-            color: "#ffffff",
+            border: "1px solid #fed7aa",
+            background: "#fff7ed",
+            color: "#FF693D",
             fontSize: 12.5,
             fontWeight: 700,
             cursor: "pointer",

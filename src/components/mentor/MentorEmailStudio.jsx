@@ -219,50 +219,52 @@ export default function MentorEmailStudio({
           alignItems: "center",
           gap: 14,
           flexWrap: "wrap",
-          background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
-          color: "#fff",
-          borderRadius: 16,
-          padding: "20px 24px",
-          boxShadow: "0 6px 20px rgba(15,23,42,0.12)",
+          background: "linear-gradient(135deg, #ffffff 0%, #fff7f3 100%)",
+          color: "#0f172a",
+          border: "1px solid #e2e8f0",
+          borderLeft: `4px solid ${ACCENT}`,
+          borderRadius: 14,
+          padding: "16px 20px",
+          boxShadow: "0 2px 10px rgba(15,23,42,0.03)",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div
             style={{
-              width: 44,
-              height: 44,
+              width: 42,
+              height: 42,
               borderRadius: 12,
-              background: "rgba(255,105,61,0.2)",
-              border: "1.5px solid rgba(255,105,61,0.4)",
+              background: "linear-gradient(135deg, #FF693D 0%, #FF8A65 100%)",
               display: "grid",
               placeItems: "center",
-              color: ACCENT,
+              color: "#ffffff",
               flexShrink: 0,
+              boxShadow: "0 4px 10px rgba(255, 105, 61, 0.25)",
             }}
           >
-            <Mail size={22} />
+            <Mail size={20} />
           </div>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <h2 style={{ fontFamily: SORA, fontSize: 18, fontWeight: 800, margin: 0, color: "#fff" }}>
+              <h2 style={{ fontFamily: SORA, fontSize: 17, fontWeight: 800, margin: 0, color: "#0f172a", letterSpacing: "-0.015em" }}>
                 Mentee Email &amp; Announcement Studio
               </h2>
               <span
                 style={{
                   fontSize: 10,
                   fontWeight: 800,
-                  background: "rgba(255,255,255,0.14)",
-                  border: "1px solid rgba(255,255,255,0.2)",
-                  padding: "2px 8px",
+                  background: "#fff7ed",
+                  border: "1px solid #fed7aa",
+                  padding: "2px 9px",
                   borderRadius: 20,
-                  color: "#cbd5e1",
-                  letterSpacing: "0.5px",
+                  color: ACCENT,
+                  letterSpacing: "0.4px",
                 }}
               >
                 DIRECT DISPATCH
               </span>
             </div>
-            <p style={{ fontSize: 12.5, color: "#94a3b8", margin: "4px 0 0", lineHeight: 1.4 }}>
+            <p style={{ fontSize: 12.5, color: "#64748b", margin: "3px 0 0", lineHeight: 1.4 }}>
               Send official email notifications, mock test strategies, or schedules directly to your allotted students.
             </p>
           </div>
@@ -271,18 +273,18 @@ export default function MentorEmailStudio({
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div
             style={{
-              background: "rgba(255,255,255,0.08)",
-              border: "1px solid rgba(255,255,255,0.15)",
+              background: "#fff7ed",
+              border: "1px solid #fed7aa",
               borderRadius: 10,
               padding: "7px 12px",
               textAlign: "right",
             }}
           >
-            <div style={{ fontSize: 10, color: "#94a3b8", fontWeight: 700, textTransform: "uppercase" }}>
+            <div style={{ fontSize: 10, color: ACCENT, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em" }}>
               Sender Identity
             </div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#fff" }}>
-              {mentorName} <span style={{ fontSize: 11, color: "#cbd5e1", fontWeight: 600 }}>({mentorCollege})</span>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#0f172a" }}>
+              {mentorName} <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>({mentorCollege})</span>
             </div>
           </div>
         </div>
