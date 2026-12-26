@@ -686,7 +686,11 @@ router.get("/tests", async (_req, res) => {
   try {
     const r = await query(
       `SELECT t.*,
-              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count
+              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
+              (SELECT COUNT(DISTINCT a.user_id)::int FROM cbt_attempts a WHERE a.test_id = t.id) AS students_attempted_count,
+              (SELECT COUNT(DISTINCT a.user_id) FILTER (WHERE a.status = 'submitted')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS students_submitted_count,
+              (SELECT COUNT(*) FILTER (WHERE a.status = 'submitted')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS submitted_attempts_count,
+              (SELECT COUNT(*) FILTER (WHERE a.status = 'in_progress')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS in_progress_count
        FROM cbt_tests t
        ORDER BY t.created_at DESC`
     );
@@ -694,6 +698,31 @@ router.get("/tests", async (_req, res) => {
   } catch (e) {
     console.error("[cbtAdmin/tests/list]", e.message);
     res.status(500).json({ error: "Failed to load tests" });
+  }
+});
+
+router.get("/tests/:id/attempts", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+    const [testRes, attRes] = await Promise.all([
+      query(`SELECT id, title, total_marks FROM cbt_tests WHERE id = $1`, [id]),
+      query(
+        `SELECT id, user_id, student_id, student_name, student_email, attempt_number,
+                status, score, max_marks, accuracy_pct, correct_count, wrong_count,
+                skipped_count, time_spent_seconds, started_at, submitted_at
+         FROM cbt_attempts
+         WHERE test_id = $1
+         ORDER BY submitted_at DESC NULLS LAST, started_at DESC
+         LIMIT 200`,
+        [id]
+      ),
+    ]);
+    if (!testRes.rows.length) return res.status(404).json({ error: "Test not found" });
+    res.json({ test: testRes.rows[0], attempts: attRes.rows });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/attempts]", e.message);
+    res.status(500).json({ error: "Failed to load test attempts" });
   }
 });
 

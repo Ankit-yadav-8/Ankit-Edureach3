@@ -43,6 +43,7 @@ import {
   apiCbtAdminRegradeTest,
   apiCbtAdminReports,
   apiCbtAdminResolveReattemptRequest,
+  apiCbtAdminTestAttempts,
   apiCbtAdminResolveReport,
   apiCbtAdminTaxonomy,
   apiCbtAdminTestDetail,
@@ -525,6 +526,36 @@ export default function AdminCBT({ adminToken }) {
   const [creatingCode, setCreatingCode] = useState(false);
   const [extraMinByReport, setExtraMinByReport] = useState({});
   const [resolveNoteByReport, setResolveNoteByReport] = useState({});
+  const [attemptsModal, setAttemptsModal] = useState({ open: false, loading: false, test: null, attempts: [] });
+  const [refreshingTests, setRefreshingTests] = useState(false);
+
+  const refreshTestCounts = useCallback(async () => {
+    setRefreshingTests(true);
+    try {
+      const res = await apiCbtAdminTests(adminToken);
+      setTests(res.tests || []);
+    } catch {
+      // Soft fail cleanly
+    } finally {
+      setRefreshingTests(false);
+    }
+  }, [adminToken]);
+
+  const openTestAttemptsModal = async (testRow) => {
+    setAttemptsModal({ open: true, loading: true, test: testRow, attempts: [] });
+    try {
+      const res = await apiCbtAdminTestAttempts(adminToken, testRow.id);
+      setAttemptsModal({
+        open: true,
+        loading: false,
+        test: res.test || testRow,
+        attempts: res.attempts || [],
+      });
+    } catch (e) {
+      setAttemptsModal({ open: false, loading: false, test: null, attempts: [] });
+      notify("err", e?.message || "Could not load student attempts for this test");
+    }
+  };
 
   const notify = (type, text) => {
     setBanner({ type, text });
@@ -1720,8 +1751,22 @@ export default function AdminCBT({ adminToken }) {
               {/* Previous Tests Clean Cards List */}
               <div style={CARD}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-                  <div style={{ fontWeight: 800, fontSize: 15, color: "#0f172a" }}>
-                    Previous Tests ({tests.length})
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <div style={{ fontWeight: 800, fontSize: 15, color: "#0f172a" }}>
+                      Previous Tests ({tests.length})
+                    </div>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, padding: "3px 9px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe" }}>
+                      Total Students Attempted: {tests.reduce((acc, row) => acc + Number(row.students_attempted_count || 0), 0)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={refreshTestCounts}
+                      disabled={refreshingTests}
+                      style={{ ...BTN, padding: "4px 9px", fontSize: 11.5 }}
+                      title="Refresh live student attempt counts"
+                    >
+                      <RefreshCw size={12} className={refreshingTests ? "animate-spin" : ""} /> Refresh Counts
+                    </button>
                   </div>
                   <div style={{ fontSize: 12, color: "#64748b" }}>
                     Deleting a test removes it from Admin, Mentor Dashboard, Student Dashboard &amp; Database.
@@ -1733,7 +1778,11 @@ export default function AdminCBT({ adminToken }) {
                   </div>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {tests.map((t) => (
+                    {tests.map((t) => {
+                      const attemptedStudents = Number(t.students_attempted_count || 0);
+                      const submittedCount = Number(t.submitted_attempts_count || 0);
+                      const liveCount = Number(t.in_progress_count || 0);
+                      return (
                       <div
                         key={t.id}
                         style={{
@@ -1777,6 +1826,39 @@ export default function AdminCBT({ adminToken }) {
                           </div>
                         </div>
 
+                        {/* Live Student Attempt Counter Box */}
+                        <button
+                          type="button"
+                          onClick={() => openTestAttemptsModal(t)}
+                          title="Click to see which students attempted this test"
+                          style={{
+                            minWidth: 132,
+                            padding: "8px 14px",
+                            borderRadius: 10,
+                            border: attemptedStudents > 0 ? "1.5px solid #bfdbfe" : "1px solid #e2e8f0",
+                            background: attemptedStudents > 0 ? "#eff6ff" : "#f8fafc",
+                            cursor: "pointer",
+                            textAlign: "center",
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 2,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 10.5, fontWeight: 700, color: attemptedStudents > 0 ? "#1d4ed8" : "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                            <UserCheck size={12} /> Students Attempted
+                          </div>
+                          <div style={{ fontSize: 20, fontWeight: 800, color: "#0f172a", lineHeight: 1.15 }}>
+                            {attemptedStudents}
+                          </div>
+                          <div style={{ fontSize: 10.5, color: "#475569", fontWeight: 600 }}>
+                            {submittedCount > 0 || liveCount > 0
+                              ? `${submittedCount} submitted${liveCount > 0 ? ` · ${liveCount} live` : ""}`
+                              : "Click for details"}
+                          </div>
+                        </button>
+
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                           <button
                             type="button"
@@ -1808,7 +1890,113 @@ export default function AdminCBT({ adminToken }) {
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Modal: Students Who Attempted This Test */}
+                {attemptsModal.open && (
+                  <div
+                    onClick={() => setAttemptsModal({ open: false, loading: false, test: null, attempts: [] })}
+                    style={{
+                      position: "fixed",
+                      inset: 0,
+                      background: "rgba(15, 23, 42, 0.55)",
+                      zIndex: 1300,
+                      display: "grid",
+                      placeItems: "center",
+                      padding: 16,
+                    }}
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        width: "min(760px, 100%)",
+                        maxHeight: "82vh",
+                        background: "#ffffff",
+                        borderRadius: 14,
+                        border: "1px solid #e2e8f0",
+                        boxShadow: "0 20px 50px rgba(15, 23, 42, 0.25)",
+                        display: "flex",
+                        flexDirection: "column",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc" }}>
+                        <div>
+                          <div style={{ fontWeight: 800, fontSize: 15, color: "#0f172a" }}>
+                            Student Attempts — {attemptsModal.test?.title || "CBT Test"}
+                          </div>
+                          <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                            Showing live &amp; submitted attempts ({attemptsModal.attempts.length})
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAttemptsModal({ open: false, loading: false, test: null, attempts: [] })}
+                          style={{ ...BTN, padding: "5px 9px" }}
+                        >
+                          <X size={14} /> Close
+                        </button>
+                      </div>
+
+                      <div style={{ padding: 16, overflowY: "auto" }}>
+                        {attemptsModal.loading ? (
+                          <div style={{ textAlign: "center", padding: 28, color: "#64748b", fontSize: 13 }}>
+                            <Loader2 size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} /> Loading attempts...
+                          </div>
+                        ) : attemptsModal.attempts.length === 0 ? (
+                          <div style={{ textAlign: "center", padding: 28, color: "#64748b", fontSize: 13 }}>
+                            No students have attempted this test yet.
+                          </div>
+                        ) : (
+                          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                            <thead>
+                              <tr style={{ background: "#f8fafc", textAlign: "left" }}>
+                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Student</th>
+                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Student ID</th>
+                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Attempt</th>
+                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Status</th>
+                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Score</th>
+                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Accuracy</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {attemptsModal.attempts.map((a) => (
+                                <tr key={a.id} style={{ borderTop: "1px solid #f1f5f9" }}>
+                                  <td style={{ padding: 9, fontWeight: 600, color: "#0f172a" }}>
+                                    {a.student_name || "Student"}
+                                    {a.student_email && <div style={{ fontSize: 11, color: "#64748b", fontWeight: 400 }}>{a.student_email}</div>}
+                                  </td>
+                                  <td style={{ padding: 9, fontFamily: "monospace", fontSize: 12 }}>{a.student_id || "-"}</td>
+                                  <td style={{ padding: 9 }}>#{a.attempt_number || 1}</td>
+                                  <td style={{ padding: 9 }}>
+                                    <span style={{
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      padding: "2px 8px",
+                                      borderRadius: 999,
+                                      background: a.status === "submitted" ? "#dcfce7" : "#fef3c7",
+                                      color: a.status === "submitted" ? "#15803d" : "#b45309",
+                                      textTransform: "capitalize",
+                                    }}>
+                                      {a.status === "submitted" ? "Submitted" : "Live"}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: 9, fontWeight: 700 }}>
+                                    {a.status === "submitted" ? `${a.score} / ${a.max_marks}` : "-"}
+                                  </td>
+                                  <td style={{ padding: 9 }}>
+                                    {a.status === "submitted" ? `${a.accuracy_pct}%` : "-"}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

@@ -275,6 +275,8 @@ export const apiCbtAdminDeleteQuestion = (adminToken, id) =>
 
 export const apiCbtAdminTests = (adminToken) =>
   adminReq("/api/cbt/admin/tests", adminToken);
+export const apiCbtAdminTestAttempts = (adminToken, id) =>
+  adminReq(`/api/cbt/admin/tests/${id}/attempts`, adminToken);
 export const apiCbtAdminTestDetail = (adminToken, id) =>
   adminReq(`/api/cbt/admin/tests/${id}`, adminToken);
 export const apiCbtAdminCreateTest = (adminToken, body) =>
