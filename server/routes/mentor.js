@@ -3,14 +3,12 @@ import bcrypt from "bcryptjs";
 import Mentor from "../models/Mentor.js";
 import MentorProgress from "../models/MentorProgress.js";
 import MentorTask from "../models/MentorTask.js";
-import TestAttempt from "../models/TestAttempt.js";
 import MentorAccessLog from "../models/MentorAccessLog.js";
 import MentorActivityLog from "../models/MentorActivityLog.js";
 import Enrollment from "../models/Enrollment.js";
 import User from "../models/User.js";
 import { normalizeTestScore } from "../utils/testScoring.js";
 import { sendMail } from "../utils/mailer.js";
-import { query } from "../cbt/db.js";
 import { canonicalBatchPlan } from "../cbt/batches.js";
 import {
   signMentorToken, requireMentor, requirePasswordChanged, resolveAssignedStudent, buildStudentIdentityMaps,
@@ -84,29 +82,6 @@ function pickBestProgressDoc(docs, candidateEmails, targetPlan) {
     return new Date(b.doc.updatedAt || 0).getTime() - new Date(a.doc.updatedAt || 0).getTime();
   });
   return candidates[0].doc;
-}
-
-async function fetchPgCbtAttemptsForStudents(studentIds = [], candidateEmails = []) {
-  if (!studentIds.length && !candidateEmails.length) return [];
-  try {
-    const res = await query(
-      `SELECT a.id, a.test_id, a.student_id, LOWER(a.student_email) AS student_email,
-              t.title, t.category, t.exam_mode, t.batch_plan,
-              a.score, a.max_marks, a.accuracy_pct, a.percentile,
-              a.correct_count, a.wrong_count, a.skipped_count,
-              a.time_spent_seconds, a.subject_breakdown, a.submitted_at, a.created_at
-       FROM cbt_attempts a
-       JOIN cbt_tests t ON t.id = a.test_id
-       WHERE a.status = 'submitted'
-         AND (UPPER(a.student_id) = ANY($1::text[]) OR LOWER(a.student_email) = ANY($2::text[]))
-       ORDER BY a.submitted_at DESC NULLS LAST, a.created_at DESC
-       LIMIT 200`,
-      [studentIds.map((s) => String(s).toUpperCase()), candidateEmails.map((e) => String(e).toLowerCase())]
-    );
-    return res.rows || [];
-  } catch {
-    return [];
-  }
 }
 
 // Mentors are read-only over student DATA by design. This router exposes GETs
@@ -298,97 +273,20 @@ router.get("/students/:studentId/progress", requireMentor, requirePasswordChange
   }
 });
 
-/* ── One student's test attempts — normalized with unified scoring ───────── */
+/* ── One student's manual Subject & Test Analysis logs (strictly separate from CBT Test Portal) ── */
 router.get("/students/:studentId/tests", requireMentor, requirePasswordChanged, async (req, res) => {
   try {
     const enr = await resolveAndAudit(req, "tests");
     if (!enr) return res.status(404).json({ error: "Student not found" });
 
     const candidateEmails = enr.candidateEmails || [enr.email].filter(Boolean);
-    const [rawAttempts, progressDocs, pgAttempts] = await Promise.all([
-      TestAttempt.find({ email: { $in: candidateEmails } })
-        .select("-answers")
-        .sort({ createdAt: -1 })
-        .limit(50)
-        .lean(),
-      MentorProgress.find({ email: { $in: candidateEmails } }).sort({ updatedAt: -1 }).lean(),
-      fetchPgCbtAttemptsForStudents([enr.studentId], candidateEmails),
-    ]);
+    const progressDocs = await MentorProgress.find({ email: { $in: candidateEmails } })
+      .sort({ updatedAt: -1 })
+      .lean();
 
-    const matchingMongoAttempts = rawAttempts.filter((a) => progressPlanRank(a.plan, enr.plan) > 0);
-    const matchingPgAttempts = pgAttempts.filter(
-      (a) =>
-        String(a.student_id || "").toUpperCase() === enr.studentId.toUpperCase() ||
-        progressPlanRank(a.batch_plan, enr.plan) > 0
-    );
-
-    // Fetch manual tests logged by student in MentorProgress
+    // Fetch manual tests logged by student in Subject & Test Analysis
     const progressDoc = pickBestProgressDoc(progressDocs, candidateEmails, enr.plan);
     const manualTests = Array.isArray(progressDoc?.data?.tests) ? progressDoc.data.tests : [];
-
-    // Normalize CBT attempts (both PostgreSQL CBT Portal & legacy MongoDB TestAttempt)
-    const normalizedAttempts = [
-      ...matchingPgAttempts.map((a) => {
-        const totalQuestions = (Number(a.correct_count) || 0) + (Number(a.wrong_count) || 0) + (Number(a.skipped_count) || 0);
-        const norm = normalizeTestScore({
-          score: a.score,
-          maxMarks: a.max_marks,
-          totalQuestions,
-          correctCount: a.correct_count,
-          wrongCount: a.wrong_count,
-          skippedCount: a.skipped_count,
-        });
-        return {
-          _id: String(a.id),
-          title: a.title || "CBT Mock Test",
-          name: a.title || "CBT Mock Test",
-          category: a.category || a.exam_mode || "full",
-          type: a.category || a.exam_mode || "full",
-          createdAt: a.created_at,
-          submittedAt: a.submitted_at || a.created_at,
-          score: norm.score,
-          maxMarks: norm.maxMarks,
-          percent: norm.percent,
-          accuracy: a.accuracy_pct != null ? Number(a.accuracy_pct) : norm.accuracy,
-          correctCount: norm.correctCount,
-          wrongCount: norm.wrongCount,
-          skippedCount: norm.skippedCount,
-          totalQuestions: norm.totalQuestions,
-          percentile: a.percentile != null ? Number(a.percentile) : null,
-          subjectBreakdown: Array.isArray(a.subject_breakdown) ? a.subject_breakdown : null,
-          source: "cbt",
-        };
-      }),
-      ...matchingMongoAttempts.map((a) => {
-        const norm = normalizeTestScore({
-          score: a.score,
-          maxMarks: a.maxMarks,
-          totalQuestions: a.totalQuestions,
-          correctCount: a.correctCount,
-          wrongCount: a.wrongCount,
-          skippedCount: a.skippedCount,
-        });
-        return {
-          _id: a._id,
-          title: a.title,
-          name: a.title,
-          category: a.category,
-          type: a.category,
-          createdAt: a.createdAt,
-          submittedAt: a.submittedAt || a.createdAt,
-          score: norm.score,
-          maxMarks: norm.maxMarks,
-          percent: norm.percent,
-          accuracy: norm.accuracy,
-          correctCount: norm.correctCount,
-          wrongCount: norm.wrongCount,
-          skippedCount: norm.skippedCount,
-          totalQuestions: norm.totalQuestions,
-          sectionTimes: a.sectionTimes || null,
-          source: "cbt",
-        };
-      }),
-    ];
 
     // Normalize manual tests
     const normalizedManual = manualTests.map((t, idx) => {
@@ -431,8 +329,7 @@ router.get("/students/:studentId/tests", requireMentor, requirePasswordChanged, 
       };
     });
 
-    // Combine and sort by date descending
-    const allTests = [...normalizedAttempts, ...normalizedManual].sort(
+    const allTests = normalizedManual.sort(
       (a, b) => new Date(b.submittedAt) - new Date(a.submittedAt)
     );
 
@@ -732,12 +629,10 @@ router.get("/students-overview", requireMentor, requirePasswordChanged, async (r
     const enrMap = new Map(enrollments.map((e) => [e.studentId.toUpperCase(), e]));
     const { allEmails, emailsBySid, userBySid } = await buildStudentIdentityMaps(enrollments);
 
-    // Fetch progress docs, task docs, Mongo attempts, and PostgreSQL CBT attempts in parallel
-    const [progressDocs, taskDocs, attemptDocs, pgAttempts] = await Promise.all([
+    // Fetch progress docs and task docs in parallel (Subject & Test Analysis strictly separate from CBT Portal)
+    const [progressDocs, taskDocs] = await Promise.all([
       allEmails.length ? MentorProgress.find({ email: { $in: allEmails } }).sort({ updatedAt: -1 }).lean() : Promise.resolve([]),
       MentorTask.find({ studentId: { $in: assignedIds } }).lean(),
-      allEmails.length ? TestAttempt.find({ email: { $in: allEmails } }).select("-answers").sort({ createdAt: -1 }).lean() : Promise.resolve([]),
-      fetchPgCbtAttemptsForStudents(assignedIds, allEmails),
     ]);
 
     const taskByStudent = new Map(taskDocs.map((t) => [t.studentId.toUpperCase(), t]));
@@ -749,7 +644,6 @@ router.get("/students-overview", requireMentor, requirePasswordChanged, async (r
       if (!enr) return;
 
       const cands = emailsBySid.get(sid) || [String(enr.email || "").toLowerCase()].filter(Boolean);
-      const emailSet = new Set(cands);
       const pDoc = pickBestProgressDoc(progressDocs, cands, enr.plan);
       const tDoc = taskByStudent.get(sid);
       const user = userBySid.get(sid);
@@ -759,36 +653,14 @@ router.get("/students-overview", requireMentor, requirePasswordChanged, async (r
       const allTasks = tDoc?.tasks || [];
       const completedTasks = allTasks.filter((t) => t.completed);
 
-      // Student tests - combine PostgreSQL CBT attempts, legacy Mongo TestAttempt, and manual tests
-      const studentPgTests = pgAttempts.filter(
-        (a) =>
-          String(a.student_id || "").toUpperCase() === sid ||
-          (emailSet.has(String(a.student_email || "").toLowerCase()) && progressPlanRank(a.batch_plan, enr.plan) > 0)
-      );
-      const cbtTests = attemptDocs.filter(
-        (a) => emailSet.has(String(a.email || "").toLowerCase()) && progressPlanRank(a.plan, enr.plan) > 0
-      );
+      // Student tests from Subject & Test Analysis (MentorProgress.data.tests)
       const manualTests = Array.isArray(pData.tests) ? pData.tests : [];
 
-      const normalizedTests = [
-        ...studentPgTests.map((a) => normalizeTestScore({
-          score: a.score,
-          maxMarks: a.max_marks,
-          totalQuestions: (Number(a.correct_count) || 0) + (Number(a.wrong_count) || 0) + (Number(a.skipped_count) || 0),
-          correctCount: a.correct_count,
-          wrongCount: a.wrong_count,
-          skippedCount: a.skipped_count,
-        })),
-        ...cbtTests.map((a) => normalizeTestScore({
-          score: a.score, maxMarks: a.maxMarks, totalQuestions: a.totalQuestions,
-          correctCount: a.correctCount, wrongCount: a.wrongCount, skippedCount: a.skippedCount,
-        })),
-        ...manualTests.map((t) => normalizeTestScore({
-          score: t.scored ?? t.score, maxMarks: t.total ?? t.maxMarks,
-          totalQuestions: (Number(t.correct) || 0) + (Number(t.wrong) || 0) + (Number(t.skipped) || 0),
-          examType: t.type, correctCount: t.correct, wrongCount: t.wrong, skippedCount: t.skipped,
-        })),
-      ];
+      const normalizedTests = manualTests.map((t) => normalizeTestScore({
+        score: t.scored ?? t.score, maxMarks: t.total ?? t.maxMarks,
+        totalQuestions: (Number(t.correct) || 0) + (Number(t.wrong) || 0) + (Number(t.skipped) || 0),
+        examType: t.type, correctCount: t.correct, wrongCount: t.wrong, skippedCount: t.skipped,
+      }));
 
       // Calculate complete average score
       const testCount = normalizedTests.length;

@@ -438,11 +438,6 @@ function TestAnalysis({ tests }) {
                     <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", background: "var(--sky)", color: "var(--muted)", padding: "2px 6px", borderRadius: 4 }}>
                       {t.type || "Mock"}
                     </span>
-                    {t.source === "cbt" && (
-                      <span style={{ fontSize: 10, fontWeight: 800, background: "#fff7ed", color: ACCENT, border: "1px solid #fed7aa", padding: "2px 6px", borderRadius: 4 }}>
-                        ⚡ CBT Exam
-                      </span>
-                    )}
                     <span style={{ fontSize: 10.5, fontWeight: 700, color: ACCENT, display: "inline-flex", alignItems: "center", gap: 3 }}>
                       Subject Report <ExternalLink size={10} />
                     </span>
@@ -578,7 +573,7 @@ function TestAnalysis({ tests }) {
                     {selectedTest.name}
                   </h4>
                   <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "#fff7ed", color: ACCENT, border: "1px solid #fed7aa", textTransform: "uppercase" }}>
-                    {selectedTest.source === "cbt" ? "CBT Exam" : (selectedTest.type || "Mock")}
+                    {selectedTest.type || "Mock Test"}
                   </span>
                 </div>
                 <div style={{ fontSize: 12, color: "#64748b", marginTop: 3 }}>
@@ -717,11 +712,11 @@ function TestAnalysis({ tests }) {
         document.body
       )}
 
-      {/* Allen Performance Diagnostic Note */}
+      {/* Diagnostic Note clarifying separation from CBT Test Portal */}
       <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: "12px 14px", fontSize: 11.5, color: "#64748b", display: "flex", alignItems: "center", gap: 9 }}>
         <CheckCircle2 size={15} color="#16a34a" style={{ flexShrink: 0 }} />
         <span>
-          <strong>Academic Feedback:</strong> All scores are calculated from verified answers using <code>(Marks Obtained / Maximum Possible Marks) × 100</code> with standard negative marking. Both online CBT attempts and manual mock test logs are synced.
+          <strong>Subject &amp; Test Analysis:</strong> Reflects the student&apos;s self-logged mock tests directly matching their Subject &amp; Test Analysis tab. Official CBT Test Portal reports live in the <strong>CBT Tests &amp; Codes</strong> section.
         </span>
       </div>
     </div>
@@ -1017,28 +1012,35 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
 
   const entries = Array.isArray(progress?.entries) ? progress.entries : [];
   
-  // Combine, normalize, and deduplicate both online CBT attempts and student-logged mock tests
+  // Normalize ONLY manual mock tests logged by the student in Subject & Test Analysis
+  // (Official CBT Portal test reports live strictly inside the CBT Tests & Codes section).
   const testList = useMemo(() => {
+    const manualFromProgress = Array.isArray(progress?.tests) ? progress.tests : [];
+    const manualFromTestsEndpoint = (tests || []).filter((t) => t.source === "manual");
     const combined = [];
     const seen = new Set();
 
-    // 1. CBT attempts
-    (tests || []).forEach((a) => {
-      const norm = normalizeTestScore({
-        score: a.score,
-        maxMarks: a.maxMarks,
-        totalQuestions: a.totalQuestions,
-        correctCount: a.correctCount,
-        wrongCount: a.wrongCount,
-        skippedCount: a.skippedCount,
-      });
-      const d = a.submittedAt ? isoDay(a.submittedAt) : (a.createdAt ? isoDay(a.createdAt) : isoDay(new Date()));
-      const key = `${a.title || a.name}-${d}`.toLowerCase();
+    const pushTest = (t, idx) => {
+      const name = t.name || t.title || `Mock Test ${idx + 1}`;
+      const d = t.date ? isoDay(t.date) : (t.submittedAt ? isoDay(t.submittedAt) : isoDay(new Date()));
+      const key = `${name}-${d}-${t.scored ?? t.score ?? ""}`.toLowerCase();
+      if (seen.has(key)) return;
       seen.add(key);
+
+      const norm = normalizeTestScore({
+        score: t.scored ?? t.score,
+        maxMarks: t.total ?? t.maxMarks,
+        totalQuestions: t.totalQuestions || ((Number(t.correct ?? t.correctCount) || 0) + (Number(t.wrong ?? t.wrongCount) || 0) + (Number(t.skipped ?? t.skippedCount) || 0)),
+        examType: t.type || t.category,
+        correctCount: t.correct ?? t.correctCount,
+        wrongCount: t.wrong ?? t.wrongCount,
+        skippedCount: t.skipped ?? t.skippedCount,
+      });
+
       combined.push({
-        id: String(a._id || a.id),
-        name: a.title || a.name || "Test",
-        type: a.category || a.type || "test",
+        id: String(t.id || t._id || `manual-${idx}`),
+        name,
+        type: t.type || t.category || "test",
         date: d,
         score: norm.score,
         maxMarks: norm.maxMarks,
@@ -1048,52 +1050,21 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
         wrong: norm.wrongCount,
         skipped: norm.skippedCount,
         totalQuestions: norm.totalQuestions,
-        percentile: a.percentile != null ? Number(a.percentile) : null,
-        subjectBreakdown: Array.isArray(a.subjectBreakdown) ? a.subjectBreakdown : null,
-        sectionTimes: a.sectionTimes || null,
-        source: "cbt",
+        silly: Number(t.silly) || 0,
+        sillyTopic: t.sillyTopic || "",
+        overspent: t.overspent || "",
+        weak: Array.isArray(t.weak) ? t.weak : (typeof t.weak === "string" ? [t.weak] : []),
+        rank: t.rank || null,
+        subjects: t.subjects || null,
+        times: t.times || null,
+        mp: t.mp, mc: t.mc, mm: t.mm,
+        mp2: t.mp2, mc2: t.mc2, mm2: t.mm2,
+        source: "manual",
       });
-    });
+    };
 
-    // 2. Manual tests from student progress blob
-    (Array.isArray(progress?.tests) ? progress.tests : []).forEach((t, idx) => {
-      const d = t.date || isoDay(new Date());
-      const key = `${t.name}-${d}`.toLowerCase();
-      if (!seen.has(key)) {
-        const norm = normalizeTestScore({
-          score: t.scored ?? t.score,
-          maxMarks: t.total ?? t.maxMarks,
-          examType: t.type,
-          correctCount: t.correct,
-          wrongCount: t.wrong,
-          skippedCount: t.skipped,
-        });
-        combined.push({
-          id: t.id || `manual-${idx}`,
-          name: t.name || `Mock Test ${idx + 1}`,
-          type: t.type || "test",
-          date: d,
-          score: norm.score,
-          maxMarks: norm.maxMarks,
-          percent: norm.percent,
-          accuracy: norm.accuracy,
-          correct: norm.correctCount,
-          wrong: norm.wrongCount,
-          skipped: norm.skippedCount,
-          totalQuestions: norm.totalQuestions,
-          silly: Number(t.silly) || 0,
-          sillyTopic: t.sillyTopic || "",
-          overspent: t.overspent || "",
-          weak: Array.isArray(t.weak) ? t.weak : (typeof t.weak === "string" ? [t.weak] : []),
-          rank: t.rank || null,
-          subjects: t.subjects || null,
-          times: t.times || null,
-          mp: t.mp, mc: t.mc, mm: t.mm,
-          mp2: t.mp2, mc2: t.mc2, mm2: t.mm2,
-          source: "manual",
-        });
-      }
-    });
+    manualFromProgress.forEach((t, idx) => pushTest(t, idx));
+    manualFromTestsEndpoint.forEach((t, idx) => pushTest(t, idx));
 
     return combined.sort((a, b) => new Date(b.date) - new Date(a.date));
   }, [tests, progress?.tests]);
