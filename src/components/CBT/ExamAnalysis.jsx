@@ -6,8 +6,10 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   HelpCircle,
   Lightbulb,
+  Loader2,
   Target,
   TrendingUp,
   Trophy,
@@ -270,6 +272,8 @@ export default function ExamAnalysis({
   onSaveReflection,
   mentorMode = false,
   onSaveMentorReview,
+  onExportPdf,
+  exportingPdf = false,
 }) {
   const { attempt = {}, topicStats = [], review = [] } = analysis || {};
   const [filter, setFilter] = useState("all"); // all | wrong | correct | skipped
@@ -586,25 +590,50 @@ export default function ExamAnalysis({
       {/* Top IIT Roorkee Hero Report Header matching Mockup */}
       <div className="cbt-hero-banner" style={{ minHeight: 112 }}>
         <div style={{ position: "relative", zIndex: 2, minWidth: 0 }}>
-          <button
-            type="button"
-            onClick={onBack}
-            style={{
-              background: "none",
-              border: "none",
-              padding: 0,
-              color: "#475569",
-              fontSize: 12.5,
-              fontWeight: 700,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              cursor: "pointer",
-              marginBottom: 8,
-            }}
-          >
-            <ArrowLeft size={14} /> {mentorMode ? "Back to Mentee CBT List" : "Back to Test Dashboard"}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
+            <button
+              type="button"
+              onClick={onBack}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                color: "#475569",
+                fontSize: 12.5,
+                fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                cursor: "pointer",
+              }}
+            >
+              <ArrowLeft size={14} /> {mentorMode ? "Back to Mentee CBT List" : "Back to Test Dashboard"}
+            </button>
+            {typeof onExportPdf === "function" && (
+              <button
+                type="button"
+                onClick={onExportPdf}
+                disabled={exportingPdf}
+                style={{
+                  background: "#fff7ed",
+                  border: "1px solid #f97316",
+                  borderRadius: 9,
+                  padding: "6px 12px",
+                  color: "#c2410c",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  cursor: exportingPdf ? "not-allowed" : "pointer",
+                  opacity: exportingPdf ? 0.7 : 1,
+                }}
+              >
+                {exportingPdf ? <Loader2 size={13} className="cbt-spin" /> : <Download size={13} />}
+                {exportingPdf ? "Exporting PDF..." : "Export Analysis (PDF)"}
+              </button>
+            )}
+          </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <span

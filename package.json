@@ -24,6 +24,7 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.6.1",
     "framer-motion": "^11.3.19",
+    "jspdf": "^4.2.1",
     "katex": "^0.17.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.408.0",

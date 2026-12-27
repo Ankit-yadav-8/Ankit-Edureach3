@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Download,
   FileText,
   HelpCircle,
   KeyRound,
@@ -188,6 +189,7 @@ export default function StudentExam() {
   // Modals
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [exportingAttemptId, setExportingAttemptId] = useState("");
   const [instructionsModalOpen, setInstructionsModalOpen] = useState(false);
   const [paperModalOpen, setPaperModalOpen] = useState(false);
   const [lightbox, setLightbox] = useState(null);
@@ -992,6 +994,26 @@ export default function StudentExam() {
     }
   };
 
+  const handleExportAnalysis = async (attemptId) => {
+    if (!attemptId || exportingAttemptId) return;
+    setExportingAttemptId(attemptId);
+    try {
+      const data =
+        analysisData?.attempt?.id === attemptId && Array.isArray(analysisData?.review)
+          ? analysisData
+          : await apiCbtAttemptAnalysis(token, attemptId, urlPlan);
+      const { exportCbtAnalysisPdf } = await import("../utils/exportCbtAnalysisPdf.js");
+      await exportCbtAnalysisPdf(data, {
+        studentName: profile?.studentName || user?.name || "",
+        studentId: profile?.studentId || "",
+      });
+    } catch (e) {
+      setDashError(e?.message || "Could not export analysis PDF");
+    } finally {
+      setExportingAttemptId("");
+    }
+  };
+
   const handleRequestReattempt = async (testId, reasonText = "") => {
     if (!testId) return;
     setRequestingTestId(testId);
@@ -1653,6 +1675,8 @@ export default function StudentExam() {
               onBack={() => setView("dashboard")}
               onAnnotateAnswer={handleAnnotateAnswer}
               onSaveReflection={(attId, body) => apiCbtSaveReflection(token, attId, urlPlan, body)}
+              onExportPdf={() => handleExportAnalysis(analysisData?.attempt?.id)}
+              exportingPdf={exportingAttemptId === analysisData?.attempt?.id}
             />
           )}
 
@@ -2066,9 +2090,31 @@ export default function StudentExam() {
                                   <td>{a.time_analytics?.totalTime?.formatted || `${Math.floor((a.time_spent_seconds || 0) / 60)}m ${(a.time_spent_seconds || 0) % 60}s`}</td>
                                   <td>
                                     {a.status === "submitted" ? (
-                                      <button type="button" className="cbt-btn cbt-btn--primary" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenAnalysis(a.id)}>
-                                        View Analysis
-                                      </button>
+                                      <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                        <button type="button" className="cbt-btn cbt-btn--primary" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenAnalysis(a.id)}>
+                                          View Analysis
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="cbt-btn"
+                                          disabled={exportingAttemptId === a.id}
+                                          style={{
+                                            padding: "5px 10px",
+                                            fontSize: 12,
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: 5,
+                                            borderColor: "#f97316",
+                                            color: "#c2410c",
+                                            background: "#fff7ed",
+                                            fontWeight: 600,
+                                          }}
+                                          onClick={() => handleExportAnalysis(a.id)}
+                                        >
+                                          {exportingAttemptId === a.id ? <Loader2 size={12} className="cbt-spin" /> : <Download size={12} />}
+                                          {exportingAttemptId === a.id ? "Exporting..." : "Export Analysis"}
+                                        </button>
+                                      </div>
                                     ) : (
                                       <button type="button" className="cbt-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => handleOpenTest(a.test_id)}>
                                         Resume
