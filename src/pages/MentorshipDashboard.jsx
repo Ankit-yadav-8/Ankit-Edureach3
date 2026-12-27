@@ -14,7 +14,6 @@ import {
   apiMyEnrollments, apiSendOtp, apiVerifyOtp, apiLogin, apiSendParentReport,
   apiMyMentorTasks, apiMyMentor, apiGetProgress, apiSaveProgress,
 } from "../auth/api.js";
-import Community from "../components/mentorship/Community.jsx";
 import { Trend, Gauge, CenterDonut, DonutLegend, Bars } from "../components/Charts.jsx";
 import { predictRank, maxPerSubject, maxTotal } from "../utils/rankPredictor.js";
 
@@ -1242,7 +1241,7 @@ function DashboardBody({ urlPlan = "" }) {
 
   const [activeTab, setActiveTab] = useState(() => {
     const fromUrl = searchParams.get("tab");
-    const validIds = ["overview", "tracking", "analysis", "backlog", "mentor", "community", "reports"];
+    const validIds = ["overview", "tracking", "analysis", "backlog", "mentor", "reports"];
     return validIds.includes(fromUrl) ? fromUrl : "overview";
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1250,7 +1249,7 @@ function DashboardBody({ urlPlan = "" }) {
   // Sync activeTab when user presses Browser Back/Forward across dashboard tabs
   useEffect(() => {
     const fromUrl = searchParams.get("tab");
-    const validIds = ["overview", "tracking", "analysis", "backlog", "mentor", "community", "reports"];
+    const validIds = ["overview", "tracking", "analysis", "backlog", "mentor", "reports"];
     const nextTab = validIds.includes(fromUrl) ? fromUrl : "overview";
     setActiveTab(nextTab);
   }, [searchParams]);
@@ -1293,7 +1292,6 @@ function DashboardBody({ urlPlan = "" }) {
     "mentor-tools": "mentor",
     "backlog": "backlog",
     "parent-report": "reports",
-    "community": "community",
   };
   const scrollTo = (id) => {
     const targetTab = tabMap[id];
@@ -1316,7 +1314,6 @@ function DashboardBody({ urlPlan = "" }) {
     { id: "analysis", label: "Subject & Test Analysis", icon: TrendingUp, desc: "Hours breakdown, mock tests & predicted rank" },
     { id: "backlog", label: "Backlog Clearing", icon: Layers, desc: "Chapter sprint targets & strength ratings" },
     { id: "mentor", label: "Mentor & Fix-List", icon: ClipboardList, desc: "Tasks assigned by your mentor & feedback" },
-    { id: "community", label: "Batch Community", icon: Users, desc: "Doubt feed, solutions & peer discussions" },
     { id: "reports", label: "Daily & Weekly Reports", icon: Mail, desc: "Previous day's report (10 AM) & weekly booklet" },
     { id: "cbt", label: "CBT Test Portal", icon: Award, desc: "Attend NTA mock tests, Mistake Notebook & analytics", route: "/cbt" },
   ];
@@ -3610,17 +3607,7 @@ function DashboardBody({ urlPlan = "" }) {
               </div>
             )}
 
-            {/* ── TAB 7: BATCH COMMUNITY ── */}
-            {activeTab === "community" && (
-              <div>
-                        <Section id="community" kicker="Your batch, in one room" title="Batch Community" tColor="#FF693D"
-          sub="Meet your batchmates and post doubts with photos & videos - peers and mentors reply, and the best ones get highlighted.">
-          <Community plan={selectedPlan || urlPlan || undefined} onSwitchBatch={switchBatch} />
-        </Section>
-              </div>
-            )}
-
-            {/* ── TAB 8: DAILY & WEEKLY REPORTS ── */}
+            {/* ── TAB 7: DAILY & WEEKLY REPORTS ── */}
             {activeTab === "reports" && (
               <div>
                         <Section id="parent-report" kicker="Parents stay in the loop" title="Daily & Weekly Reports" tColor={GREEN}
