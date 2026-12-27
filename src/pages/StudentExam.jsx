@@ -13,6 +13,7 @@ import {
   ClipboardList,
   Clock,
   Download,
+  EyeOff,
   FileText,
   HelpCircle,
   KeyRound,
@@ -154,6 +155,9 @@ export default function StudentExam() {
   const [mistakesLoaded, setMistakesLoaded] = useState(false);
   const [retryInputs, setRetryInputs] = useState({});
   const [retryFeedback, setRetryFeedback] = useState({});
+  const [visibleMistakeSolutions, setVisibleMistakeSolutions] = useState({});
+  const [retryingId, setRetryingId] = useState("");
+  const [masteringId, setMasteringId] = useState("");
   const [testSearch, setTestSearch] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoInputRef = useRef(null);
@@ -1074,10 +1078,40 @@ export default function StudentExam() {
   };
 
   const handleRetryMistake = async (entry) => {
-    const rawAns = retryInputs[entry.id];
-    const res = await apiCbtRetryMistake(token, entry.id, urlPlan, rawAns);
-    setRetryFeedback((prev) => ({ ...prev, [entry.id]: res }));
-    setMistakes((prev) => prev.map((m) => (m.id === entry.id ? { ...m, ...res.entry } : m)));
+    if (!entry?.id || retryingId === entry.id) return;
+    setRetryingId(entry.id);
+    try {
+      const rawAns = retryInputs[entry.id];
+      const res = await apiCbtRetryMistake(token, entry.id, urlPlan, rawAns);
+      setRetryFeedback((prev) => ({ ...prev, [entry.id]: res }));
+      setVisibleMistakeSolutions((prev) => ({ ...prev, [entry.id]: false }));
+      if (res?.entry) {
+        setMistakes((prev) => prev.map((m) => (m.id === entry.id ? { ...m, ...res.entry } : m)));
+      }
+    } catch (e) {
+      setDashError(e?.message || "Could not check retry answer");
+    } finally {
+      setRetryingId("");
+    }
+  };
+
+  const handleMarkMastered = async (entry) => {
+    if (!entry?.id || masteringId === entry.id) return;
+    if (entry.review_status === "mastered") return;
+    const prevStatus = entry.review_status;
+    setMasteringId(entry.id);
+    setMistakes((prev) => prev.map((m) => (m.id === entry.id ? { ...m, review_status: "mastered" } : m)));
+    try {
+      const res = await apiCbtUpdateMistake(token, entry.id, urlPlan, { review_status: "mastered" });
+      if (res?.entry) {
+        setMistakes((prev) => prev.map((m) => (m.id === entry.id ? { ...m, ...res.entry } : m)));
+      }
+    } catch (e) {
+      setMistakes((prev) => prev.map((m) => (m.id === entry.id ? { ...m, review_status: prevStatus } : m)));
+      setDashError(e?.message || "Could not mark problem as mastered");
+    } finally {
+      setMasteringId("");
+    }
   };
 
   // ── Auth Guard ───────────────────────────────────────────────────────────
@@ -2199,30 +2233,99 @@ export default function StudentExam() {
                               onChange={(e) => setRetryInputs((p) => ({ ...p, [m.id]: e.target.value }))}
                               style={{ padding: "7px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13, width: 230 }}
                             />
-                            <button type="button" className="cbt-btn cbt-btn--primary" onClick={() => handleRetryMistake(m)}>
-                              Check Retry
+                            <button
+                              type="button"
+                              className="cbt-btn cbt-btn--primary"
+                              disabled={retryingId === m.id}
+                              onClick={() => handleRetryMistake(m)}
+                            >
+                              {retryingId === m.id ? (
+                                <>
+                                  <Loader2 size={14} className="cbt-spin" /> Checking...
+                                </>
+                              ) : (
+                                "Check Retry"
+                              )}
                             </button>
                             <button
                               type="button"
-                              className="cbt-btn"
-                              onClick={() => apiCbtUpdateMistake(token, m.id, urlPlan, { review_status: "mastered" }).then(loadMistakes)}
+                              className={`cbt-btn ${m.review_status === "mastered" ? "cbt-btn--success" : ""}`}
+                              disabled={masteringId === m.id}
+                              onClick={() => handleMarkMastered(m)}
                             >
-                              <CheckCircle2 size={14} color="#15803d" /> Mark Mastered
+                              {masteringId === m.id ? (
+                                <Loader2 size={14} className="cbt-spin" />
+                              ) : (
+                                <CheckCircle2 size={14} color={m.review_status === "mastered" ? "#ffffff" : "#15803d"} />
+                              )}
+                              {m.review_status === "mastered" ? "Mastered" : "Mark Mastered"}
                             </button>
                           </div>
 
                           {fb && (
-                            <div style={{ fontSize: 13, padding: "8px 10px", borderRadius: 6, background: fb.solvedCorrectly ? "#f0fdf4" : "#fef2f2", color: fb.solvedCorrectly ? "#15803d" : "#b91c1c", fontWeight: 600 }}>
-                              {fb.solvedCorrectly ? "Correct! Scheduled next review." : "Incorrect — review solution below:"}
-                              {fb.solution_latex && (
-                                <div style={{ marginTop: 6, color: "#0f172a", fontWeight: 400 }}>
-                                  <MathText text={fb.solution_latex} />
+                            <div
+                              style={{
+                                fontSize: 13,
+                                padding: "10px 12px",
+                                borderRadius: 8,
+                                background: fb.solvedCorrectly ? "#f0fdf4" : "#fef2f2",
+                                border: `1px solid ${fb.solvedCorrectly ? "#bbf7d0" : "#fecaca"}`,
+                                color: fb.solvedCorrectly ? "#15803d" : "#b91c1c",
+                                fontWeight: 600,
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                                <span>
+                                  {fb.solvedCorrectly
+                                    ? "Correct! Scheduled next review."
+                                    : "Incorrect answer — retry again or view the solution."}
+                                </span>
+                                {(fb.solution_latex || (Array.isArray(fb.solution_images) && fb.solution_images.some((i) => i?.signed_url)) || (fb.correct_answer !== undefined && fb.correct_answer !== null && fb.correct_answer !== "")) && (
+                                  <button
+                                    type="button"
+                                    className="cbt-btn"
+                                    onClick={() => setVisibleMistakeSolutions((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
+                                    style={{
+                                      padding: "4px 10px",
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      borderRadius: 6,
+                                      background: visibleMistakeSolutions[m.id] ? "#f1f5f9" : "#ffffff",
+                                      borderColor: visibleMistakeSolutions[m.id] ? "#94a3b8" : (fb.solvedCorrectly ? "#86efac" : "#fca5a5"),
+                                      color: visibleMistakeSolutions[m.id] ? "#334155" : (fb.solvedCorrectly ? "#15803d" : "#b91c1c"),
+                                    }}
+                                  >
+                                    {visibleMistakeSolutions[m.id] ? (
+                                      <>
+                                        <EyeOff size={13} /> Hide Solution
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Lightbulb size={13} /> Show Solution
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+
+                              {visibleMistakeSolutions[m.id] && (
+                                <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${fb.solvedCorrectly ? "#bbf7d0" : "#fecaca"}`, color: "#0f172a", fontWeight: 400 }}>
+                                  {fb.correct_answer !== undefined && fb.correct_answer !== null && fb.correct_answer !== "" && (
+                                    <div style={{ marginBottom: 6, fontSize: 12.5, fontWeight: 700, color: "#15803d" }}>
+                                      Correct Answer: {Array.isArray(fb.correct_answer) ? fb.correct_answer.join(", ") : String(fb.correct_answer)}
+                                    </div>
+                                  )}
+                                  {fb.solution_latex && (
+                                    <div>
+                                      <MathText text={fb.solution_latex} />
+                                    </div>
+                                  )}
+                                  {Array.isArray(fb.solution_images) && fb.solution_images.map((img, i) =>
+                                    img?.signed_url ? (
+                                      <img key={i} src={img.signed_url} alt="Solution diagram" style={{ display: "block", marginTop: 6, maxHeight: 190, borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                                    ) : null
+                                  )}
                                 </div>
-                              )}
-                              {Array.isArray(fb.solution_images) && fb.solution_images.map((img, i) =>
-                                img?.signed_url ? (
-                                  <img key={i} src={img.signed_url} alt="Solution diagram" style={{ display: "block", marginTop: 6, maxHeight: 190, borderRadius: 6, border: "1px solid #e2e8f0" }} />
-                                ) : null
                               )}
                             </div>
                           )}
