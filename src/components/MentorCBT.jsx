@@ -112,6 +112,8 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
   const [paperPreview, setPaperPreview] = useState(null);
   const [loadingPaperId, setLoadingPaperId] = useState("");
   const [downloadingPdfId, setDownloadingPdfId] = useState("");
+  const [pdfProgressLabel, setPdfProgressLabel] = useState("");
+  const lastRefreshRef = useRef(0);
 
   useEffect(() => {
     if (!viewSid && students[0]?.studentId) setViewSid(students[0].studentId);
@@ -131,14 +133,21 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
 
   useEffect(() => {
     loadMentorCbt(false);
+    lastRefreshRef.current = Date.now();
     const onVisible = () => {
-      if (document.visibilityState === "visible") loadMentorCbt(true);
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastRefreshRef.current < 15000) return;
+      lastRefreshRef.current = Date.now();
+      loadMentorCbt(true);
     };
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") loadMentorCbt(true);
-    }, 30000);
+      if (document.visibilityState === "visible") {
+        lastRefreshRef.current = Date.now();
+        loadMentorCbt(true);
+      }
+    }, 45000);
     return () => {
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
@@ -209,19 +218,33 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
   };
 
   const handleDownloadQuestionPaperPdf = async (testId) => {
+    if (downloadingPdfId) return;
     setMsg({ type: "", text: "" });
     setDownloadingPdfId(testId);
+    setPdfProgressLabel("Loading paper...");
     try {
-      const data = await apiCbtMentorTestPaper(token, testId, true);
+      const data =
+        paperPreview?.test?.id === testId && Array.isArray(paperPreview.questions)
+          ? paperPreview
+          : await apiCbtMentorTestPaper(token, testId, false);
       await exportQuestionPaperPdf({
         test: data.test,
         questions: data.questions || [],
         assignedStudents: data.assigned_students || [],
+        token,
+        onProgress: (info) => {
+          if (info?.phase === "images") {
+            setPdfProgressLabel(`Images ${info.done}/${info.total}...`);
+          } else if (info?.phase === "rendering") {
+            setPdfProgressLabel(`Page ${info.page}...`);
+          }
+        },
       });
     } catch (err) {
       setMsg({ type: "err", text: err?.message || "Failed to generate Question Paper PDF" });
     } finally {
       setDownloadingPdfId("");
+      setPdfProgressLabel("");
     }
   };
 
@@ -488,11 +511,11 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                             borderColor: CORAL,
                             boxShadow: "0 2px 8px rgba(255,105,61,0.22)",
                           }}
-                          disabled={downloadingPdfId === t.id}
+                          disabled={Boolean(downloadingPdfId)}
                           onClick={() => handleDownloadQuestionPaperPdf(t.id)}
                         >
                           {downloadingPdfId === t.id ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-                          {downloadingPdfId === t.id ? "Preparing PDF..." : "Download PDF"}
+                          {downloadingPdfId === t.id ? (pdfProgressLabel || "Preparing PDF...") : "Download PDF"}
                         </button>
                       </div>
                     </div>
@@ -518,11 +541,11 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                   <button
                     type="button"
                     style={{ ...BTN, background: CORAL, color: "#fff", borderColor: CORAL }}
-                    disabled={downloadingPdfId === paperPreview.test.id}
+                    disabled={Boolean(downloadingPdfId)}
                     onClick={() => handleDownloadQuestionPaperPdf(paperPreview.test.id)}
                   >
                     <Download size={14} />
-                    {downloadingPdfId === paperPreview.test.id ? "Preparing PDF..." : "Download PDF"}
+                    {downloadingPdfId === paperPreview.test.id ? (pdfProgressLabel || "Preparing PDF...") : "Download PDF"}
                   </button>
                   <button type="button" style={BTN} onClick={() => setPaperPreview(null)}>
                     <X size={14} /> Close

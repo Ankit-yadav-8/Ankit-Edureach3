@@ -280,6 +280,65 @@ router.get("/tests/:testId/paper", async (req, res) => {
   }
 });
 
+// Lightweight fallback proxy for Supabase CBT diagram images if browser CORS blocks direct fetch during PDF export
+router.get("/asset-proxy", async (req, res) => {
+  try {
+    const rawUrl = String(req.query.url || "").trim();
+    if (!rawUrl) return res.status(400).json({ error: "Missing asset url" });
+
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return res.status(400).json({ error: "Invalid asset url" });
+    }
+
+    const supabaseBase = String(process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+    let allowedOrigin = "";
+    try {
+      if (supabaseBase) allowedOrigin = new URL(supabaseBase).origin;
+    } catch {}
+
+    const isAllowed =
+      parsed.protocol === "https:" &&
+      ((allowedOrigin && parsed.origin === allowedOrigin) ||
+        parsed.hostname.endsWith(".supabase.co") ||
+        parsed.hostname === "res.cloudinary.com");
+
+    if (!isAllowed) {
+      return res.status(403).json({ error: "Asset origin not permitted" });
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const upstream = await fetch(parsed.toString(), { signal: controller.signal });
+    clearTimeout(timer);
+
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({ error: "Asset fetch failed" });
+    }
+
+    const mime = String(upstream.headers.get("content-type") || "image/png").split(";")[0].trim();
+    if (!mime.startsWith("image/")) {
+      return res.status(415).json({ error: "Unsupported asset content type" });
+    }
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.length > 5 * 1024 * 1024) {
+      return res.status(413).json({ error: "Asset too large" });
+    }
+
+    res.set("Content-Type", mime);
+    res.set("Cache-Control", "private, max-age=300");
+    return res.send(buf);
+  } catch (e) {
+    if (e?.name === "AbortError") {
+      return res.status(504).json({ error: "Asset proxy timed out" });
+    }
+    return res.status(500).json({ error: "Failed to load asset" });
+  }
+});
+
 // ── Assigned Mentee CBT Analytics, Assignments & Review ──────────────────────
 router.get("/students/:studentId/overview", async (req, res) => {
   try {

@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import zlib from "node:zlib";
 import rateLimit from "express-rate-limit";
 import connectDB from "./db.js";
 import authRoutes from "./routes/auth.js";
@@ -53,6 +54,34 @@ const PORT = process.env.PORT || 5000;
 app.set("trust proxy", 1);
 // Don't advertise the framework — one less hint for an attacker.
 app.disable("x-powered-by");
+
+// Native non-blocking gzip compression for JSON responses > 1 KB (cuts API payload size ~70-85%)
+app.use((req, res, next) => {
+  const acceptEnc = String(req.headers["accept-encoding"] || "");
+  if (!/\bgzip\b/i.test(acceptEnc)) return next();
+
+  const origJson = res.json.bind(res);
+  res.json = (body) => {
+    try {
+      if (res.headersSent) return origJson(body);
+      const raw = JSON.stringify(body);
+      if (!raw || raw.length < 1024) return origJson(body);
+
+      zlib.gzip(raw, { level: zlib.constants.Z_BEST_SPEED }, (err, gz) => {
+        if (err || res.headersSent) return origJson(body);
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Content-Encoding", "gzip");
+        res.setHeader("Vary", "Accept-Encoding");
+        res.setHeader("Content-Length", String(gz.length));
+        return res.send(gz);
+      });
+      return res;
+    } catch {
+      return origJson(body);
+    }
+  };
+  next();
+});
 
 // ── Security headers (helmet-equivalent, no extra dependency) ──────────────
 // This is a JSON API: it never serves HTML or scripts, so the strictest CSP
