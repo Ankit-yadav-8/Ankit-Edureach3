@@ -105,6 +105,16 @@
   flex-wrap: wrap;
 }
 
+.cbt-topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cbt-btn-text-mobile {
+  display: none;
+}
+
 .cbt-top-btn {
   display: inline-flex;
   align-items: center;
@@ -1580,34 +1590,73 @@
 
 @media (max-width: 768px) {
   .cbt-topbar {
+    flex-direction: column;
+    align-items: stretch;
     padding: 8px 10px;
-    min-height: 48px;
+    min-height: 0;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+  }
+  .cbt-brand {
+    width: 100%;
+    gap: 8px;
+  }
+  .cbt-cp-badge {
+    width: 26px;
+    height: 26px;
+    font-size: 11px;
   }
   .cbt-brand-name {
     font-size: 13.5px;
   }
   .cbt-brand-sep {
-    display: none;
+    height: 14px;
+    margin: 0 2px;
   }
   .cbt-test-title-top {
-    font-size: 12px;
-    max-width: 120px;
+    font-size: 12.5px;
+    max-width: none;
+    flex: 1;
+    min-width: 0;
+  }
+  .cbt-topbar-actions {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .cbt-topbar-tools {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: nowrap;
+    min-width: 0;
   }
   .cbt-btn-text-desktop {
     display: none;
   }
+  .cbt-btn-text-mobile {
+    display: inline;
+  }
   .cbt-top-btn--secondary {
     padding: 6px 8px;
+    font-size: 11.5px;
+    gap: 4px;
   }
   .cbt-report-top-btn {
     padding: 6px 10px;
     font-size: 11.5px;
+    gap: 5px;
+    flex-shrink: 0;
   }
   .cbt-subbar {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     background: #f8fafc;
     padding: 6px 8px;
     gap: 6px;
+    box-sizing: border-box;
+    width: 100%;
   }
   .cbt-subbar-cell {
     background: #ffffff;
@@ -1615,34 +1664,43 @@
     border-radius: 7px;
     padding: 6px 8px;
     gap: 6px;
+    min-width: 0;
+    overflow: hidden;
   }
   .cbt-subbar-cell--testnum {
     display: none;
   }
   .cbt-subbar-cell--timer {
     justify-content: center;
+    padding: 6px 10px;
+    flex-shrink: 0;
   }
   .cbt-subbar-value {
     font-size: 12px;
   }
   .cbt-subbar-label {
     font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .cbt-timer-pill {
     border: none;
     background: transparent;
     padding: 0;
     font-size: 12.5px;
-    gap: 4px;
+    gap: 5px;
+    white-space: nowrap;
   }
   .cbt-timer-label-desktop {
     display: none;
   }
   .cbt-timer-label-mobile {
     display: block;
-    font-size: 10px;
+    font-size: 9.5px;
     color: #475569;
     font-weight: 600;
+    line-height: 1.1;
   }
   .cbt-tabs-bar {
     padding: 7px 10px;
@@ -1677,6 +1735,15 @@
     padding: 10px 8px;
     font-size: 12px;
     text-align: center;
+  }
+}
+
+@media (max-width: 420px) {
+  .cbt-subbar-cell svg {
+    display: none;
+  }
+  .cbt-subbar-cell--timer svg {
+    display: inline-block;
   }
 }
 

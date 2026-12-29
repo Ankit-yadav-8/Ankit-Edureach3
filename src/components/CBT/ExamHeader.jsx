@@ -37,41 +37,46 @@ export default function ExamHeader({
         </div>
 
         <div className="cbt-topbar-actions">
-          <button
-            type="button"
-            className="cbt-top-btn cbt-top-btn--secondary"
-            onClick={onCycleZoom}
-            title="Adjust question text & diagram zoom"
-          >
-            <Search size={14} />
-            <span className="cbt-btn-text-desktop">Zoom {zoomPct}%</span>
-          </button>
-          <button
-            type="button"
-            className="cbt-top-btn cbt-top-btn--secondary"
-            onClick={onOpenInstructions}
-            title="View exam instructions"
-          >
-            <BookOpen size={14} />
-            <span className="cbt-btn-text-desktop">Instructions</span>
-          </button>
-          <button
-            type="button"
-            className="cbt-top-btn cbt-top-btn--secondary"
-            onClick={onOpenPaper}
-            title="View question paper overview"
-          >
-            <FileText size={14} />
-            <span className="cbt-btn-text-desktop">Question Paper</span>
-          </button>
+          <div className="cbt-topbar-tools">
+            <button
+              type="button"
+              className="cbt-top-btn cbt-top-btn--secondary"
+              onClick={onCycleZoom}
+              title="Adjust question text & diagram zoom"
+            >
+              <Search size={13} />
+              <span className="cbt-btn-text-desktop">Zoom {zoomPct}%</span>
+              <span className="cbt-btn-text-mobile">{zoomPct}%</span>
+            </button>
+            <button
+              type="button"
+              className="cbt-top-btn cbt-top-btn--secondary"
+              onClick={onOpenInstructions}
+              title="View exam instructions"
+            >
+              <BookOpen size={13} />
+              <span className="cbt-btn-text-desktop">Instructions</span>
+              <span className="cbt-btn-text-mobile">Rules</span>
+            </button>
+            <button
+              type="button"
+              className="cbt-top-btn cbt-top-btn--secondary"
+              onClick={onOpenPaper}
+              title="View question paper overview"
+            >
+              <FileText size={13} />
+              <span className="cbt-btn-text-desktop">Question Paper</span>
+              <span className="cbt-btn-text-mobile">Paper</span>
+            </button>
+          </div>
           <button
             type="button"
             className="cbt-report-top-btn"
             onClick={() => onOpenReport("portal")}
             title="Report portal, timer, or question issue to admin"
           >
-            <AlertTriangle size={14} />
-            Report an Issue
+            <AlertTriangle size={13} />
+            <span>Report Issue</span>
           </button>
         </div>
       </div>
