@@ -454,8 +454,11 @@ router.post("/:id/students", async (req, res) => {
 
     // Only ever assign a CP ID that maps to a real paid enrolment — otherwise a
     // typo would create an assignment that silently never resolves.
-    const enr = await Enrollment.findOne({ studentId, status: "paid" }).select("name email").lean();
+    const enr = await Enrollment.findOne({ studentId, status: "paid" }).select("name email accessStatus").lean();
     if (!enr) return res.status(404).json({ error: `No paid enrolment found for ${studentId}` });
+    if (enr.accessStatus === "revoked") {
+      return res.status(403).json({ error: `${studentId}'s plan access is revoked. Reactivate access in Payments & Enrollments before assigning to a mentor.` });
+    }
     if (!enr.email) return res.status(422).json({ error: `${studentId} has no account email, so their data cannot be scoped to a mentor` });
 
     const mentor = await Mentor.findByIdAndUpdate(
@@ -541,9 +544,10 @@ router.delete("/:id", async (req, res) => {
 
 /* ── Eligible paid students directory for assignment & lookup ──────────────── */
 router.get("/eligible-students", async (_req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
     const enrollments = await Enrollment.find({ status: "paid" })
-      .select("studentId name email phone currentClass targetExam studentGroup plan createdAt")
+      .select("studentId name email phone currentClass targetExam studentGroup plan accessStatus revokedAt createdAt")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -569,6 +573,8 @@ router.get("/eligible-students", async (_req, res) => {
           studentGroup: e.studentGroup || "",
           plan: e.plan || "",
           planLabel: e.plan ? planLabel(e.plan) : "",
+          accessStatus: e.accessStatus === "revoked" ? "revoked" : "active",
+          revokedAt: e.revokedAt || null,
           assignedMentor: mentorByStudent.get(sid) || null,
           createdAt: e.createdAt,
         };
@@ -605,7 +611,7 @@ router.get("/all-students-overview", async (_req, res) => {
     const [mentors, enrollments, allTasksDocs] = await Promise.all([
       Mentor.find().select("-passwordHash").lean(),
       Enrollment.find({ status: "paid" })
-        .select("studentId name email phone currentClass targetExam studentGroup plan createdAt")
+        .select("studentId name email phone currentClass targetExam studentGroup plan accessStatus createdAt")
         .sort({ createdAt: -1 })
         .lean(),
       MentorTask.find().lean(),
@@ -638,6 +644,7 @@ router.get("/all-students-overview", async (_req, res) => {
           targetExam: enr?.targetExam || "",
           studentGroup: enr?.studentGroup || `Campus-Point-${idx + 1}`,
           plan: enr?.plan || "",
+          accessStatus: enr?.accessStatus === "revoked" ? "revoked" : "active",
           tasksAssigned: tasks.length,
           tasksCompleted: completedTasks.length,
           tasks,
@@ -673,6 +680,7 @@ router.get("/all-students-overview", async (_req, res) => {
           targetExam: e.targetExam || "",
           studentGroup: e.studentGroup || "Unassigned",
           plan: e.plan || "",
+          accessStatus: e.accessStatus === "revoked" ? "revoked" : "active",
           tasksAssigned: tasks.length,
           tasksCompleted: tasks.filter((t) => t.completed).length,
           tasks,

@@ -558,10 +558,13 @@ export function StudentGroupsSection({
                       <th style={{ padding: "9px 12px", textAlign: "left", fontSize: 10, fontWeight: 800, color: "#64748b" }}>Student</th>
                       <th style={{ padding: "9px 12px", textAlign: "left", fontSize: 10, fontWeight: 800, color: "#64748b" }}>Email / Phone</th>
                       <th style={{ padding: "9px 12px", textAlign: "left", fontSize: 10, fontWeight: 800, color: "#64748b" }}>Target Exam</th>
+                      <th style={{ padding: "9px 12px", textAlign: "left", fontSize: 10, fontWeight: 800, color: "#64748b" }}>Access Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {unassigned.map((st, idx) => (
+                    {unassigned.map((st, idx) => {
+                      const isRevoked = st.accessStatus === "revoked";
+                      return (
                       <tr key={st.studentId} style={{ borderBottom: "1px solid #f1f5f9" }}>
                         <td style={{ padding: "9px 12px", color: "#94a3b8" }}>{idx + 1}</td>
                         <td style={{ padding: "9px 12px" }}>
@@ -570,8 +573,20 @@ export function StudentGroupsSection({
                         </td>
                         <td style={{ padding: "9px 12px", color: "#475569" }}>{st.email} {st.phone && `• ${st.phone}`}</td>
                         <td style={{ padding: "9px 12px", color: "#64748b" }}>{st.targetExam || "JEE / NEET"}</td>
+                        <td style={{ padding: "9px 12px" }}>
+                          <span style={{
+                            display: "inline-flex", alignItems: "center", gap: 4,
+                            fontSize: 10.5, fontWeight: 800, padding: "2px 8px", borderRadius: 999,
+                            background: isRevoked ? "#fee2e2" : "#dcfce7",
+                            color: isRevoked ? "#b91c1c" : "#15803d",
+                            border: `1px solid ${isRevoked ? "#fca5a5" : "#86efac"}`,
+                          }}>
+                            {isRevoked ? "🔴 Revoked" : "🟢 Active"}
+                          </span>
+                        </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

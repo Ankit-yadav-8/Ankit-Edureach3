@@ -10,6 +10,27 @@ import {
   apiAdminMentorAssign, apiAdminMentorUnassign, apiAdminMentorResetPassword,
   apiAdminMentorDelete, apiAdminEligibleStudents, apiAdminSetStudentGroup,
 } from "../../auth/api.js";
+import { subscribePlanAccessEvents } from "../../utils/planAccess.js";
+
+function AccessBadge({ status }) {
+  const isRevoked = status === "revoked";
+  return (
+    <span style={{
+      display: "inline-flex", alignItems: "center", gap: 4,
+      fontSize: 10, fontWeight: 800, padding: "2px 8px", borderRadius: 999,
+      background: isRevoked ? "#fee2e2" : "#dcfce7",
+      color: isRevoked ? "#b91c1c" : "#15803d",
+      border: `1px solid ${isRevoked ? "#fca5a5" : "#86efac"}`,
+      whiteSpace: "nowrap",
+    }}>
+      <span style={{
+        width: 6, height: 6, borderRadius: "50%",
+        background: isRevoked ? "#dc2626" : "#16a34a",
+      }} />
+      {isRevoked ? "Revoked" : "Active"}
+    </span>
+  );
+}
 
 const ORANGE = "#FF693D";
 const GREEN = "#15a06e";
@@ -200,6 +221,11 @@ function MentorRow({ token, mentor, eligibleStudents = [], onChange, onDelete, o
   const assignStudentId = async (targetId) => {
     const id = String(targetId || sid).trim().toUpperCase();
     if (!id) return;
+    const targetInfo = studentMap.get(id);
+    if (targetInfo?.accessStatus === "revoked") {
+      setErr(`${id}'s plan access is revoked. Reactivate access in Payments & Enrollments before assigning.`);
+      return;
+    }
     setErr(""); setBusy(true);
     try {
       const r = await apiAdminMentorAssign(token, mentor.id, id);
@@ -432,32 +458,58 @@ function MentorRow({ token, mentor, eligibleStudents = [], onChange, onDelete, o
 
             {/* Live Name Preview when CP ID or Name matches */}
             {matchedStudent && (
-              <div
-                onClick={() => assignStudentId(matchedStudent.studentId)}
-                style={{
-                  marginTop: 6,
-                  background: "#f0fdf4",
-                  border: "1.5px solid #86efac",
-                  borderRadius: 9,
-                  padding: "6px 10px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  cursor: "pointer",
-                  fontSize: 11.5,
-                  animation: "admUp .2s ease-out",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                  <UserCheck size={14} color="#16a34a" />
-                  <div>
-                    <strong style={{ color: "#166534" }}>{matchedStudent.name}</strong>
-                    <span style={{ color: "#15803d", marginLeft: 6, fontFamily: "monospace" }}>({matchedStudent.studentId})</span>
-                    {matchedStudent.targetExam && <span style={{ color: "#64748b", marginLeft: 4 }}>• {matchedStudent.targetExam}</span>}
+              matchedStudent.accessStatus === "revoked" ? (
+                <div
+                  style={{
+                    marginTop: 6,
+                    background: "#fef2f2",
+                    border: "1.5px solid #fca5a5",
+                    borderRadius: 9,
+                    padding: "6px 10px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    fontSize: 11.5,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    <AlertTriangle size={14} color="#dc2626" style={{ flexShrink: 0 }} />
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ color: "#991b1b" }}>{matchedStudent.name}</strong>
+                      <span style={{ color: "#b91c1c", marginLeft: 6, fontFamily: "monospace" }}>({matchedStudent.studentId})</span>
+                    </div>
                   </div>
+                  <AccessBadge status="revoked" />
                 </div>
-                <span style={{ color: "#16a34a", fontWeight: 800, fontSize: 11 }}>Click to assign →</span>
-              </div>
+              ) : (
+                <div
+                  onClick={() => assignStudentId(matchedStudent.studentId)}
+                  style={{
+                    marginTop: 6,
+                    background: "#f0fdf4",
+                    border: "1.5px solid #86efac",
+                    borderRadius: 9,
+                    padding: "6px 10px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    cursor: "pointer",
+                    fontSize: 11.5,
+                    animation: "admUp .2s ease-out",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <UserCheck size={14} color="#16a34a" />
+                    <div>
+                      <strong style={{ color: "#166534" }}>{matchedStudent.name}</strong>
+                      <span style={{ color: "#15803d", marginLeft: 6, fontFamily: "monospace" }}>({matchedStudent.studentId})</span>
+                      {matchedStudent.targetExam && <span style={{ color: "#64748b", marginLeft: 4 }}>• {matchedStudent.targetExam}</span>}
+                    </div>
+                  </div>
+                  <span style={{ color: "#16a34a", fontWeight: 800, fontSize: 11 }}>Click to assign →</span>
+                </div>
+              )
             )}
 
             {/* Dropdown list of eligible students */}
@@ -483,39 +535,42 @@ function MentorRow({ token, mentor, eligibleStudents = [], onChange, onDelete, o
                 <div style={{ fontSize: 10.5, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", padding: "4px 8px" }}>
                   Available Students ({availableStudents.length})
                 </div>
-                {availableStudents.slice(0, 25).map((st) => (
-                  <div
-                    key={st.studentId}
-                    onClick={() => {
-                      setSid(st.studentId);
-                      assignStudentId(st.studentId);
-                    }}
-                    style={{
-                      padding: "6px 10px",
-                      borderRadius: 6,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      cursor: "pointer",
-                      fontSize: 12,
-                      transition: "background .12s",
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = "#f1f5f9"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-                  >
-                    <div>
-                      <span style={{ fontWeight: 700, color: "#0f172a" }}>{st.name}</span>
-                      <span style={{ fontFamily: "monospace", color: "#64748b", marginLeft: 6, fontSize: 11 }}>
-                        {st.studentId}
-                      </span>
+                {availableStudents.slice(0, 25).map((st) => {
+                  const isRevoked = st.accessStatus === "revoked";
+                  return (
+                    <div
+                      key={st.studentId}
+                      onClick={() => {
+                        if (isRevoked) return;
+                        setSid(st.studentId);
+                        assignStudentId(st.studentId);
+                      }}
+                      title={isRevoked ? "Access revoked — reactivate before assigning" : `Assign ${st.name}`}
+                      style={{
+                        padding: "6px 10px",
+                        borderRadius: 6,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                        cursor: isRevoked ? "not-allowed" : "pointer",
+                        opacity: isRevoked ? 0.65 : 1,
+                        fontSize: 12,
+                        transition: "background .12s",
+                      }}
+                      onMouseEnter={(e) => { if (!isRevoked) e.currentTarget.style.background = "#f1f5f9"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <span style={{ fontWeight: 700, color: isRevoked ? "#991b1b" : "#0f172a" }}>{st.name}</span>
+                        <span style={{ fontFamily: "monospace", color: "#64748b", marginLeft: 6, fontSize: 11 }}>
+                          {st.studentId}
+                        </span>
+                      </div>
+                      <AccessBadge status={st.accessStatus} />
                     </div>
-                    {st.targetExam && (
-                      <span style={{ fontSize: 10, background: "#f8fafc", padding: "1px 6px", borderRadius: 4, color: "#64748b" }}>
-                        {st.targetExam}
-                      </span>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -562,7 +617,7 @@ function MentorRow({ token, mentor, eligibleStudents = [], onChange, onDelete, o
                   }}
                 >
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <span style={{ fontWeight: 700, fontSize: 12, color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {sName}
                       </span>
@@ -572,6 +627,7 @@ function MentorRow({ token, mentor, eligibleStudents = [], onChange, onDelete, o
                       }}>
                         {sId}
                       </span>
+                      <AccessBadge status={info.accessStatus} />
                     </div>
 
                     {/* Group Tag / Editor */}
@@ -662,8 +718,8 @@ export default function Mentors({ token }) {
   const [unassignedSearch, setUnassignedSearch] = useState("");
   const [assigningSid, setAssigningSid] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true); setErr("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) { setLoading(true); setErr(""); }
     try {
       const [mRes, sRes] = await Promise.all([
         apiAdminMentorList(token),
@@ -672,11 +728,18 @@ export default function Mentors({ token }) {
       setMentors(mRes.mentors || []);
       setEligibleStudents(sRes.students || []);
     } catch (e) {
-      setErr(e.message || "Could not load mentors");
-    } finally { setLoading(false); }
+      if (!silent) setErr(e.message || "Could not load mentors");
+    } finally { if (!silent) setLoading(false); }
   }, [token]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load(false);
+    return subscribePlanAccessEvents({
+      adminToken: token,
+      pollMs: 20000,
+      onEvent: () => load(true),
+    });
+  }, [token, load]);
 
   const upsert = (m) => setMentors((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)));
   const removeMentor = (id) => setMentors((prev) => prev.filter((x) => x.id !== id));
@@ -996,21 +1059,23 @@ export default function Mentors({ token }) {
                   </div>
                 </div>
               ) : (
-                filteredUnassignedStudents.map((st) => (
+                filteredUnassignedStudents.map((st) => {
+                  const isRevoked = st.accessStatus === "revoked";
+                  return (
                   <div
                     key={st.studentId}
                     style={{
-                      border: "1px solid #e2e8f0",
+                      border: `1px solid ${isRevoked ? "#fecaca" : "#e2e8f0"}`,
                       borderRadius: 12,
                       padding: "12px 14px",
-                      background: "#ffffff",
+                      background: isRevoked ? "#fffafa" : "#ffffff",
                       display: "flex",
                       flexDirection: "column",
                       gap: 8,
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                      <div>
+                      <div style={{ minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
                           <span style={{ fontSize: 13, fontWeight: 700, color: "#0f172a" }}>{st.name}</span>
                           <span style={{
@@ -1019,6 +1084,7 @@ export default function Mentors({ token }) {
                           }}>
                             {st.studentId}
                           </span>
+                          <AccessBadge status={st.accessStatus} />
                         </div>
                         <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
                           {st.email} {st.phone ? `• ${st.phone}` : ""}
@@ -1033,78 +1099,91 @@ export default function Mentors({ token }) {
                       </span>
                     </div>
 
-                    {/* Quick Assignment Dropdown */}
-                    <div style={{
-                      display: "flex", alignItems: "center", gap: 8, marginTop: 4,
-                      paddingTop: 8, borderTop: "1px dashed #f1f5f9",
-                    }}>
-                      <select
-                        id={`assign-select-${st.studentId}`}
-                        defaultValue=""
-                        style={{
-                          flex: 1,
-                          height: 32,
-                          fontSize: 11.5,
-                          borderRadius: 7,
-                          border: "1px solid #cbd5e1",
-                          padding: "0 8px",
-                          background: "#fff",
-                          outline: "none",
-                        }}
-                      >
-                        <option value="" disabled>Select mentor to assign...</option>
-                        {mentors.filter((m) => m.active).map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name} ({m.students?.length || 0} mentees)
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={assigningSid === st.studentId}
-                        onClick={async () => {
-                          const selectEl = document.getElementById(`assign-select-${st.studentId}`);
-                          const mentorId = selectEl?.value;
-                          if (!mentorId) {
-                            alert("Please select a mentor first.");
-                            return;
-                          }
-                          setAssigningSid(st.studentId);
-                          try {
-                            await apiAdminMentorAssign(token, mentorId, st.studentId);
-                            await load();
-                          } catch (err) {
-                            alert(err.message || "Failed to assign student");
-                          } finally {
-                            setAssigningSid("");
-                          }
-                        }}
-                        style={{
-                          height: 32,
-                          padding: "0 12px",
-                          borderRadius: 7,
-                          border: "none",
-                          background: assigningSid === st.studentId ? "#94a3b8" : ORANGE,
-                          color: "#fff",
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          cursor: assigningSid === st.studentId ? "wait" : "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {assigningSid === st.studentId ? (
-                          <Loader2 size={12} className="adm-spin" />
-                        ) : (
-                          <UserPlus size={12} />
-                        )}
-                        <span>Assign</span>
-                      </button>
-                    </div>
+                    {/* Quick Assignment Dropdown (Blocked for Revoked Students) */}
+                    {isRevoked ? (
+                      <div style={{
+                        display: "flex", alignItems: "center", gap: 6, marginTop: 4,
+                        padding: "8px 10px", borderRadius: 8,
+                        background: "#fef2f2", border: "1px solid #fecaca",
+                        fontSize: 11.5, fontWeight: 600, color: "#b91c1c",
+                      }}>
+                        <ShieldOff size={13} color="#dc2626" style={{ flexShrink: 0 }} />
+                        <span>Plan access revoked — reactivate in Payments &amp; Enrollments to assign a mentor.</span>
+                      </div>
+                    ) : (
+                      <div style={{
+                        display: "flex", alignItems: "center", gap: 8, marginTop: 4,
+                        paddingTop: 8, borderTop: "1px dashed #f1f5f9",
+                      }}>
+                        <select
+                          id={`assign-select-${st.studentId}`}
+                          defaultValue=""
+                          style={{
+                            flex: 1,
+                            height: 32,
+                            fontSize: 11.5,
+                            borderRadius: 7,
+                            border: "1px solid #cbd5e1",
+                            padding: "0 8px",
+                            background: "#fff",
+                            outline: "none",
+                          }}
+                        >
+                          <option value="" disabled>Select mentor to assign...</option>
+                          {mentors.filter((m) => m.active).map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} ({m.students?.length || 0} mentees)
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={assigningSid === st.studentId}
+                          onClick={async () => {
+                            const selectEl = document.getElementById(`assign-select-${st.studentId}`);
+                            const mentorId = selectEl?.value;
+                            if (!mentorId) {
+                              alert("Please select a mentor first.");
+                              return;
+                            }
+                            setAssigningSid(st.studentId);
+                            try {
+                              await apiAdminMentorAssign(token, mentorId, st.studentId);
+                              await load(true);
+                            } catch (err) {
+                              alert(err.message || "Failed to assign student");
+                            } finally {
+                              setAssigningSid("");
+                            }
+                          }}
+                          style={{
+                            height: 32,
+                            padding: "0 12px",
+                            borderRadius: 7,
+                            border: "none",
+                            background: assigningSid === st.studentId ? "#94a3b8" : ORANGE,
+                            color: "#fff",
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            cursor: assigningSid === st.studentId ? "wait" : "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {assigningSid === st.studentId ? (
+                            <Loader2 size={12} className="adm-spin" />
+                          ) : (
+                            <UserPlus size={12} />
+                          )}
+                          <span>Assign</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
