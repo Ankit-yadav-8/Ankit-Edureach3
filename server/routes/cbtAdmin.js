@@ -2,6 +2,7 @@ import express from "express";
 import { requireAdmin } from "../middleware/admin.js";
 import Enrollment from "../models/Enrollment.js";
 import Mentor from "../models/Mentor.js";
+import User from "../models/User.js";
 import { query, withTransaction } from "../cbt/db.js";
 import { generateAccessCode } from "../cbt/alerts.js";
 import { areBatchPlansCompatible } from "../cbt/batches.js";
@@ -685,6 +686,7 @@ router.delete("/questions/:id", async (req, res) => {
 
 // ── Tests & Paper Assembly ───────────────────────────────────────────────────
 router.get("/tests", async (_req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
     const r = await query(
       `SELECT t.*,
@@ -693,7 +695,9 @@ router.get("/tests", async (_req, res) => {
               (SELECT COUNT(DISTINCT a.user_id)::int FROM cbt_attempts a WHERE a.test_id = t.id) AS students_attempted_count,
               (SELECT COUNT(DISTINCT a.user_id) FILTER (WHERE a.status = 'submitted')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS students_submitted_count,
               (SELECT COUNT(*) FILTER (WHERE a.status = 'submitted')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS submitted_attempts_count,
-              (SELECT COUNT(*) FILTER (WHERE a.status = 'in_progress')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS in_progress_count
+              (SELECT COUNT(*) FILTER (WHERE a.status = 'in_progress')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS in_progress_count,
+              (SELECT ROUND(AVG(a.score)::numeric, 2) FROM cbt_attempts a WHERE a.test_id = t.id AND a.status = 'submitted') AS live_avg_score,
+              (SELECT MAX(a.score) FROM cbt_attempts a WHERE a.test_id = t.id AND a.status = 'submitted') AS live_top_score
        FROM cbt_tests t
        ORDER BY t.created_at DESC`
     );
@@ -705,24 +709,149 @@ router.get("/tests", async (_req, res) => {
 });
 
 router.get("/tests/:id/attempts", async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
     const { id } = req.params;
     if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
     const [testRes, attRes] = await Promise.all([
-      query(`SELECT id, title, total_marks FROM cbt_tests WHERE id = $1`, [id]),
+      query(`SELECT id, title, category, exam_mode, subject, total_marks, duration_minutes FROM cbt_tests WHERE id = $1`, [id]),
       query(
-        `SELECT id, user_id, student_id, student_name, student_email, attempt_number,
-                status, score, max_marks, accuracy_pct, correct_count, wrong_count,
-                skipped_count, time_spent_seconds, started_at, submitted_at
+        `SELECT id, user_id, student_id, student_name, student_email, batch_plan, attempt_number,
+                status, score, max_marks, accuracy_pct, percentile, cohort_rank, predicted_rank,
+                correct_count, partial_count, wrong_count, skipped_count, time_spent_seconds,
+                subject_breakdown, started_at, submitted_at
          FROM cbt_attempts
          WHERE test_id = $1
          ORDER BY submitted_at DESC NULLS LAST, started_at DESC
-         LIMIT 200`,
+         LIMIT 250`,
         [id]
       ),
     ]);
     if (!testRes.rows.length) return res.status(404).json({ error: "Test not found" });
-    res.json({ test: testRes.rows[0], attempts: attRes.rows });
+
+    const rows = attRes.rows || [];
+    const sids = [...new Set(rows.map((r) => String(r.student_id || "").trim().toUpperCase()).filter(Boolean))];
+    const emails = [...new Set(rows.map((r) => String(r.student_email || "").trim().toLowerCase()).filter(Boolean))];
+    const userIds = [...new Set(rows.map((r) => String(r.user_id || "").trim()).filter((v) => /^[a-f\d]{24}$/i.test(v)))];
+
+    const enrOr = [];
+    if (sids.length) enrOr.push({ studentId: { $in: sids } });
+    if (emails.length) enrOr.push({ email: { $in: emails } });
+    if (userIds.length) enrOr.push({ userId: { $in: userIds } });
+
+    const [enrs, users, mentors] = await Promise.all([
+      enrOr.length
+        ? Enrollment.find({ status: "paid", $or: enrOr })
+            .select("studentId userId name email plan accessStatus createdAt")
+            .sort({ createdAt: -1 })
+            .lean()
+        : Promise.resolve([]),
+      userIds.length || emails.length
+        ? User.find({
+            $or: [
+              ...(userIds.length ? [{ _id: { $in: userIds } }] : []),
+              ...(emails.length ? [{ email: { $in: emails } }] : []),
+            ],
+          })
+            .select("_id name email")
+            .lean()
+        : Promise.resolve([]),
+      Mentor.find({ active: true }).select("name students").lean(),
+    ]);
+
+    const enrBySid = new Map();
+    const enrByEmail = new Map();
+    const enrByUserId = new Map();
+    for (const e of enrs) {
+      const sid = String(e.studentId || "").trim().toUpperCase();
+      const em = String(e.email || "").trim().toLowerCase();
+      const uid = e.userId ? String(e.userId) : "";
+      if (sid && !enrBySid.has(sid)) enrBySid.set(sid, e);
+      if (em && !enrByEmail.has(em)) enrByEmail.set(em, e);
+      if (uid && !enrByUserId.has(uid)) enrByUserId.set(uid, e);
+    }
+
+    const userById = new Map(users.map((u) => [String(u._id), u]));
+    const userByEmail = new Map(users.map((u) => [String(u.email || "").toLowerCase(), u]));
+    const mentorNamesBySid = new Map();
+    for (const m of mentors) {
+      for (const rawS of m.students || []) {
+        const s = String(rawS || "").trim().toUpperCase();
+        if (!s) continue;
+        if (!mentorNamesBySid.has(s)) mentorNamesBySid.set(s, []);
+        mentorNamesBySid.get(s).push(m.name);
+      }
+    }
+
+    const enriched = rows.map((a) => {
+      const rawSid = String(a.student_id || "").trim().toUpperCase();
+      const rawEm = String(a.student_email || "").trim().toLowerCase();
+      const rawUid = String(a.user_id || "").trim();
+      const matchedEnr =
+        (rawSid && enrBySid.get(rawSid)) ||
+        (rawUid && enrByUserId.get(rawUid)) ||
+        (rawEm && enrByEmail.get(rawEm)) ||
+        null;
+      const matchedUser =
+        (rawUid && userById.get(rawUid)) ||
+        (rawEm && userByEmail.get(rawEm)) ||
+        null;
+
+      const resolvedSid = rawSid || String(matchedEnr?.studentId || "").trim().toUpperCase();
+      const resolvedName =
+        (matchedEnr?.name && matchedEnr.name.trim()) ||
+        (matchedUser?.name && matchedUser.name.trim()) ||
+        (a.student_name && a.student_name.trim()) ||
+        rawEm ||
+        "Student";
+      const resolvedEmail = rawEm || String(matchedEnr?.email || matchedUser?.email || "").toLowerCase();
+      const resolvedPlan = String(a.batch_plan || matchedEnr?.plan || "");
+
+      return {
+        ...a,
+        student_id: resolvedSid,
+        student_name: resolvedName,
+        student_email: resolvedEmail,
+        batch_plan: resolvedPlan,
+        batch_label: resolvedPlan ? planLabel(resolvedPlan) : "",
+        mentor_names: resolvedSid ? (mentorNamesBySid.get(resolvedSid) || []) : [],
+        score: a.score != null ? Number(a.score) : 0,
+        max_marks: a.max_marks != null ? Number(a.max_marks) : Number(testRes.rows[0].total_marks || 0),
+        accuracy_pct: a.accuracy_pct != null ? Number(a.accuracy_pct) : 0,
+        percentile: a.percentile != null ? Number(a.percentile) : null,
+        correct_count: Number(a.correct_count || 0),
+        partial_count: Number(a.partial_count || 0),
+        wrong_count: Number(a.wrong_count || 0),
+        skipped_count: Number(a.skipped_count || 0),
+        time_spent_seconds: Number(a.time_spent_seconds || 0),
+      };
+    });
+
+    const submittedRows = enriched.filter((r) => r.status === "submitted");
+    const uniqueStudents = new Set(enriched.map((r) => r.student_id || r.user_id || r.student_email)).size;
+    const avgScore = submittedRows.length
+      ? Math.round((submittedRows.reduce((s, r) => s + r.score, 0) / submittedRows.length) * 100) / 100
+      : null;
+    const topScore = submittedRows.length
+      ? Math.max(...submittedRows.map((r) => r.score))
+      : null;
+    const avgAccuracy = submittedRows.length
+      ? Math.round((submittedRows.reduce((s, r) => s + r.accuracy_pct, 0) / submittedRows.length) * 100) / 100
+      : null;
+
+    res.json({
+      test: testRes.rows[0],
+      attempts: enriched,
+      summary: {
+        totalAttempts: enriched.length,
+        uniqueStudents,
+        submittedCount: submittedRows.length,
+        liveCount: enriched.filter((r) => r.status !== "submitted").length,
+        avgScore,
+        topScore,
+        avgAccuracy,
+      },
+    });
   } catch (e) {
     console.error("[cbtAdmin/tests/attempts]", e.message);
     res.status(500).json({ error: "Failed to load test attempts" });

@@ -509,7 +509,17 @@ export default function AdminCBT({ adminToken }) {
 
   const [extraMinByReport, setExtraMinByReport] = useState({});
   const [resolveNoteByReport, setResolveNoteByReport] = useState({});
-  const [attemptsModal, setAttemptsModal] = useState({ open: false, loading: false, test: null, attempts: [] });
+  const [attemptsModal, setAttemptsModal] = useState({
+    open: false,
+    loading: false,
+    test: null,
+    attempts: [],
+    summary: null,
+    regrading: false,
+  });
+  const [attemptSearch, setAttemptSearch] = useState("");
+  const [attemptStatusFilter, setAttemptStatusFilter] = useState("all"); // all | submitted | live
+  const [attemptSort, setAttemptSort] = useState("latest"); // latest | score_desc | score_asc | acc_desc
   const [refreshingTests, setRefreshingTests] = useState(false);
 
   const refreshTestCounts = useCallback(async () => {
@@ -525,7 +535,10 @@ export default function AdminCBT({ adminToken }) {
   }, [adminToken]);
 
   const openTestAttemptsModal = async (testRow) => {
-    setAttemptsModal({ open: true, loading: true, test: testRow, attempts: [] });
+    setAttemptSearch("");
+    setAttemptStatusFilter("all");
+    setAttemptSort("latest");
+    setAttemptsModal({ open: true, loading: true, test: testRow, attempts: [], summary: null, regrading: false });
     try {
       const res = await apiCbtAdminTestAttempts(adminToken, testRow.id);
       setAttemptsModal({
@@ -533,10 +546,36 @@ export default function AdminCBT({ adminToken }) {
         loading: false,
         test: res.test || testRow,
         attempts: res.attempts || [],
+        summary: res.summary || null,
+        regrading: false,
       });
     } catch (e) {
-      setAttemptsModal({ open: false, loading: false, test: null, attempts: [] });
+      setAttemptsModal({ open: false, loading: false, test: null, attempts: [], summary: null, regrading: false });
       notify("err", e?.message || "Could not load student attempts for this test");
+    }
+  };
+
+  const handleRegradeInsideModal = async () => {
+    if (!attemptsModal.test?.id) return;
+    setAttemptsModal((prev) => ({ ...prev, regrading: true }));
+    try {
+      await apiCbtAdminRegradeTest(adminToken, attemptsModal.test.id);
+      const [res] = await Promise.all([
+        apiCbtAdminTestAttempts(adminToken, attemptsModal.test.id),
+        refreshTestCounts(),
+      ]);
+      setAttemptsModal({
+        open: true,
+        loading: false,
+        test: res.test || attemptsModal.test,
+        attempts: res.attempts || [],
+        summary: res.summary || null,
+        regrading: false,
+      });
+      notify("ok", "Scores and analytics re-evaluated cleanly.");
+    } catch (e) {
+      setAttemptsModal((prev) => ({ ...prev, regrading: false }));
+      notify("err", e?.message || "Failed to re-evaluate scores");
     }
   };
 
@@ -1698,11 +1737,14 @@ export default function AdminCBT({ adminToken }) {
                     No CBT tests created yet. Click <strong>"+ Create New Blank Test"</strong> above to start.
                   </div>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     {tests.map((t) => {
                       const attemptedStudents = Number(t.students_attempted_count || 0);
                       const submittedCount = Number(t.submitted_attempts_count || 0);
                       const liveCount = Number(t.in_progress_count || 0);
+                      const avgScore = t.live_avg_score != null ? Number(t.live_avg_score) : (t.avg_score != null ? Number(t.avg_score) : null);
+                      const topScore = t.live_top_score != null ? Number(t.live_top_score) : (t.top_score != null ? Number(t.top_score) : null);
+                      const assignedCount = Number(t.assigned_students_count || 0);
                       return (
                       <div
                         key={t.id}
@@ -1711,112 +1753,135 @@ export default function AdminCBT({ adminToken }) {
                           alignItems: "center",
                           justifyContent: "space-between",
                           flexWrap: "wrap",
-                          gap: 12,
-                          padding: "13px 15px",
+                          gap: 14,
+                          padding: "16px 18px",
                           border: "1px solid #e2e8f0",
-                          borderRadius: 9,
-                          background: "#fcfcfd",
+                          borderRadius: 12,
+                          background: "#ffffff",
+                          boxShadow: "0 2px 6px rgba(15, 23, 42, 0.03)",
                         }}
                       >
-                        <div style={{ minWidth: 220, flex: 1 }}>
+                        <div style={{ minWidth: 260, flex: 1 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <strong style={{ fontSize: 15, color: "#0f172a" }}>{t.title}</strong>
+                            <strong style={{ fontSize: 15.5, color: "#0f2447", letterSpacing: "-0.01em" }}>{t.title}</strong>
                             <span
                               style={{
-                                fontSize: 11,
-                                fontWeight: 700,
-                                padding: "2px 8px",
+                                fontSize: 10.5,
+                                fontWeight: 800,
+                                padding: "2px 9px",
                                 borderRadius: 999,
                                 background: t.is_published ? "#dcfce7" : "#fef3c7",
                                 color: t.is_published ? "#15803d" : "#92400e",
+                                border: `1px solid ${t.is_published ? "#86efac" : "#fde68a"}`,
+                                whiteSpace: "nowrap",
                               }}
                             >
-                              {t.is_published ? "LIVE STUDENTS" : "DRAFT"}
+                              {t.is_published ? "● LIVE STUDENTS" : "DRAFT"}
                             </span>
-                            <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa" }}>
-                              Assigned: {Number(t.assigned_students_count || 0)} Student{Number(t.assigned_students_count || 0) === 1 ? "" : "s"}
+                            <span style={{ fontSize: 10.5, fontWeight: 800, padding: "2px 9px", borderRadius: 999, background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa", whiteSpace: "nowrap" }}>
+                              Assigned: {assignedCount} Student{assignedCount === 1 ? "" : "s"}
                             </span>
-                            <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", textTransform: "capitalize" }}>
-                              {t.category} · {String(t.exam_mode || "jee_main").toUpperCase()}
+                            <span style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 9px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", whiteSpace: "nowrap", textTransform: "uppercase" }}>
+                              {t.category} · {String(t.exam_mode || "jee_main").replace("_", " ")}
                             </span>
                           </div>
-                          <div style={{ fontSize: 12.5, color: "#475569", marginTop: 4 }}>
-                            Subjects: <strong>{t.subject || "Not set"}</strong> · {t.question_count || 0} Qs · {Number(t.total_marks || 0)} Marks · {t.duration_minutes} mins
+
+                          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12.5, color: "#475569", marginTop: 7 }}>
+                            <span>
+                              Subjects: <strong style={{ color: "#0f172a" }}>{t.subject || "Not set"}</strong>
+                            </span>
+                            <span style={{ color: "#cbd5e1" }}>•</span>
+                            <span style={{ whiteSpace: "nowrap" }}><strong>{t.question_count || 0}</strong> Qs</span>
+                            <span style={{ color: "#cbd5e1" }}>•</span>
+                            <span style={{ whiteSpace: "nowrap" }}><strong>{Number(t.total_marks || 0)}</strong> Marks</span>
+                            <span style={{ color: "#cbd5e1" }}>•</span>
+                            <span style={{ whiteSpace: "nowrap" }}><strong>{t.duration_minutes}</strong> mins</span>
+                            {submittedCount > 0 && topScore != null && (
+                              <>
+                                <span style={{ color: "#cbd5e1" }}>•</span>
+                                <span style={{ fontSize: 11.5, fontWeight: 700, color: "#0f2447", background: "#f8fafc", border: "1px solid #e2e8f0", padding: "1px 8px", borderRadius: 6, whiteSpace: "nowrap" }}>
+                                  Avg: {avgScore ?? 0} · Top: {topScore}/{Number(t.total_marks || 0)}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
 
-                        {/* Live Student Attempt Counter Box */}
-                        <button
-                          type="button"
-                          onClick={() => openTestAttemptsModal(t)}
-                          title="Click to see which students attempted this test"
-                          style={{
-                            minWidth: 132,
-                            padding: "8px 14px",
-                            borderRadius: 10,
-                            border: attemptedStudents > 0 ? "1.5px solid #bfdbfe" : "1px solid #e2e8f0",
-                            background: attemptedStudents > 0 ? "#eff6ff" : "#f8fafc",
-                            cursor: "pointer",
-                            textAlign: "center",
-                            display: "flex",
-                            flexDirection: "column",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: 2,
-                          }}
-                        >
-                          <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 10.5, fontWeight: 700, color: attemptedStudents > 0 ? "#1d4ed8" : "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                            <UserCheck size={12} /> Students Attempted
-                          </div>
-                          <div style={{ fontSize: 20, fontWeight: 800, color: "#0f172a", lineHeight: 1.15 }}>
-                            {attemptedStudents}
-                          </div>
-                          <div style={{ fontSize: 10.5, color: "#475569", fontWeight: 600 }}>
-                            {submittedCount > 0 || liveCount > 0
-                              ? `${submittedCount} submitted${liveCount > 0 ? ` · ${liveCount} live` : ""}`
-                              : "Click for details"}
-                          </div>
-                        </button>
+                        {/* Live Student Attempt Counter Box + Action Group */}
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={() => openTestAttemptsModal(t)}
+                            title="Click to inspect student names, scores, accuracy & attempt analytics"
+                            style={{
+                              minWidth: 152,
+                              padding: "8px 14px",
+                              borderRadius: 10,
+                              border: attemptedStudents > 0 ? "1.5px solid #93c5fd" : "1px solid #e2e8f0",
+                              background: attemptedStudents > 0 ? "linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)" : "#f8fafc",
+                              cursor: "pointer",
+                              textAlign: "center",
+                              display: "flex",
+                              flexDirection: "column",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 2,
+                              transition: "all 0.15s ease",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 10, fontWeight: 800, color: attemptedStudents > 0 ? "#1d4ed8" : "#64748b", textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>
+                              <UserCheck size={12} /> View Attempts &amp; Scores
+                            </div>
+                            <div style={{ fontSize: 19, fontWeight: 800, color: "#0f172a", lineHeight: 1.15 }}>
+                              {attemptedStudents} <span style={{ fontSize: 11.5, fontWeight: 600, color: "#64748b" }}>student{attemptedStudents === 1 ? "" : "s"}</span>
+                            </div>
+                            <div style={{ fontSize: 10.5, color: "#475569", fontWeight: 600, whiteSpace: "nowrap" }}>
+                              {submittedCount > 0 || liveCount > 0
+                                ? `${submittedCount} submitted${liveCount > 0 ? ` · ${liveCount} live` : ""}`
+                                : "No attempts yet"}
+                            </div>
+                          </button>
 
-                        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            style={{ ...BTN, background: "#ff693d", color: "#fff", borderColor: "#ff693d" }}
-                            onClick={() => {
-                              setSelectedTestId(t.id);
-                              setTestStep("assign");
-                            }}
-                          >
-                            <Send size={14} /> Upload to Students
-                          </button>
-                          <button
-                            type="button"
-                            style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
-                            onClick={() => {
-                              setSelectedTestId(t.id);
-                              setTestStep("paper");
-                            }}
-                          >
-                            <Layers size={14} /> Open Paper Builder
-                          </button>
-                          <button
-                            type="button"
-                            style={BTN}
-                            onClick={() => {
-                              setSelectedTestId(t.id);
-                              setTestStep("details");
-                            }}
-                          >
-                            <Settings size={14} /> Settings
-                          </button>
-                          <button
-                            type="button"
-                            style={{ ...BTN, background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" }}
-                            onClick={() => handleDeleteTest(t)}
-                            title="Delete Test From Admin, Mentors, Students & Database"
-                          >
-                            <Trash2 size={14} /> Delete
-                          </button>
+                          <div style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              style={{ ...BTN, background: "#ff693d", color: "#fff", borderColor: "#ff693d", boxShadow: "0 2px 6px rgba(255,105,61,0.22)" }}
+                              onClick={() => {
+                                setSelectedTestId(t.id);
+                                setTestStep("assign");
+                              }}
+                            >
+                              <Send size={13} /> Upload to Students
+                            </button>
+                            <button
+                              type="button"
+                              style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
+                              onClick={() => {
+                                setSelectedTestId(t.id);
+                                setTestStep("paper");
+                              }}
+                            >
+                              <Layers size={13} /> Paper Builder
+                            </button>
+                            <button
+                              type="button"
+                              style={BTN}
+                              onClick={() => {
+                                setSelectedTestId(t.id);
+                                setTestStep("details");
+                              }}
+                            >
+                              <Settings size={13} /> Settings
+                            </button>
+                            <button
+                              type="button"
+                              style={{ ...BTN, background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" }}
+                              onClick={() => handleDeleteTest(t)}
+                              title="Delete Test From Admin, Mentors, Students & Database"
+                            >
+                              <Trash2 size={13} /> Delete
+                            </button>
+                          </div>
                         </div>
                       </div>
                       );
@@ -1824,14 +1889,48 @@ export default function AdminCBT({ adminToken }) {
                   </div>
                 )}
 
-                {/* Modal: Students Who Attempted This Test */}
-                {attemptsModal.open && (
+                {/* Modal: Detailed Student Attempts, Scores, Subjects & Accuracy */}
+                {attemptsModal.open && (() => {
+                  const rawAttempts = attemptsModal.attempts || [];
+                  const q = attemptSearch.trim().toLowerCase();
+                  const filteredAttempts = rawAttempts
+                    .filter((a) => {
+                      if (attemptStatusFilter === "submitted" && a.status !== "submitted") return false;
+                      if (attemptStatusFilter === "live" && a.status === "submitted") return false;
+                      if (!q) return true;
+                      return `${a.student_name || ""} ${a.student_id || ""} ${a.student_email || ""} ${a.batch_label || ""} ${(a.mentor_names || []).join(" ")}`
+                        .toLowerCase()
+                        .includes(q);
+                    })
+                    .sort((a, b) => {
+                      if (attemptSort === "score_desc") return Number(b.score || 0) - Number(a.score || 0);
+                      if (attemptSort === "score_asc") return Number(a.score || 0) - Number(b.score || 0);
+                      if (attemptSort === "acc_desc") return Number(b.accuracy_pct || 0) - Number(a.accuracy_pct || 0);
+                      return new Date(b.submitted_at || b.started_at || 0).getTime() - new Date(a.submitted_at || a.started_at || 0).getTime();
+                    });
+
+                  const sum = attemptsModal.summary || {};
+                  const submittedCount = sum.submittedCount ?? rawAttempts.filter((a) => a.status === "submitted").length;
+                  const liveCount = sum.liveCount ?? rawAttempts.filter((a) => a.status !== "submitted").length;
+                  const maxTestMarks = Number(attemptsModal.test?.total_marks || 300);
+                  const fmtDuration = (secs) => {
+                    const s = Math.max(0, Math.round(Number(secs || 0)));
+                    const m = Math.floor(s / 60);
+                    const rem = s % 60;
+                    return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+                  };
+                  const showFullJeeRank =
+                    attemptsModal.test?.category === "full" &&
+                    (attemptsModal.test?.exam_mode === "jee_main" || attemptsModal.test?.exam_mode === "jee_advanced");
+
+                  return (
                   <div
-                    onClick={() => setAttemptsModal({ open: false, loading: false, test: null, attempts: [] })}
+                    onClick={() => setAttemptsModal({ open: false, loading: false, test: null, attempts: [], summary: null, regrading: false })}
                     style={{
                       position: "fixed",
                       inset: 0,
-                      background: "rgba(15, 23, 42, 0.55)",
+                      background: "rgba(15, 23, 42, 0.58)",
+                      backdropFilter: "blur(2px)",
                       zIndex: 1300,
                       display: "grid",
                       placeItems: "center",
@@ -1841,93 +1940,255 @@ export default function AdminCBT({ adminToken }) {
                     <div
                       onClick={(e) => e.stopPropagation()}
                       style={{
-                        width: "min(760px, 100%)",
-                        maxHeight: "82vh",
+                        width: "min(1060px, 96vw)",
+                        maxHeight: "88vh",
                         background: "#ffffff",
-                        borderRadius: 14,
+                        borderRadius: 16,
                         border: "1px solid #e2e8f0",
-                        boxShadow: "0 20px 50px rgba(15, 23, 42, 0.25)",
+                        boxShadow: "0 24px 60px rgba(15, 23, 42, 0.28)",
                         display: "flex",
                         flexDirection: "column",
                         overflow: "hidden",
                       }}
                     >
-                      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc" }}>
+                      {/* Header */}
+                      <div style={{ padding: "15px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, background: "#f8fafc" }}>
                         <div>
-                          <div style={{ fontWeight: 800, fontSize: 15, color: "#0f172a" }}>
-                            Student Attempts — {attemptsModal.test?.title || "CBT Test"}
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: 16, color: "#0f2447" }}>
+                              Student Attempts &amp; Scoreboard — {attemptsModal.test?.title || "CBT Test"}
+                            </strong>
+                            <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", textTransform: "uppercase" }}>
+                              {String(attemptsModal.test?.exam_mode || "jee_main").replace("_", " ")} · Max {maxTestMarks} Marks
+                            </span>
                           </div>
-                          <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
-                            Showing live &amp; submitted attempts ({attemptsModal.attempts.length})
+                          <div style={{ fontSize: 12, color: "#64748b", marginTop: 3 }}>
+                            Showing live &amp; submitted student details, subject scores, accuracy, and timing ({rawAttempts.length} attempt{rawAttempts.length === 1 ? "" : "s"})
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setAttemptsModal({ open: false, loading: false, test: null, attempts: [] })}
-                          style={{ ...BTN, padding: "5px 9px" }}
-                        >
-                          <X size={14} /> Close
-                        </button>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <button
+                            type="button"
+                            onClick={handleRegradeInsideModal}
+                            disabled={attemptsModal.regrading || attemptsModal.loading || submittedCount === 0}
+                            style={{ ...BTN, padding: "6px 11px", fontSize: 12, background: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }}
+                            title="Re-evaluate all submitted scores and percentiles from answer sheets"
+                          >
+                            <RefreshCw size={13} className={attemptsModal.regrading ? "animate-spin" : ""} />
+                            {attemptsModal.regrading ? "Regrading..." : "Sync Scores"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAttemptsModal({ open: false, loading: false, test: null, attempts: [], summary: null, regrading: false })}
+                            style={{ ...BTN, padding: "6px 10px" }}
+                          >
+                            <X size={14} /> Close
+                          </button>
+                        </div>
                       </div>
 
-                      <div style={{ padding: 16, overflowY: "auto" }}>
+                      <div style={{ padding: "16px 20px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
                         {attemptsModal.loading ? (
-                          <div style={{ textAlign: "center", padding: 28, color: "#64748b", fontSize: 13 }}>
-                            <Loader2 size={20} className="animate-spin" style={{ margin: "0 auto 8px" }} /> Loading attempts...
+                          <div style={{ textAlign: "center", padding: 36, color: "#64748b", fontSize: 13 }}>
+                            <Loader2 size={22} className="animate-spin" style={{ margin: "0 auto 8px" }} /> Loading student scores &amp; details...
                           </div>
-                        ) : attemptsModal.attempts.length === 0 ? (
-                          <div style={{ textAlign: "center", padding: 28, color: "#64748b", fontSize: 13 }}>
+                        ) : rawAttempts.length === 0 ? (
+                          <div style={{ textAlign: "center", padding: 36, color: "#64748b", fontSize: 13, border: "1px dashed #cbd5e1", borderRadius: 10 }}>
                             No students have attempted this test yet.
                           </div>
                         ) : (
-                          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                            <thead>
-                              <tr style={{ background: "#f8fafc", textAlign: "left" }}>
-                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Student</th>
-                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Student ID</th>
-                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Attempt</th>
-                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Status</th>
-                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Score</th>
-                                <th style={{ padding: 9, fontWeight: 700, color: "#475569" }}>Accuracy</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {attemptsModal.attempts.map((a) => (
-                                <tr key={a.id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                                  <td style={{ padding: 9, fontWeight: 600, color: "#0f172a" }}>
-                                    {a.student_name || "Student"}
-                                    {a.student_email && <div style={{ fontSize: 11, color: "#64748b", fontWeight: 400 }}>{a.student_email}</div>}
-                                  </td>
-                                  <td style={{ padding: 9, fontFamily: "monospace", fontSize: 12 }}>{a.student_id || "-"}</td>
-                                  <td style={{ padding: 9 }}>#{a.attempt_number || 1}</td>
-                                  <td style={{ padding: 9 }}>
-                                    <span style={{
-                                      fontSize: 11,
-                                      fontWeight: 700,
-                                      padding: "2px 8px",
-                                      borderRadius: 999,
-                                      background: a.status === "submitted" ? "#dcfce7" : "#fef3c7",
-                                      color: a.status === "submitted" ? "#15803d" : "#b45309",
-                                      textTransform: "capitalize",
-                                    }}>
-                                      {a.status === "submitted" ? "Submitted" : "Live"}
-                                    </span>
-                                  </td>
-                                  <td style={{ padding: 9, fontWeight: 700 }}>
-                                    {a.status === "submitted" ? `${a.score} / ${a.max_marks}` : "-"}
-                                  </td>
-                                  <td style={{ padding: 9 }}>
-                                    {a.status === "submitted" ? `${a.accuracy_pct}%` : "-"}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                          <>
+                            {/* Summary KPI Strip */}
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+                              <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Unique Students</div>
+                                <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{sum.uniqueStudents ?? rawAttempts.length}</div>
+                                <div style={{ fontSize: 11, color: "#64748b" }}>{rawAttempts.length} total attempt{rawAttempts.length === 1 ? "" : "s"}</div>
+                              </div>
+                              <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #bbf7d0", background: "#f0fdf4" }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 700, color: "#15803d", textTransform: "uppercase" }}>Submitted / Live</div>
+                                <div style={{ fontSize: 18, fontWeight: 800, color: "#166534", marginTop: 2 }}>{submittedCount} <span style={{ fontSize: 12, fontWeight: 600 }}>/ {liveCount} live</span></div>
+                                <div style={{ fontSize: 11, color: "#15803d" }}>Evaluated reports</div>
+                              </div>
+                              <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #bfdbfe", background: "#eff6ff" }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 700, color: "#1d4ed8", textTransform: "uppercase" }}>Average Score</div>
+                                <div style={{ fontSize: 18, fontWeight: 800, color: "#0f2447", marginTop: 2 }}>
+                                  {sum.avgScore != null ? `${sum.avgScore.toFixed(1)}` : "-"} <span style={{ fontSize: 12, fontWeight: 600, color: "#64748b" }}>/ {maxTestMarks}</span>
+                                </div>
+                                <div style={{ fontSize: 11, color: "#1d4ed8" }}>Across submitted</div>
+                              </div>
+                              <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #fed7aa", background: "#fff7ed" }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 700, color: "#c2410c", textTransform: "uppercase" }}>Highest Score</div>
+                                <div style={{ fontSize: 18, fontWeight: 800, color: "#9a3412", marginTop: 2 }}>
+                                  {sum.topScore != null ? `${sum.topScore.toFixed(1)}` : "-"} <span style={{ fontSize: 12, fontWeight: 600, color: "#c2410c" }}>/ {maxTestMarks}</span>
+                                </div>
+                                <div style={{ fontSize: 11, color: "#c2410c" }}>Top performer</div>
+                              </div>
+                              <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                                <div style={{ fontSize: 10.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Avg Accuracy</div>
+                                <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>
+                                  {sum.avgAccuracy != null ? `${sum.avgAccuracy.toFixed(1)}%` : "-"}
+                                </div>
+                                <div style={{ fontSize: 11, color: "#64748b" }}>Attempted Qs</div>
+                              </div>
+                            </div>
+
+                            {/* Search, Filter & Sort Controls */}
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                              <input
+                                style={{ ...INPUT, flex: 1, minWidth: 220 }}
+                                placeholder="Search by student name, CP ID, email, batch, or mentor..."
+                                value={attemptSearch}
+                                onChange={(e) => setAttemptSearch(e.target.value)}
+                              />
+                              <select
+                                style={{ ...INPUT, width: "auto", minWidth: 145 }}
+                                value={attemptStatusFilter}
+                                onChange={(e) => setAttemptStatusFilter(e.target.value)}
+                              >
+                                <option value="all">All Status ({rawAttempts.length})</option>
+                                <option value="submitted">Submitted ({submittedCount})</option>
+                                <option value="live">Live In-Progress ({liveCount})</option>
+                              </select>
+                              <select
+                                style={{ ...INPUT, width: "auto", minWidth: 165 }}
+                                value={attemptSort}
+                                onChange={(e) => setAttemptSort(e.target.value)}
+                              >
+                                <option value="latest">Sort: Latest First</option>
+                                <option value="score_desc">Sort: Highest Score</option>
+                                <option value="score_asc">Sort: Lowest Score</option>
+                                <option value="acc_desc">Sort: Highest Accuracy</option>
+                              </select>
+                            </div>
+
+                            {/* Rich Attempts Table */}
+                            <div style={{ overflowX: "auto", border: "1px solid #e2e8f0", borderRadius: 10 }}>
+                              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                                <thead>
+                                  <tr style={{ background: "#f8fafc", textAlign: "left", borderBottom: "1px solid #e2e8f0" }}>
+                                    <th style={{ padding: "10px 12px", fontWeight: 700, color: "#475569" }}>Student</th>
+                                    <th style={{ padding: "10px 12px", fontWeight: 700, color: "#475569" }}>CP ID &amp; Batch</th>
+                                    <th style={{ padding: "10px 12px", fontWeight: 700, color: "#475569" }}>Status &amp; Time</th>
+                                    <th style={{ padding: "10px 12px", fontWeight: 700, color: "#475569" }}>Score &amp; Subjects</th>
+                                    <th style={{ padding: "10px 12px", fontWeight: 700, color: "#475569" }}>C / W / S</th>
+                                    <th style={{ padding: "10px 12px", fontWeight: 700, color: "#475569" }}>Accuracy &amp; Rank</th>
+                                    <th style={{ padding: "10px 12px", fontWeight: 700, color: "#475569" }}>Duration</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {filteredAttempts.map((a) => {
+                                    const subRows = Array.isArray(a.subject_breakdown) ? a.subject_breakdown : [];
+                                    const isSub = a.status === "submitted";
+                                    const stamp = a.submitted_at || a.started_at;
+                                    const scoreVal = Number(a.score ?? 0);
+                                    const maxVal = Number(a.max_marks || maxTestMarks);
+                                    const accVal = Number(a.accuracy_pct ?? 0);
+                                    return (
+                                      <tr key={a.id} style={{ borderTop: "1px solid #f1f5f9", background: "#ffffff" }}>
+                                        <td style={{ padding: "10px 12px", verticalAlign: "top" }}>
+                                          <div style={{ fontWeight: 700, color: "#0f172a", fontSize: 13 }}>{a.student_name || "Student"}</div>
+                                          {a.student_email && <div style={{ fontSize: 11, color: "#64748b", marginTop: 1 }}>{a.student_email}</div>}
+                                          {a.mentor_names?.length > 0 && (
+                                            <div style={{ fontSize: 10.5, color: "#c2410c", fontWeight: 600, marginTop: 2 }}>
+                                              Mentor: {a.mentor_names.join(", ")}
+                                            </div>
+                                          )}
+                                        </td>
+
+                                        <td style={{ padding: "10px 12px", verticalAlign: "top" }}>
+                                          <div style={{ fontFamily: "monospace", fontSize: 11.5, fontWeight: 700, color: "#0f2447", background: "#f1f5f9", display: "inline-block", padding: "2px 6px", borderRadius: 5 }}>
+                                            {a.student_id || "-"}
+                                          </div>
+                                          {a.batch_label && (
+                                            <div style={{ fontSize: 11, color: "#475569", marginTop: 3 }}>{a.batch_label}</div>
+                                          )}
+                                        </td>
+
+                                        <td style={{ padding: "10px 12px", verticalAlign: "top" }}>
+                                          <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                                            <span style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>#{a.attempt_number || 1}</span>
+                                            <span style={{
+                                              fontSize: 10.5,
+                                              fontWeight: 700,
+                                              padding: "2px 8px",
+                                              borderRadius: 999,
+                                              background: isSub ? "#dcfce7" : "#fef3c7",
+                                              color: isSub ? "#15803d" : "#b45309",
+                                            }}>
+                                              {isSub ? "Submitted" : "Live"}
+                                            </span>
+                                          </div>
+                                          {stamp && (
+                                            <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 3, whiteSpace: "nowrap" }}>
+                                              {new Date(stamp).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                                            </div>
+                                          )}
+                                        </td>
+
+                                        <td style={{ padding: "10px 12px", verticalAlign: "top" }}>
+                                          {isSub ? (
+                                            <>
+                                              <div style={{ fontWeight: 800, fontSize: 13.5, color: "#0f2447", whiteSpace: "nowrap" }}>
+                                                {scoreVal.toFixed(2)} <span style={{ fontSize: 11.5, fontWeight: 600, color: "#64748b" }}>/ {maxVal.toFixed(0)}</span>
+                                              </div>
+                                              {subRows.length > 0 && (
+                                                <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
+                                                  {subRows.map((sr) => (
+                                                    <span key={sr.subject} style={{ fontSize: 10, fontWeight: 700, color: "#334155", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 4, padding: "1px 5px", whiteSpace: "nowrap" }}>
+                                                      {String(sr.subject || "").slice(0, 4)}: {Number(sr.marks_obtained ?? sr.score ?? 0)}
+                                                    </span>
+                                                  ))}
+                                                </div>
+                                              )}
+                                            </>
+                                          ) : (
+                                            <span style={{ color: "#94a3b8" }}>In Progress</span>
+                                          )}
+                                        </td>
+
+                                        <td style={{ padding: "10px 12px", verticalAlign: "top", whiteSpace: "nowrap" }}>
+                                          {isSub ? (
+                                            <div style={{ display: "flex", gap: 5, fontSize: 11.5, fontWeight: 700 }}>
+                                              <span style={{ color: "#15803d", background: "#f0fdf4", padding: "2px 6px", borderRadius: 5 }}>✓ {a.correct_count}</span>
+                                              <span style={{ color: "#dc2626", background: "#fef2f2", padding: "2px 6px", borderRadius: 5 }}>✗ {a.wrong_count}</span>
+                                              <span style={{ color: "#64748b", background: "#f1f5f9", padding: "2px 6px", borderRadius: 5 }}>— {a.skipped_count}</span>
+                                            </div>
+                                          ) : "-"}
+                                        </td>
+
+                                        <td style={{ padding: "10px 12px", verticalAlign: "top" }}>
+                                          {isSub ? (
+                                            <div>
+                                              <div style={{ fontWeight: 700, color: accVal >= 75 ? "#15803d" : accVal >= 45 ? "#1d4ed8" : "#dc2626" }}>
+                                                {accVal.toFixed(1)}%
+                                              </div>
+                                              {showFullJeeRank && a.percentile != null && (
+                                                <div style={{ fontSize: 10.5, fontWeight: 700, color: "#475569", marginTop: 2, whiteSpace: "nowrap" }}>
+                                                  {Number(a.percentile).toFixed(2)}%ile
+                                                  {a.predicted_rank?.estimatedAir ? ` · ~${Number(a.predicted_rank.estimatedAir).toLocaleString("en-IN")}` : ""}
+                                                </div>
+                                              )}
+                                            </div>
+                                          ) : "-"}
+                                        </td>
+
+                                        <td style={{ padding: "10px 12px", verticalAlign: "top", fontWeight: 600, color: "#475569", whiteSpace: "nowrap" }}>
+                                          {fmtDuration(a.time_spent_seconds)}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </>
                         )}
                       </div>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </div>
             </>
           )}
