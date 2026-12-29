@@ -918,7 +918,7 @@ export default function MentorDashboard() {
     { id: "email", label: "Email Mentees", icon: Mail, desc: "Send direct guidance & announcements to mentees" },
     { id: "logins", label: "Student Login Telemetry", icon: Activity, desc: "Authentication events & pie chart" },
     { id: "assign", label: "Exam & Task Studio", icon: Zap, desc: "Question bank generator & task assigner" },
-    { id: "cbt", label: "CBT Tests & Codes", icon: Award, desc: "Upload admin-built tests with mentor code & review mentees" },
+    { id: "cbt", label: "CBT Tests", icon: Award, desc: "Review mentee CBT reports & download assigned question papers" },
     { id: "matrix", label: "All Mentees Matrix", icon: Trophy, desc: "Complete scores & comparative overview" },
   ];
 

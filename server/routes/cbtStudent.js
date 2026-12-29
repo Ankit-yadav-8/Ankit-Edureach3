@@ -300,7 +300,7 @@ router.get("/tests/:testId/instructions", async (req, res) => {
     );
     const test = testRes.rows.find((t) => areBatchPlansCompatible(t.batch_plan, plan));
     if (!test) {
-      return res.status(404).json({ error: "This test has not been uploaded to your batch by your mentor yet." });
+      return res.status(404).json({ error: "This test has not been assigned to your batch yet." });
     }
 
     const [profile, secRes, metaRes, activeAttRes, policyRes, latestReqRes] = await Promise.all([
@@ -414,6 +414,7 @@ router.get("/tests/:testId/instructions", async (req, res) => {
       profile,
       test: {
         ...test,
+        require_access_code: false,
         question_count: rows.length,
         test_number: `CP-${String(test.exam_mode || "JEE").toUpperCase().slice(0, 3)}-${String(test.id).slice(0, 6).toUpperCase()}`,
       },
@@ -465,7 +466,6 @@ router.post("/tests/:testId/start", startCodeLimiter, async (req, res) => {
     if (!isUuid(testId)) return res.status(400).json({ error: "Invalid test id" });
 
     const { userId, studentId, email, name, plan } = req.batch;
-    const suppliedCode = String(req.body?.access_code || "").trim().toUpperCase();
 
     const testRes = await query(
       `SELECT * FROM cbt_tests t
@@ -481,7 +481,7 @@ router.post("/tests/:testId/start", startCodeLimiter, async (req, res) => {
     );
     const test = testRes.rows.find((t) => areBatchPlansCompatible(t.batch_plan, plan));
     if (!test) {
-      return res.status(404).json({ error: "This test has not been uploaded to your batch by your mentor yet." });
+      return res.status(404).json({ error: "This test has not been assigned to your batch yet." });
     }
 
     const rawQuestions = await fetchTestQuestions(query, testId);
@@ -524,57 +524,7 @@ router.post("/tests/:testId/start", startCodeLimiter, async (req, res) => {
           };
         }
 
-        let verifiedCode = null;
-        if (test.require_access_code !== false) {
-          if (!suppliedCode) {
-            return {
-              error: 403,
-              code: "ACCESS_CODE_REQUIRED",
-              message: "Enter the test access code given by your mentor or admin to start this test.",
-            };
-          }
-
-          const codeRes = await client.query(
-            `SELECT * FROM cbt_test_codes
-             WHERE test_id = $1
-               AND UPPER(code) = $2
-               AND is_active = TRUE
-               AND (expires_at IS NULL OR expires_at > NOW())
-               AND (student_id = '' OR UPPER(student_id) = UPPER($3))
-             ORDER BY created_at DESC
-             LIMIT 1
-             FOR UPDATE`,
-            [testId, suppliedCode, studentId]
-          );
-
-          if (!codeRes.rows.length) {
-            return {
-              error: 403,
-              code: "ACCESS_CODE_INVALID",
-              message: "Invalid, expired, or already-used access code. Please request a valid code from your mentor or admin.",
-            };
-          }
-          verifiedCode = codeRes.rows[0];
-
-          const prevUsedByStudent = await client.query(
-            `SELECT 1 FROM cbt_attempts WHERE access_code_id = $1 AND user_id = $2 LIMIT 1`,
-            [verifiedCode.id, userId]
-          );
-
-          if (!prevUsedByStudent.rows.length) {
-            if (verifiedCode.used_count >= verifiedCode.max_uses) {
-              return {
-                error: 403,
-                code: "ACCESS_CODE_LIMIT",
-                message: "This access code has reached its maximum number of students.",
-              };
-            }
-            await client.query(
-              `UPDATE cbt_test_codes SET used_count = used_count + 1 WHERE id = $1`,
-              [verifiedCode.id]
-            );
-          }
-        }
+        const verifiedCode = null;
 
         const numRes = await client.query(
           `SELECT COALESCE(MAX(attempt_number), 0)::int + 1 AS next_num

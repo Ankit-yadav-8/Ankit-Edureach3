@@ -1,18 +1,14 @@
 import express from "express";
+import Enrollment from "../models/Enrollment.js";
 import {
   requireMentor,
   requirePasswordChanged,
   resolveAssignedStudent,
 } from "../middleware/mentor.js";
 import { query, withTransaction } from "../cbt/db.js";
-import { generateAccessCode } from "../cbt/alerts.js";
-import { areBatchPlansCompatible } from "../cbt/batches.js";
 import { formatDurationParts } from "../cbt/evaluator.js";
 import {
-  buildAssetPath,
-  getBucketName,
   hydrateQuestionsWithSignedUrls,
-  uploadImageBase64,
 } from "../cbt/storage.js";
 
 const router = express.Router();
@@ -69,484 +65,218 @@ async function resolveHierarchyIds(client, { subject, chapter, topic }) {
   return { subjectId: sId, chapterId: cId, topicId: tId };
 }
 
-// ── Mentor CBT Approval Status & Taxonomy ────────────────────────────────────
-router.get("/status", async (req, res) => {
-  res.json({
-    mentorId: String(req.mentor._id),
-    name: req.mentor.name,
-    cbtUploadApproved: Boolean(req.mentor.cbtUploadApproved),
-    cbtApprovedAt: req.mentor.cbtApprovedAt || null,
-  });
-});
+// Helper: resolve this mentor's assigned active paid students
+async function getMentorAssignedStudentMap(mentor) {
+  const rawSids = [...new Set(
+    (mentor?.students || []).map((s) => String(s || "").trim().toUpperCase()).filter(Boolean)
+  )];
+  if (!rawSids.length) return { sids: [], bySid: new Map() };
 
-router.get("/taxonomy", async (_req, res) => {
-  try {
-    const [subs, chs, tps] = await Promise.all([
-      query(`SELECT id, name, sort_order FROM cbt_subjects ORDER BY sort_order, name`),
-      query(`SELECT id, subject_id, name, class_level, sort_order FROM cbt_chapters ORDER BY sort_order, name`),
-      query(`SELECT id, chapter_id, name, sort_order FROM cbt_topics ORDER BY sort_order, name`),
-    ]);
-    res.json({ subjects: subs.rows, chapters: chs.rows, topics: tps.rows });
-  } catch (e) {
-    console.error("[cbtMentor/taxonomy]", e.message);
-    res.status(500).json({ error: "Failed to load taxonomy" });
-  }
-});
+  const enrs = await Enrollment.find({
+    status: "paid",
+    studentId: { $in: rawSids },
+  })
+    .select("studentId name email plan accessStatus")
+    .sort({ createdAt: -1 })
+    .lean();
 
-// ── Approved Mentor: Upload Diagrams, Create Questions & Upload Tests ────────
-router.post("/assets/upload", requireCbtUploadApproval, async (req, res) => {
-  try {
-    const {
-      dataUrl,
-      base64,
-      mimeType,
-      subject = "general",
-      questionId = "bank",
-      role = "prompt",
-      optionKey = "",
-    } = req.body || {};
-    const payload = dataUrl || base64;
-    if (!payload) return res.status(400).json({ error: "Missing image dataUrl or base64" });
-
-    const dataMimeMatch = String(payload).match(/^data:([^;]+);base64,/i);
-    const resolvedMime = mimeType || dataMimeMatch?.[1] || "image/webp";
-    const storagePath = buildAssetPath({ subject, questionId, role, optionKey, mimeType: resolvedMime });
-
-    const uploaded = await uploadImageBase64({
-      dataUrlOrBase64: payload,
-      storagePath,
-      mimeType: resolvedMime,
-    });
-    res.status(201).json(uploaded);
-  } catch (e) {
-    console.error("[cbtMentor/assets/upload]", e.message);
-    res.status(400).json({ error: e.message || "Failed to upload diagram" });
-  }
-});
-
-router.post("/questions", requireCbtUploadApproval, async (req, res) => {
-  try {
-    const body = req.body || {};
-    if (body.correct_answer === undefined || body.correct_answer === null) {
-      return res.status(400).json({ error: "correct_answer is required" });
-    }
-    const promptImages = Array.isArray(body.prompt_images) ? body.prompt_images : [];
-    const solutionImages = Array.isArray(body.solution_images) ? body.solution_images : [];
-    const options = Array.isArray(body.options) ? body.options : [];
-    const bucket = getBucketName();
-
-    const created = await withTransaction(async (client) => {
-      const ids = await resolveHierarchyIds(client, {
-        subject: body.subject || "Physics",
-        chapter: body.chapter || "",
-        topic: body.topic || "",
+  const bySid = new Map();
+  for (const e of enrs) {
+    const sid = String(e.studentId || "").trim().toUpperCase();
+    if (sid && !bySid.has(sid)) {
+      bySid.set(sid, {
+        studentId: sid,
+        name: e.name || sid,
+        plan: e.plan || "",
+        accessStatus: e.accessStatus === "revoked" ? "revoked" : "active",
       });
-      const ins = await client.query(
-        `INSERT INTO cbt_questions
-           (subject_id, chapter_id, topic_id, subject, chapter, topic, difficulty, question_type,
-            prompt_latex, prompt_image_url, prompt_images, options, correct_answer,
-            marks_correct, marks_wrong, partial_marking, ideal_time_seconds,
-            solution_latex, solution_image_url, solution_images, wrong_answer_explanations,
-            question_source, source_year, created_by_role, created_by_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-                 $9, $10, $11::jsonb, $12::jsonb, $13::jsonb,
-                 $14, $15, $16, $17,
-                 $18, $19, $20::jsonb, $21::jsonb,
-                 $22, $23, 'mentor', $24)
-         RETURNING *`,
-        [
-          ids.subjectId,
-          ids.chapterId,
-          ids.topicId,
-          String(body.subject || "Physics").trim(),
-          String(body.chapter || "").trim(),
-          String(body.topic || "").trim(),
-          ["easy", "moderate", "hard"].includes(body.difficulty) ? body.difficulty : "moderate",
-          ["single", "multi", "numerical", "custom"].includes(body.question_type) ? body.question_type : "single",
-          String(body.prompt_latex || ""),
-          String(body.prompt_image_url || ""),
-          JSON.stringify(promptImages),
-          JSON.stringify(options),
-          JSON.stringify(body.correct_answer),
-          Number(body.marks_correct ?? 4),
-          Number(body.marks_wrong ?? -1),
-          Boolean(body.partial_marking),
-          Math.max(15, Number(body.ideal_time_seconds || 90)),
-          String(body.solution_latex || ""),
-          String(body.solution_image_url || ""),
-          JSON.stringify(solutionImages),
-          JSON.stringify(body.wrong_answer_explanations || {}),
-          String(body.question_source || `Mentor: ${req.mentor.name}`).trim(),
-          body.source_year ? Number(body.source_year) : null,
-          String(req.mentor._id),
-        ]
-      );
-      const q = ins.rows[0];
-      for (let i = 0; i < promptImages.length; i += 1) {
-        if (!promptImages[i]?.path) continue;
-        await client.query(
-          `INSERT INTO cbt_question_assets (question_id, asset_role, storage_bucket, storage_path, sort_order)
-           VALUES ($1, 'prompt', $2, $3, $4)`,
-          [q.id, bucket, promptImages[i].path, i + 1]
-        );
+    }
+  }
+  return { sids: [...bySid.keys()], bySid };
+}
+
+async function urlToDataUrl(url) {
+  if (!url) return "";
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const r = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!r.ok) return "";
+    const mime = r.headers.get("content-type") || "image/png";
+    const buf = Buffer.from(await r.arrayBuffer());
+    return `data:${mime};base64,${buf.toString("base64")}`;
+  } catch {
+    return "";
+  }
+}
+
+async function attachEmbeddedDataUrls(questions) {
+  const urls = new Set();
+  for (const q of questions) {
+    if (q.prompt_image_signed_url) urls.add(q.prompt_image_signed_url);
+    if (Array.isArray(q.prompt_images)) {
+      for (const im of q.prompt_images) if (im?.signed_url) urls.add(im.signed_url);
+    }
+    if (Array.isArray(q.options)) {
+      for (const op of q.options) if (op?.signed_url) urls.add(op.signed_url);
+    }
+  }
+
+  const urlList = [...urls];
+  const dataMap = new Map();
+  const BATCH = 8;
+  for (let i = 0; i < urlList.length; i += BATCH) {
+    const chunk = urlList.slice(i, i + BATCH);
+    const results = await Promise.all(chunk.map(async (u) => [u, await urlToDataUrl(u)]));
+    for (const [u, d] of results) if (d) dataMap.set(u, d);
+  }
+
+  return questions.map((q) => ({
+    ...q,
+    prompt_image_data_url: q.prompt_image_signed_url ? (dataMap.get(q.prompt_image_signed_url) || "") : "",
+    prompt_images: Array.isArray(q.prompt_images)
+      ? q.prompt_images.map((im) => ({
+          ...im,
+          data_url: im?.signed_url ? (dataMap.get(im.signed_url) || "") : "",
+        }))
+      : [],
+    options: Array.isArray(q.options)
+      ? q.options.map((op) => ({
+          ...op,
+          data_url: op?.signed_url ? (dataMap.get(op.signed_url) || "") : "",
+        }))
+      : [],
+  }));
+}
+
+// ── Mentor Question Papers (Tests Admin Uploaded & Assigned to This Mentor's Students) ──
+router.get("/tests", async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  try {
+    const { sids, bySid } = await getMentorAssignedStudentMap(req.mentor);
+    if (!sids.length) return res.json({ tests: [] });
+
+    const r = await query(
+      `SELECT t.id, t.title, t.batch_plan, t.category, t.exam_mode, t.subject, t.chapter,
+              t.duration_minutes, t.total_marks, t.is_published, t.approval_status, t.created_at,
+              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
+              COALESCE(
+                json_agg(
+                  DISTINCT jsonb_build_object(
+                    'student_id', UPPER(ta.student_id),
+                    'status', ta.status,
+                    'assigned_at', ta.created_at
+                  )
+                ) FILTER (WHERE ta.id IS NOT NULL),
+                '[]'::json
+              ) AS assigned_rows
+       FROM cbt_tests t
+       JOIN cbt_test_assignments ta
+         ON ta.test_id = t.id
+        AND UPPER(ta.student_id) = ANY($1::text[])
+       WHERE t.is_published = TRUE
+         AND t.approval_status = 'approved'
+       GROUP BY t.id
+       ORDER BY MAX(ta.created_at) DESC, t.created_at DESC`,
+      [sids]
+    );
+
+    const tests = r.rows.map((row) => {
+      const seenSids = new Set();
+      const assignedStudents = [];
+      for (const ar of Array.isArray(row.assigned_rows) ? row.assigned_rows : []) {
+        const sid = String(ar.student_id || "").toUpperCase();
+        if (!sid || seenSids.has(sid)) continue;
+        seenSids.add(sid);
+        const info = bySid.get(sid);
+        assignedStudents.push({
+          student_id: sid,
+          student_name: info?.name || sid,
+          batch_plan: info?.plan || "",
+          status: ar.status || "assigned",
+          assigned_at: ar.assigned_at,
+        });
       }
-      for (let i = 0; i < solutionImages.length; i += 1) {
-        if (!solutionImages[i]?.path) continue;
-        await client.query(
-          `INSERT INTO cbt_question_assets (question_id, asset_role, storage_bucket, storage_path, sort_order)
-           VALUES ($1, 'solution', $2, $3, $4)`,
-          [q.id, bucket, solutionImages[i].path, i + 1]
-        );
-      }
-      return q;
+      const { assigned_rows, ...rest } = row;
+      return { ...rest, assigned_students: assignedStudents };
     });
 
-    const [hydrated] = await hydrateQuestionsWithSignedUrls([created], { includeSolution: true });
-    res.status(201).json({ question: hydrated });
-  } catch (e) {
-    console.error("[cbtMentor/questions/create]", e.message);
-    res.status(400).json({ error: e.message || "Failed to create question" });
-  }
-});
-
-router.get("/tests", async (req, res) => {
-  try {
-    const plan = String(req.query.plan || "").trim();
-    const r = await query(
-      `SELECT id, title, batch_plan, category, exam_mode, subject, chapter, duration_minutes,
-              total_marks, is_published, published_to_mentors, approval_status, require_access_code, created_by_role,
-              created_by_id, created_by_name, revision,
-              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = cbt_tests.id) AS question_count
-       FROM cbt_tests
-       WHERE ($1 = '' OR batch_plan = $1)
-         AND (
-           ((published_to_mentors = TRUE OR is_published = TRUE) AND approval_status = 'approved')
-           OR (created_by_role = 'mentor' AND created_by_id = $2)
-         )
-       ORDER BY created_at DESC`,
-      [plan, String(req.mentor._id)]
-    );
-    res.json({ tests: r.rows });
+    res.json({ tests });
   } catch (e) {
     console.error("[cbtMentor/tests]", e.message);
-    res.status(500).json({ error: "Failed to load tests" });
+    res.status(500).json({ error: "Failed to load assigned question papers" });
   }
 });
 
-router.post("/tests", requireCbtUploadApproval, async (req, res) => {
-  try {
-    const b = req.body || {};
-    if (!String(b.title || "").trim()) return res.status(400).json({ error: "Test title is required" });
-
-    const r = await query(
-      `INSERT INTO cbt_tests
-         (title, batch_plan, category, exam_mode, subject, chapter,
-          duration_minutes, total_marks, instructions, is_published,
-          created_by_role, created_by_id, created_by_name,
-          approval_status, approved_by, approved_at, require_access_code)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'mentor', $11, $12, 'approved', 'admin-preapproved', NOW(), $13)
-       RETURNING *`,
-      [
-        String(b.title).trim(),
-        String(b.batch_plan || "mentor-jee-2027").trim(),
-        ["daily", "weekly", "full", "chapter"].includes(b.category) ? b.category : "weekly",
-        ["jee_main", "jee_advanced", "chapter", "custom"].includes(b.exam_mode) ? b.exam_mode : "jee_main",
-        String(b.subject || "").trim(),
-        String(b.chapter || "").trim(),
-        Math.min(600, Math.max(1, Number(b.duration_minutes || 180))),
-        Number(b.total_marks || 300),
-        String(b.instructions || ""),
-        b.is_published !== undefined ? Boolean(b.is_published) : true,
-        String(req.mentor._id),
-        String(req.mentor.name || "Mentor"),
-        b.require_access_code !== undefined ? Boolean(b.require_access_code) : true,
-      ]
-    );
-    res.status(201).json({ test: r.rows[0] });
-  } catch (e) {
-    console.error("[cbtMentor/tests/create]", e.message);
-    res.status(400).json({ error: e.message || "Failed to create test" });
-  }
-});
-
-router.put("/tests/:id/questions", requireCbtUploadApproval, async (req, res) => {
-  try {
-    const { id } = req.params;
-    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
-    const { sections = [], items = [] } = req.body || {};
-
-    const result = await withTransaction(async (client) => {
-      const testRes = await client.query(
-        `SELECT id, created_by_role, created_by_id FROM cbt_tests WHERE id = $1`,
-        [id]
-      );
-      if (!testRes.rows.length) return { error: 404 };
-      const t = testRes.rows[0];
-      if (t.created_by_role !== "mentor" || t.created_by_id !== String(req.mentor._id)) {
-        return { error: 403 };
-      }
-
-      await client.query(`DELETE FROM cbt_test_questions WHERE test_id = $1`, [id]);
-      await client.query(`DELETE FROM cbt_sections WHERE test_id = $1`, [id]);
-
-      const secMap = new Map();
-      for (let i = 0; i < sections.length; i += 1) {
-        const s = sections[i];
-        const secIns = await client.query(
-          `INSERT INTO cbt_sections (test_id, name, sort_order, marks_correct, marks_wrong, partial_marking)
-           VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-          [
-            id,
-            String(s.name || `Section ${i + 1}`).trim(),
-            Number(s.sort_order ?? i + 1),
-            Number(s.marks_correct ?? 4),
-            Number(s.marks_wrong ?? -1),
-            Boolean(s.partial_marking),
-          ]
-        );
-        if (s.tempKey) secMap.set(String(s.tempKey), secIns.rows[0].id);
-        secMap.set(secIns.rows[0].name.toLowerCase(), secIns.rows[0].id);
-      }
-
-      let totalMarks = 0;
-      for (let i = 0; i < items.length; i += 1) {
-        const item = items[i];
-        if (!isUuid(item.question_id)) throw new Error(`Invalid question_id at index ${i}`);
-        const secId = isUuid(item.section_id)
-          ? item.section_id
-          : secMap.get(String(item.sectionKey || item.sectionName || "").toLowerCase()) || null;
-        const qRow = await client.query(`SELECT marks_correct FROM cbt_questions WHERE id = $1`, [item.question_id]);
-        if (!qRow.rows.length) throw new Error(`Question not found: ${item.question_id}`);
-        totalMarks += Number(item.marks_correct ?? qRow.rows[0].marks_correct ?? 4);
-
-        await client.query(
-          `INSERT INTO cbt_test_questions
-             (test_id, section_id, question_id, qno, marks_correct, marks_wrong, partial_marking, ideal_time_seconds)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [
-            id,
-            secId,
-            item.question_id,
-            Number(item.qno || i + 1),
-            item.marks_correct != null ? Number(item.marks_correct) : null,
-            item.marks_wrong != null ? Number(item.marks_wrong) : null,
-            item.partial_marking != null ? Boolean(item.partial_marking) : null,
-            item.ideal_time_seconds != null ? Number(item.ideal_time_seconds) : null,
-          ]
-        );
-      }
-
-      await client.query(
-        `UPDATE cbt_tests SET total_marks = $1, revision = revision + 1, updated_at = NOW() WHERE id = $2`,
-        [totalMarks, id]
-      );
-      return { questionCount: items.length, totalMarks };
-    });
-
-    if (result.error === 404) return res.status(404).json({ error: "Test not found" });
-    if (result.error === 403) return res.status(403).json({ error: "You can only edit tests you uploaded" });
-    res.json(result);
-  } catch (e) {
-    console.error("[cbtMentor/tests/assemble]", e.message);
-    res.status(400).json({ error: e.message || "Failed to assemble test questions" });
-  }
-});
-
-// ── Test Access Codes (View Admin-Assigned / Own Codes + Upload Test Using Code)
-router.get("/codes", async (req, res) => {
-  try {
-    const mentorId = String(req.mentor._id);
-    const r = await query(
-      `SELECT c.*, t.title AS test_title, t.batch_plan, t.duration_minutes, t.total_marks,
-              t.is_published, t.approval_status, t.category, t.exam_mode,
-              (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
-              (SELECT COUNT(DISTINCT a.user_id)::int FROM cbt_attempts a WHERE a.access_code_id = c.id) AS unique_students_count
-       FROM cbt_test_codes c
-       JOIN cbt_tests t ON t.id = c.test_id
-       WHERE (
-         (c.mentor_id = $1 AND c.mentor_uploaded_at IS NOT NULL)
-         OR (c.created_by_role = 'mentor' AND c.created_by_id = $1)
-       )
-       ORDER BY c.created_at DESC
-       LIMIT 100`,
-      [mentorId]
-    );
-    res.json({ codes: r.rows });
-  } catch (e) {
-    console.error("[cbtMentor/codes/list]", e.message);
-    res.status(500).json({ error: "Failed to load test access codes" });
-  }
-});
-
-// Approved mentor enters the specific code created by Admin to upload/release that
-// test to their students' dashboard; the student uses the exact same code to attend.
-router.post("/codes/upload-test", requireCbtUploadApproval, async (req, res) => {
-  try {
-    const rawCode = String(req.body?.code || "").trim().toUpperCase();
-    if (!rawCode) return res.status(400).json({ error: "Enter the test upload code given by Admin" });
-
-    const mentorId = String(req.mentor._id);
-    const mentorName = String(req.mentor.name || "Mentor");
-    const hasExplicitSelection = Array.isArray(req.body?.student_ids);
-    const requestedSids = hasExplicitSelection
-      ? req.body.student_ids.map((s) => String(s).trim().toUpperCase()).filter(Boolean)
-      : (req.mentor.students || []).map((s) => String(s).trim().toUpperCase()).filter(Boolean);
-
-    if (hasExplicitSelection && requestedSids.length === 0) {
-      return res.status(400).json({ error: "Please select at least one student to give this test to." });
-    }
-
-    const resolvedStudents = [];
-    for (const sid of requestedSids) {
-      const enr = await resolveAssignedStudent(req.mentor, sid);
-      if (enr) resolvedStudents.push(enr);
-    }
-
-    const out = await withTransaction(async (client) => {
-      const codeRes = await client.query(
-        `SELECT c.*, t.title AS test_title, t.batch_plan AS test_batch_plan, t.duration_minutes, t.total_marks
-         FROM cbt_test_codes c
-         JOIN cbt_tests t ON t.id = c.test_id
-         WHERE UPPER(c.code) = $1
-           AND c.is_active = TRUE
-           AND (c.expires_at IS NULL OR c.expires_at > NOW())
-           AND (c.mentor_id = '' OR c.mentor_id = $2)
-         ORDER BY c.created_at DESC
-         LIMIT 1
-         FOR UPDATE`,
-        [rawCode, mentorId]
-      );
-      if (!codeRes.rows.length) return null;
-      const codeRow = codeRes.rows[0];
-
-      // Mark test published/approved and stamp mentor_uploaded_at on the code
-      await client.query(
-        `UPDATE cbt_tests
-         SET is_published = TRUE, approval_status = 'approved', updated_at = NOW()
-         WHERE id = $1`,
-        [codeRow.test_id]
-      );
-
-      const updCode = await client.query(
-        `UPDATE cbt_test_codes
-         SET mentor_id = CASE WHEN mentor_id = '' THEN $2 ELSE mentor_id END,
-             mentor_name = CASE WHEN mentor_name = '' THEN $3 ELSE mentor_name END,
-             mentor_uploaded_at = COALESCE(mentor_uploaded_at, NOW())
-         WHERE id = $1
-         RETURNING *`,
-        [codeRow.id, mentorId, mentorName]
-      );
-
-      let assignedCount = 0;
-      let alreadyAssignedCount = 0;
-      const skippedBatches = new Set();
-      const dueAt = req.body?.due_at ? new Date(req.body.due_at) : null;
-      const note = String(req.body?.note || `Assigned by Mentor ${mentorName}. Ask your mentor for the test access code.`).slice(0, 1000);
-
-      for (const enr of resolvedStudents) {
-        if (codeRow.student_id && codeRow.student_id.toUpperCase() !== enr.studentId.toUpperCase()) {
-          continue;
-        }
-        if (!areBatchPlansCompatible(codeRow.test_batch_plan, enr.plan)) {
-          skippedBatches.add(enr.plan);
-          continue;
-        }
-        const existingAssign = await client.query(
-          `SELECT id FROM cbt_test_assignments WHERE test_id = $1 AND UPPER(student_id) = UPPER($2)`,
-          [codeRow.test_id, enr.studentId]
-        );
-        if (!existingAssign.rows.length) {
-          await client.query(
-            `INSERT INTO cbt_test_assignments
-               (test_id, mentor_id, mentor_name, student_id, student_email, batch_plan, due_at, status, note)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 'assigned', $8)`,
-            [codeRow.test_id, mentorId, mentorName, enr.studentId, enr.email.toLowerCase(), enr.plan, dueAt, note]
-          );
-          assignedCount += 1;
-        } else {
-          alreadyAssignedCount += 1;
-        }
-      }
-
-      if (assignedCount === 0 && alreadyAssignedCount === 0 && skippedBatches.size > 0 && resolvedStudents.length > 0) {
-        return {
-          batchMismatch: true,
-          testBatchPlan: codeRow.test_batch_plan,
-          skippedBatches: Array.from(skippedBatches),
-        };
-      }
-
-      return { code: updCode.rows[0], testTitle: codeRow.test_title, assignedCount, alreadyAssignedCount };
-    });
-
-    if (!out) {
-      return res.status(404).json({ error: "Invalid, expired, or unassigned mentor test code." });
-    }
-    if (out.batchMismatch) {
-      return res.status(400).json({
-        error: `This test belongs to batch "${out.testBatchPlan}", so it was not assigned to students in ${out.skippedBatches.join(", ")}.`,
-      });
-    }
-    res.json(out);
-  } catch (e) {
-    console.error("[cbtMentor/codes/upload-test]", e.message);
-    res.status(400).json({ error: e.message || "Failed to upload test using code" });
-  }
-});
-
-router.post("/tests/:testId/codes", requireCbtUploadApproval, async (req, res) => {
+router.get("/tests/:testId/paper", async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
     const { testId } = req.params;
     if (!isUuid(testId)) return res.status(400).json({ error: "Invalid test id" });
 
-    const testRes = await query(
-      `SELECT id, is_published, approval_status, created_by_id FROM cbt_tests WHERE id = $1`,
-      [testId]
-    );
-    if (!testRes.rows.length) return res.status(404).json({ error: "Test not found" });
-
-    const b = req.body || {};
-    let targetStudentId = "";
-    let targetEmail = "";
-    if (b.student_id) {
-      const enr = await resolveAssignedStudent(req.mentor, b.student_id);
-      if (!enr) return res.status(404).json({ error: "Assigned student not found" });
-      targetStudentId = enr.studentId;
-      targetEmail = enr.email.toLowerCase();
+    const { sids, bySid } = await getMentorAssignedStudentMap(req.mentor);
+    if (!sids.length) {
+      return res.status(403).json({ error: "This test is not assigned to any of your students." });
     }
 
-    const codeStr = b.code
-      ? String(b.code).trim().toUpperCase().replace(/[^A-Z0-9-]/g, "")
-      : generateAccessCode("MN");
-    if (codeStr.length < 4) return res.status(400).json({ error: "Access code must be at least 4 characters" });
-
-    const maxUses = Math.max(1, Number(b.max_uses || (targetStudentId ? 1 : 25)));
-    const expiresAt = b.expires_in_hours
-      ? new Date(Date.now() + Number(b.expires_in_hours) * 3600 * 1000)
-      : null;
-
-    const r = await query(
-      `INSERT INTO cbt_test_codes
-         (test_id, code, created_by_role, created_by_id, created_by_name,
-          student_id, student_email, max_uses, expires_at, note)
-       VALUES ($1, $2, 'mentor', $3, $4, $5, $6, $7, $8, $9)
-       RETURNING *`,
-      [
-        testId,
-        codeStr,
-        String(req.mentor._id),
-        String(req.mentor.name || "Mentor"),
-        targetStudentId,
-        targetEmail,
-        maxUses,
-        expiresAt,
-        String(b.note || `Issued by Mentor ${req.mentor.name}`),
-      ]
+    const accessRes = await query(
+      `SELECT t.*,
+              json_agg(DISTINCT UPPER(ta.student_id)) AS assigned_sids
+       FROM cbt_tests t
+       JOIN cbt_test_assignments ta
+         ON ta.test_id = t.id
+        AND UPPER(ta.student_id) = ANY($2::text[])
+       WHERE t.id = $1
+         AND t.is_published = TRUE
+         AND t.approval_status = 'approved'
+       GROUP BY t.id`,
+      [testId, sids]
     );
-    res.status(201).json({ code: r.rows[0] });
+
+    if (!accessRes.rows.length) {
+      return res.status(403).json({ error: "This test is not assigned to any of your students." });
+    }
+
+    const testRow = accessRes.rows[0];
+    const assignedStudents = (testRow.assigned_sids || []).map((sid) => {
+      const info = bySid.get(String(sid).toUpperCase());
+      return { student_id: sid, student_name: info?.name || sid, batch_plan: info?.plan || "" };
+    });
+
+    const [secRes, qRes] = await Promise.all([
+      query(`SELECT * FROM cbt_sections WHERE test_id = $1 ORDER BY sort_order, name`, [testId]),
+      query(
+        `SELECT tq.qno, tq.section_id,
+                COALESCE(tq.marks_correct, q.marks_correct) AS marks_correct,
+                COALESCE(tq.marks_wrong, q.marks_wrong) AS marks_wrong,
+                COALESCE(tq.partial_marking, q.partial_marking) AS partial_marking,
+                q.id, q.subject, q.chapter, q.topic, q.difficulty, q.question_type,
+                q.prompt_latex, q.prompt_image_url, q.prompt_images, q.options,
+                q.correct_answer
+         FROM cbt_test_questions tq
+         JOIN cbt_questions q ON q.id = tq.question_id
+         WHERE tq.test_id = $1
+         ORDER BY tq.qno ASC`,
+        [testId]
+      ),
+    ]);
+
+    let questions = await hydrateQuestionsWithSignedUrls(qRes.rows, { includeSolution: false });
+    if (req.query.embed === "1") {
+      questions = await attachEmbeddedDataUrls(questions);
+    }
+
+    const { assigned_sids, ...cleanTest } = testRow;
+    res.json({
+      test: cleanTest,
+      sections: secRes.rows,
+      questions,
+      assigned_students: assignedStudents,
+    });
   } catch (e) {
-    console.error("[cbtMentor/codes/create]", e.message);
-    res.status(400).json({ error: e.message || "Failed to generate test code" });
+    console.error("[cbtMentor/tests/paper]", e.message);
+    res.status(500).json({ error: "Failed to load question paper" });
   }
 });
 
@@ -686,48 +416,6 @@ router.get("/students/:studentId/attempts/:attemptId", async (req, res) => {
   } catch (e) {
     console.error("[cbtMentor/attempt/detail]", e.message);
     res.status(500).json({ error: "Failed to load attempt review" });
-  }
-});
-
-router.post("/students/:studentId/assign", async (req, res) => {
-  try {
-    const enr = await resolveAssignedStudent(req.mentor, req.params.studentId);
-    if (!enr) return res.status(404).json({ error: "Student not found" });
-
-    const { test_id, due_at = null, note = "" } = req.body || {};
-    if (!isUuid(test_id)) return res.status(400).json({ error: "Valid test_id is required" });
-
-    const testCheck = await query(
-      `SELECT id, batch_plan FROM cbt_tests WHERE id = $1 AND is_published = TRUE AND approval_status = 'approved'`,
-      [test_id]
-    );
-    if (!testCheck.rows.length) return res.status(404).json({ error: "Approved published test not found" });
-    if (!areBatchPlansCompatible(testCheck.rows[0].batch_plan, enr.plan)) {
-      return res.status(400).json({
-        error: `This test is configured for batch "${testCheck.rows[0].batch_plan}" and cannot be assigned to a student in "${enr.plan}".`,
-      });
-    }
-
-    const ins = await query(
-      `INSERT INTO cbt_test_assignments
-         (test_id, mentor_id, mentor_name, student_id, student_email, batch_plan, due_at, status, note)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'assigned', $8)
-       RETURNING *`,
-      [
-        test_id,
-        String(req.mentor._id),
-        String(req.mentor.name || "Mentor"),
-        enr.studentId,
-        enr.email.toLowerCase(),
-        enr.plan,
-        due_at ? new Date(due_at) : null,
-        String(note || "").slice(0, 1000),
-      ]
-    );
-    res.status(201).json({ assignment: ins.rows[0] });
-  } catch (e) {
-    console.error("[cbtMentor/assign]", e.message);
-    res.status(400).json({ error: "Failed to assign test" });
   }
 });
 

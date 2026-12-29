@@ -68,7 +68,6 @@ export default function ExamInstructions({
   requestingReattempt = false,
 }) {
   const [confirmed, setConfirmed] = useState(false);
-  const [accessCode, setAccessCode] = useState("");
   const [selectedTopicSub, setSelectedTopicSub] = useState("");
   const [reqReason, setReqReason] = useState("");
 
@@ -94,7 +93,6 @@ export default function ExamInstructions({
 
   const hours = Math.floor(Number(test.duration_minutes || 180) / 60);
   const mins = Number(test.duration_minutes || 180);
-  const needCode = test.require_access_code !== false && !hasActiveAttempt;
 
   const totalTopicQ = topicDistribution.reduce((s, r) => s + Number(r.questions || 0), 0);
   const totalTopicMarks = topicDistribution.reduce((s, r) => s + Number(r.marks || 0), 0);
@@ -572,35 +570,6 @@ export default function ExamInstructions({
                 <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe" }}>
                   Attempt {hasActiveAttempt ? (attemptPolicy.attempts_used || 1) : (attemptPolicy.attempts_used || 0) + 1} of {attemptPolicy.allowed_attempts || 3}
                 </span>
-                {needCode && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    <label
-                      htmlFor="cbt-access-code"
-                      style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, fontWeight: 800, color: "#0f2447" }}
-                    >
-                      <KeyRound size={16} color="#ff693d" />
-                      Enter Test Access Code (from Mentor / Admin):
-                    </label>
-                    <input
-                      id="cbt-access-code"
-                      type="text"
-                      value={accessCode}
-                      onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. MN-7K9M2X"
-                      style={{
-                        padding: "8px 12px",
-                        border: "1.5px solid #93c5fd",
-                        borderRadius: 8,
-                        fontSize: 14,
-                        fontWeight: 800,
-                        letterSpacing: "0.06em",
-                        width: 190,
-                        textTransform: "uppercase",
-                        background: "#ffffff",
-                      }}
-                    />
-                  </div>
-                )}
               </div>
 
               <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
@@ -631,8 +600,8 @@ export default function ExamInstructions({
               type="button"
               className="cbt-btn cbt-btn--coral"
               style={{ padding: "12px 26px", fontSize: 15, fontWeight: 800, borderRadius: 999 }}
-              disabled={!confirmed || starting || (needCode && !accessCode.trim())}
-              onClick={() => onStart(accessCode.trim())}
+              disabled={!confirmed || starting}
+              onClick={() => onStart("")}
             >
               {starting ? "Starting Test..." : hasActiveAttempt ? "Resume Test" : "Start Test"}
               <ArrowRight size={17} />

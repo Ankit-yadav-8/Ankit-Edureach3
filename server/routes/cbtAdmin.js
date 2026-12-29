@@ -4,6 +4,8 @@ import Enrollment from "../models/Enrollment.js";
 import Mentor from "../models/Mentor.js";
 import { query, withTransaction } from "../cbt/db.js";
 import { generateAccessCode } from "../cbt/alerts.js";
+import { areBatchPlansCompatible } from "../cbt/batches.js";
+import { planLabel } from "../utils/plans.js";
 import { evaluateAttemptSnapshot } from "../cbt/evaluator.js";
 import { predictCbtPercentileAndRank } from "../cbt/rankPredictor.js";
 import {
@@ -687,6 +689,7 @@ router.get("/tests", async (_req, res) => {
     const r = await query(
       `SELECT t.*,
               (SELECT COUNT(*)::int FROM cbt_test_questions tq WHERE tq.test_id = t.id) AS question_count,
+              (SELECT COUNT(DISTINCT UPPER(ta.student_id))::int FROM cbt_test_assignments ta WHERE ta.test_id = t.id) AS assigned_students_count,
               (SELECT COUNT(DISTINCT a.user_id)::int FROM cbt_attempts a WHERE a.test_id = t.id) AS students_attempted_count,
               (SELECT COUNT(DISTINCT a.user_id) FILTER (WHERE a.status = 'submitted')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS students_submitted_count,
               (SELECT COUNT(*) FILTER (WHERE a.status = 'submitted')::int FROM cbt_attempts a WHERE a.test_id = t.id) AS submitted_attempts_count,
@@ -750,7 +753,7 @@ router.post("/tests", async (req, res) => {
           String(b.instructions || ""),
           Boolean(b.is_published),
           Boolean(b.published_to_mentors),
-          b.require_access_code !== false,
+          false,
         ]
       );
       const t = r.rows[0];
@@ -873,7 +876,7 @@ router.get("/tests/:id", async (req, res) => {
     const { id } = req.params;
     if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
 
-    const [testRes, secRes, qRes] = await Promise.all([
+    const [testRes, secRes, qRes, assignRes] = await Promise.all([
       query(`SELECT * FROM cbt_tests WHERE id = $1`, [id]),
       query(`SELECT * FROM cbt_sections WHERE test_id = $1 ORDER BY sort_order, name`, [id]),
       query(
@@ -890,11 +893,18 @@ router.get("/tests/:id", async (req, res) => {
          ORDER BY tq.qno ASC`,
         [id]
       ),
+      query(`SELECT DISTINCT UPPER(student_id) AS student_id FROM cbt_test_assignments WHERE test_id = $1`, [id]),
     ]);
 
     if (!testRes.rows.length) return res.status(404).json({ error: "Test not found" });
     const questions = await hydrateQuestionsWithSignedUrls(qRes.rows, { includeSolution: true });
-    res.json({ test: testRes.rows[0], sections: secRes.rows, questions });
+    const assignedStudentIds = assignRes.rows.map((r) => r.student_id).filter(Boolean);
+    res.json({
+      test: { ...testRes.rows[0], assigned_students_count: assignedStudentIds.length },
+      sections: secRes.rows,
+      questions,
+      assigned_student_ids: assignedStudentIds,
+    });
   } catch (e) {
     console.error("[cbtAdmin/tests/get]", e.message);
     res.status(500).json({ error: "Failed to load test paper" });
@@ -1250,8 +1260,157 @@ router.post("/tests/:id/regrade", async (req, res) => {
   }
 });
 
+// ── Direct Admin Upload & Assign Test to Selected Students ───────────────────
+router.post("/tests/:id/assign-students", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ error: "Invalid test id" });
+
+    const requestedSids = Array.isArray(req.body?.student_ids)
+      ? [...new Set(req.body.student_ids.map((s) => String(s || "").trim().toUpperCase()).filter(Boolean))]
+      : [];
+    const sync = req.body?.sync !== false;
+    const note = String(req.body?.note || "Assigned directly by Campus Point Admin.").slice(0, 1000);
+
+    const [testRes, qCountRes] = await Promise.all([
+      query(`SELECT * FROM cbt_tests WHERE id = $1`, [id]),
+      query(`SELECT COUNT(*)::int AS cnt FROM cbt_test_questions WHERE test_id = $1`, [id]),
+    ]);
+    if (!testRes.rows.length) return res.status(404).json({ error: "Test not found" });
+    const testRow = testRes.rows[0];
+    const qCount = Number(qCountRes.rows[0]?.cnt || 0);
+    if (requestedSids.length > 0 && qCount === 0) {
+      return res.status(400).json({ error: "Add at least 1 question to this test paper before uploading to students." });
+    }
+
+    const enrollments = requestedSids.length
+      ? await Enrollment.find({
+          status: "paid",
+          studentId: { $in: requestedSids },
+        })
+          .select("studentId name email plan accessStatus createdAt")
+          .sort({ createdAt: -1 })
+          .lean()
+      : [];
+
+    const enrBySid = new Map();
+    for (const e of enrollments) {
+      const sid = String(e.studentId || "").trim().toUpperCase();
+      if (sid && !enrBySid.has(sid)) enrBySid.set(sid, e);
+    }
+
+    const validStudents = [];
+    const skippedRevoked = [];
+    const skippedBatchMismatch = [];
+
+    for (const sid of requestedSids) {
+      const enr = enrBySid.get(sid);
+      if (!enr) continue;
+      if (enr.accessStatus === "revoked") {
+        skippedRevoked.push(sid);
+        continue;
+      }
+      if (testRow.batch_plan !== "all" && !areBatchPlansCompatible(testRow.batch_plan, enr.plan)) {
+        skippedBatchMismatch.push(`${sid} (${enr.plan})`);
+        continue;
+      }
+      validStudents.push({
+        studentId: sid,
+        email: String(enr.email || "").trim().toLowerCase(),
+        plan: String(enr.plan || "").trim(),
+      });
+    }
+
+    if (requestedSids.length > 0 && validStudents.length === 0) {
+      const reasons = [];
+      if (skippedRevoked.length) reasons.push(`revoked access: ${skippedRevoked.join(", ")}`);
+      if (skippedBatchMismatch.length) reasons.push(`different batch from "${testRow.batch_plan}": ${skippedBatchMismatch.join(", ")}`);
+      return res.status(400).json({
+        error: `No eligible students selected (${reasons.join("; ") || "not found"}).`,
+      });
+    }
+
+    const validSids = validStudents.map((s) => s.studentId);
+
+    const out = await withTransaction(async (client) => {
+      // Mark test published/approved & code-free once assigned/uploaded
+      if (validStudents.length > 0) {
+        await client.query(
+          `UPDATE cbt_tests
+           SET is_published = TRUE, approval_status = 'approved', require_access_code = FALSE, updated_at = NOW()
+           WHERE id = $1`,
+          [id]
+        );
+      }
+
+      let assignedCount = 0;
+      let alreadyAssignedCount = 0;
+      for (const st of validStudents) {
+        const existing = await client.query(
+          `SELECT id FROM cbt_test_assignments WHERE test_id = $1 AND UPPER(student_id) = UPPER($2) LIMIT 1`,
+          [id, st.studentId]
+        );
+        if (!existing.rows.length) {
+          await client.query(
+            `INSERT INTO cbt_test_assignments
+               (test_id, mentor_id, mentor_name, student_id, student_email, batch_plan, status, note)
+             VALUES ($1, '', 'Admin', $2, $3, $4, 'assigned', $5)`,
+            [id, st.studentId, st.email, st.plan, note]
+          );
+          assignedCount += 1;
+        } else {
+          await client.query(
+            `UPDATE cbt_test_assignments
+             SET student_email = $2, batch_plan = $3, note = $4
+             WHERE id = $1`,
+            [existing.rows[0].id, st.email, st.plan, note]
+          );
+          alreadyAssignedCount += 1;
+        }
+      }
+
+      let removedCount = 0;
+      if (sync) {
+        const delRes = validSids.length
+          ? await client.query(
+              `DELETE FROM cbt_test_assignments
+               WHERE test_id = $1 AND status = 'assigned' AND NOT (UPPER(student_id) = ANY($2::text[]))`,
+              [id, validSids]
+            )
+          : await client.query(
+              `DELETE FROM cbt_test_assignments WHERE test_id = $1 AND status = 'assigned'`,
+              [id]
+            );
+        removedCount = delRes.rowCount || 0;
+      }
+
+      const finalAssigns = await client.query(
+        `SELECT DISTINCT UPPER(student_id) AS student_id FROM cbt_test_assignments WHERE test_id = $1`,
+        [id]
+      );
+      return {
+        assignedCount,
+        alreadyAssignedCount,
+        removedCount,
+        assigned_student_ids: finalAssigns.rows.map((r) => r.student_id).filter(Boolean),
+      };
+    });
+
+    res.json({
+      ok: true,
+      ...out,
+      skippedRevoked,
+      skippedBatchMismatch,
+    });
+  } catch (e) {
+    console.error("[cbtAdmin/tests/assign-students]", e.message);
+    res.status(400).json({ error: e.message || "Failed to assign test to students" });
+  }
+});
+
 // ── Mentor Upload Approval Management ────────────────────────────────────────
 router.get("/mentors", async (_req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
     const [mentors, enrollments] = await Promise.all([
       Mentor.find()
@@ -1263,10 +1422,21 @@ router.get("/mentors", async (_req, res) => {
         plan: { $regex: /^mentor-/ },
         studentId: { $nin: [null, ""] },
       })
-        .select("studentId name email plan createdAt")
+        .select("studentId name email plan accessStatus revokedAt createdAt")
         .sort({ createdAt: -1 })
         .lean(),
     ]);
+
+    const mentorNamesBySid = new Map();
+    for (const m of mentors) {
+      if (!m.active) continue;
+      for (const rawSid of m.students || []) {
+        const sid = String(rawSid || "").trim().toUpperCase();
+        if (!sid) continue;
+        if (!mentorNamesBySid.has(sid)) mentorNamesBySid.set(sid, []);
+        mentorNamesBySid.get(sid).push(m.name);
+      }
+    }
 
     const enrBySid = new Map();
     const allStudents = [];
@@ -1278,6 +1448,9 @@ router.get("/mentors", async (_req, res) => {
         name: e.name || sid,
         email: (e.email || "").toLowerCase(),
         plan: e.plan || "",
+        batchLabel: planLabel(e.plan),
+        accessStatus: e.accessStatus === "revoked" ? "revoked" : "active",
+        mentorNames: mentorNamesBySid.get(sid) || [],
       };
       enrBySid.set(sid, item);
       allStudents.push(item);
@@ -1294,7 +1467,7 @@ router.get("/mentors", async (_req, res) => {
           active: m.active,
           studentsCount: sids.length,
           students: sids,
-          studentsList: sids.map((sid) => enrBySid.get(sid) || { studentId: sid, name: sid, email: "", plan: "" }),
+          studentsList: sids.map((sid) => enrBySid.get(sid) || { studentId: sid, name: sid, email: "", plan: "", accessStatus: "active" }),
           cbtUploadApproved: !!m.cbtUploadApproved,
           cbtApprovedAt: m.cbtApprovedAt || null,
         };

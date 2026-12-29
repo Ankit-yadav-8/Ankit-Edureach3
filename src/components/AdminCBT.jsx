@@ -8,29 +8,28 @@ import {
   Check,
   CheckCircle2,
   ClipboardList,
-  Copy,
   Edit3,
   Image as ImageIcon,
-  KeyRound,
   Layers,
   Loader2,
   Plus,
   RefreshCw,
+  Send,
   Settings,
   ShieldCheck,
+  ShieldOff,
   SlidersHorizontal,
   Trash2,
   Upload,
   UserCheck,
+  Users,
   X,
   ZoomIn,
 } from "lucide-react";
 import {
-  apiCbtAdminApproveMentor,
   apiCbtAdminAssembleTest,
-  apiCbtAdminCodes,
+  apiCbtAdminAssignStudents,
   apiCbtAdminCreateChapter,
-  apiCbtAdminCreateCode,
   apiCbtAdminCreateQuestion,
   apiCbtAdminCreateTest,
   apiCbtAdminCreateTopic,
@@ -48,7 +47,6 @@ import {
   apiCbtAdminTaxonomy,
   apiCbtAdminTestDetail,
   apiCbtAdminTests,
-  apiCbtAdminUpdateCode,
   apiCbtAdminUpdateQuestion,
   apiCbtAdminUpdateTest,
   apiCbtAdminUploadAsset,
@@ -113,8 +111,8 @@ function emptyNewTestForm() {
     duration_minutes: 180,
     total_marks: 300,
     instructions: getDefaultExamInstructions("jee_main"),
-    require_access_code: true,
-    published_to_mentors: true,
+    require_access_code: false,
+    published_to_mentors: false,
     is_published: false,
   };
 }
@@ -469,8 +467,7 @@ export default function AdminCBT({ adminToken }) {
   const [allBankCache, setAllBankCache] = useState([]);
   const [bankCacheComplete, setBankCacheComplete] = useState(false);
   const [loadingBank, setLoadingBank] = useState(false);
-  const [mentors, setMentors] = useState([]);
-  const [codes, setCodes] = useState([]);
+  const [eligibleStudents, setEligibleStudents] = useState([]);
   const [reports, setReports] = useState([]);
   const [reportFilter, setReportFilter] = useState("open");
   const [reattemptRequests, setReattemptRequests] = useState([]);
@@ -487,7 +484,7 @@ export default function AdminCBT({ adminToken }) {
   const [newTestForm, setNewTestForm] = useState(emptyNewTestForm);
   const [showNewTestForm, setShowNewTestForm] = useState(false);
   const [selectedTestId, setSelectedTestId] = useState("");
-  const [testStep, setTestStep] = useState("paper"); // details | paper
+  const [testStep, setTestStep] = useState("paper"); // details | paper | assign
   const [testDetail, setTestDetail] = useState(null); // { test, sections, questions }
   const [sectionsDraft, setSectionsDraft] = useState([]);
   const [paperItems, setPaperItems] = useState([]); // [{ question_id, question, sectionKey, qno, marks_correct, marks_wrong }]
@@ -497,6 +494,12 @@ export default function AdminCBT({ adminToken }) {
   const [pickingNumbers, setPickingNumbers] = useState(false);
   const [zoomImage, setZoomImage] = useState(null);
 
+  // Direct Student Assignment State
+  const [assignedStudentIds, setAssignedStudentIds] = useState([]);
+  const [assignStudentSearch, setAssignStudentSearch] = useState("");
+  const [assignNote, setAssignNote] = useState("");
+  const [assigningStudents, setAssigningStudents] = useState(false);
+
   // Question Editor Modal / Form
   const [qDraft, setQDraft] = useState(null);
   const [uploadingRole, setUploadingRole] = useState("");
@@ -504,26 +507,6 @@ export default function AdminCBT({ adminToken }) {
   const [newChapName, setNewChapName] = useState("");
   const [newTopicName, setNewTopicName] = useState("");
 
-  // Mentor Code Form
-  const [codeForm, setCodeForm] = useState({
-    test_id: "",
-    mentor_id: "",
-    student_id: "",
-    code: "",
-    max_uses: 25,
-    expires_in_hours: 72,
-    note: "",
-  });
-  const [copiedCode, setCopiedCode] = useState("");
-  const [inlineCodeForm, setInlineCodeForm] = useState({
-    mentor_id: "",
-    student_id: "",
-    code: "",
-    max_uses: 25,
-    expires_in_hours: 72,
-  });
-  const [creatingInlineCode, setCreatingInlineCode] = useState(false);
-  const [creatingCode, setCreatingCode] = useState(false);
   const [extraMinByReport, setExtraMinByReport] = useState({});
   const [resolveNoteByReport, setResolveNoteByReport] = useState({});
   const [attemptsModal, setAttemptsModal] = useState({ open: false, loading: false, test: null, attempts: [] });
@@ -570,12 +553,11 @@ export default function AdminCBT({ adminToken }) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [taxRes, tRes, qRes, mRes, cRes, rRes, rrRes] = await Promise.all([
+      const [taxRes, tRes, qRes, mRes, rRes, rrRes] = await Promise.all([
         apiCbtAdminTaxonomy(adminToken),
         apiCbtAdminTests(adminToken),
         apiCbtAdminQuestions(adminToken, { limit: 500 }),
         apiCbtAdminMentors(adminToken),
-        apiCbtAdminCodes(adminToken),
         apiCbtAdminReports(adminToken, reportFilter),
         apiCbtAdminReattemptRequests(adminToken, "all"),
       ]);
@@ -590,14 +572,9 @@ export default function AdminCBT({ adminToken }) {
         setBankCacheComplete(false);
       }
       if (qRes.next_bank_qno) setNextBankQno(qRes.next_bank_qno);
-      setMentors(mRes.mentors || []);
-      setCodes(cRes.codes || []);
+      setEligibleStudents(mRes.students || []);
       setReports(rRes.reports || []);
       setReattemptRequests(rrRes.requests || []);
-
-      if (!codeForm.test_id && tRes.tests?.[0]?.id) {
-        setCodeForm((prev) => ({ ...prev, test_id: tRes.tests[0].id }));
-      }
     } catch (e) {
       notify("err", e?.message || "Failed to load CBT Admin data");
     } finally {
@@ -703,6 +680,7 @@ export default function AdminCBT({ adminToken }) {
         setTestDetail(null);
         setSectionsDraft([]);
         setPaperItems([]);
+        setAssignedStudentIds([]);
         return;
       }
       try {
@@ -716,6 +694,7 @@ export default function AdminCBT({ adminToken }) {
               }
             : d.test,
         });
+        setAssignedStudentIds(Array.isArray(d.assigned_student_ids) ? d.assigned_student_ids : []);
         if (d.sections?.length) {
           setSectionsDraft(
             d.sections.map((s) => ({
@@ -848,7 +827,6 @@ export default function AdminCBT({ adminToken }) {
       setTests((prev) => [res.test, ...prev]);
       setSelectedTestId(res.test.id);
       setTestStep("paper");
-      setCodeForm((prev) => ({ ...prev, test_id: res.test.id }));
       // Default Question Bank filter to the first selected subject so relevant questions show immediately
       if (payload.subjects[0]) {
         setBankFilter({ subject: payload.subjects[0], chapter: "", topic: "", difficulty: "", q: "" });
@@ -872,11 +850,7 @@ export default function AdminCBT({ adminToken }) {
       await apiCbtAdminDeleteTest(adminToken, t.id);
       const remainingTests = tests.filter((x) => x.id !== t.id);
       setTests(remainingTests);
-      setCodes((prev) => prev.filter((c) => c.test_id !== t.id));
       setReports((prev) => prev.filter((r) => r.test_id !== t.id));
-      if (codeForm.test_id === t.id) {
-        setCodeForm((prev) => ({ ...prev, test_id: remainingTests[0]?.id || "" }));
-      }
       if (selectedTestId === t.id) {
         setSelectedTestId("");
         setTestDetail(null);
@@ -905,8 +879,8 @@ export default function AdminCBT({ adminToken }) {
         duration_minutes: t.duration_minutes,
         total_marks: t.total_marks,
         instructions: t.instructions,
-        require_access_code: t.require_access_code,
-        published_to_mentors: Boolean(t.published_to_mentors),
+        require_access_code: false,
+        published_to_mentors: false,
         is_published: Boolean(t.is_published),
         approval_status: t.approval_status || "approved",
       });
@@ -920,27 +894,52 @@ export default function AdminCBT({ adminToken }) {
     }
   };
 
-  const handleCreateInlineTestCode = async () => {
+  const handleAssignAndUploadToStudents = async () => {
     if (!testDetail?.test?.id) return;
-    setCreatingInlineCode(true);
+    setAssigningStudents(true);
     try {
-      const res = await apiCbtAdminCreateCode(adminToken, testDetail.test.id, {
-        mentor_id: inlineCodeForm.mentor_id || "",
-        student_id: inlineCodeForm.student_id || "",
-        code: inlineCodeForm.code || undefined,
-        max_uses: Number(inlineCodeForm.max_uses || 25),
-        expires_in_hours: inlineCodeForm.expires_in_hours ? Number(inlineCodeForm.expires_in_hours) : null,
+      const testId = testDetail.test.id;
+      const res = await apiCbtAdminAssignStudents(adminToken, testId, {
+        student_ids: assignedStudentIds,
+        note: assignNote.trim() || undefined,
+        sync: true,
       });
-      setCodes((prev) => [res.code, ...prev]);
-      setInlineCodeForm((prev) => ({ ...prev, code: "", student_id: "" }));
+      const finalIds = Array.isArray(res.assigned_student_ids) ? res.assigned_student_ids : assignedStudentIds;
+      setAssignedStudentIds(finalIds);
+      setTests((prev) =>
+        prev.map((x) =>
+          x.id === testId
+            ? {
+                ...x,
+                is_published: finalIds.length > 0 ? true : x.is_published,
+                assigned_students_count: finalIds.length,
+              }
+            : x
+        )
+      );
+      setTestDetail((prev) =>
+        prev?.test
+          ? {
+              ...prev,
+              test: {
+                ...prev.test,
+                is_published: finalIds.length > 0 ? true : prev.test.is_published,
+                assigned_students_count: finalIds.length,
+              },
+            }
+          : prev
+      );
+      const skippedNotes = [];
+      if (res.skippedRevoked?.length) skippedNotes.push(`Skipped revoked: ${res.skippedRevoked.join(", ")}`);
+      if (res.skippedBatchMismatch?.length) skippedNotes.push(`Skipped other batch: ${res.skippedBatchMismatch.join(", ")}`);
       notify(
         "ok",
-        `Generated code ${res.code.code} for "${testDetail.test.title}". Share it confidentially with your approved Mentor.`
+        `Uploaded "${testDetail.test.title}" to ${finalIds.length} student dashboard(s) & synced question paper to their assigned mentor(s).${skippedNotes.length ? ` (${skippedNotes.join(" · ")})` : ""}`
       );
     } catch (err) {
-      notify("err", err?.message || "Could not generate test access code");
+      notify("err", err?.message || "Failed to upload test to selected students");
     } finally {
-      setCreatingInlineCode(false);
+      setAssigningStudents(false);
     }
   };
 
@@ -1348,65 +1347,6 @@ export default function AdminCBT({ adminToken }) {
     notify("ok", "Topic added.");
   };
 
-  // ── Codes & Mentor Approval (0ms Optimistic UI Updates) ──────────────────
-  const handleToggleMentorApproval = async (m) => {
-    const nextApproved = !m.cbtUploadApproved;
-    // Optimistic update so button & status badge respond instantaneously
-    setMentors((prev) => prev.map((x) => (x.id === m.id ? { ...x, cbtUploadApproved: nextApproved } : x)));
-    try {
-      const res = await apiCbtAdminApproveMentor(adminToken, m.id, nextApproved);
-      setMentors((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...res.mentor } : x)));
-      notify("ok", `${m.name} CBT upload permission ${res.mentor.cbtUploadApproved ? "APPROVED" : "REVOKED"}.`);
-    } catch (err) {
-      setMentors((prev) => prev.map((x) => (x.id === m.id ? { ...x, cbtUploadApproved: m.cbtUploadApproved } : x)));
-      notify("err", err?.message || "Failed to update mentor approval");
-    }
-  };
-
-  const handleToggleCodeActive = async (c) => {
-    const nextActive = !c.is_active;
-    setCodes((prev) => prev.map((x) => (x.id === c.id ? { ...x, is_active: nextActive } : x)));
-    try {
-      const res = await apiCbtAdminUpdateCode(adminToken, c.id, { is_active: nextActive });
-      if (res?.code) {
-        setCodes((prev) => prev.map((x) => (x.id === c.id ? { ...x, ...res.code } : x)));
-      }
-      notify("ok", `Code ${c.code} ${nextActive ? "activated" : "revoked"}.`);
-    } catch (err) {
-      setCodes((prev) => prev.map((x) => (x.id === c.id ? { ...x, is_active: c.is_active } : x)));
-      notify("err", err?.message || "Failed to update access code");
-    }
-  };
-
-  const handleCreateCode = async (e) => {
-    e.preventDefault();
-    if (!codeForm.test_id) return notify("err", "Select a test first");
-    setCreatingCode(true);
-    try {
-      const res = await apiCbtAdminCreateCode(adminToken, codeForm.test_id, {
-        mentor_id: codeForm.mentor_id || "",
-        student_id: codeForm.student_id || "",
-        code: codeForm.code || undefined,
-        max_uses: Number(codeForm.max_uses || 25),
-        expires_in_hours: codeForm.expires_in_hours ? Number(codeForm.expires_in_hours) : null,
-        note: codeForm.note || undefined,
-      });
-      setCodes((prev) => [res.code, ...prev]);
-      setCodeForm((prev) => ({ ...prev, code: "", student_id: "", note: "" }));
-      notify("ok", `Generated code ${res.code.code}. Give this code to the Mentor so they can upload & share it with students.`);
-    } catch (err) {
-      notify("err", err?.message || "Could not create access code");
-    } finally {
-      setCreatingCode(false);
-    }
-  };
-
-  const copyText = (txt) => {
-    navigator.clipboard?.writeText(txt).catch(() => {});
-    setCopiedCode(txt);
-    setTimeout(() => setCopiedCode(""), 2000);
-  };
-
   // ── Issue Reports ────────────────────────────────────────────────────────
   const handleResolveReport = async (rep, status) => {
     try {
@@ -1474,7 +1414,6 @@ export default function AdminCBT({ adminToken }) {
           {[
             { id: "tests", label: `Tests & Paper Builder (${tests.length})`, icon: ClipboardList },
             { id: "bank", label: `Question Bank (${questions.length})`, icon: BookOpen },
-            { id: "codes", label: `Mentor Approval & Codes (${codes.length})`, icon: KeyRound },
             { id: "reports", label: `Live Issue Reports (${reports.filter((r) => r.status === "open").length} Open)`, icon: AlertTriangle },
             {
               id: "reattempts",
@@ -1715,25 +1654,7 @@ export default function AdminCBT({ adminToken }) {
                     />
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 13, fontWeight: 600 }}>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                        <input
-                          type="checkbox"
-                          checked={Boolean(newTestForm.published_to_mentors)}
-                          onChange={(e) => setNewTestForm({ ...newTestForm, published_to_mentors: e.target.checked })}
-                        />
-                        Publish to Mentor Dashboard
-                      </label>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                        <input
-                          type="checkbox"
-                          checked={newTestForm.require_access_code}
-                          onChange={(e) => setNewTestForm({ ...newTestForm, require_access_code: e.target.checked })}
-                        />
-                        Require Specific Mentor/Student Access Code to Start
-                      </label>
-                    </div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 10 }}>
                     <div style={{ display: "flex", gap: 8 }}>
                       <button type="button" style={BTN} onClick={() => setShowNewTestForm(false)}>Cancel</button>
                       <button
@@ -1812,11 +1733,9 @@ export default function AdminCBT({ adminToken }) {
                             >
                               {t.is_published ? "LIVE STUDENTS" : "DRAFT"}
                             </span>
-                            {t.published_to_mentors && (
-                              <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#f3e8ff", color: "#7e22ce" }}>
-                                MENTOR DASHBOARD ✓
-                              </span>
-                            )}
+                            <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa" }}>
+                              Assigned: {Number(t.assigned_students_count || 0)} Student{Number(t.assigned_students_count || 0) === 1 ? "" : "s"}
+                            </span>
                             <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", textTransform: "capitalize" }}>
                               {t.category} · {String(t.exam_mode || "jee_main").toUpperCase()}
                             </span>
@@ -1860,6 +1779,16 @@ export default function AdminCBT({ adminToken }) {
                         </button>
 
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            style={{ ...BTN, background: "#ff693d", color: "#fff", borderColor: "#ff693d" }}
+                            onClick={() => {
+                              setSelectedTestId(t.id);
+                              setTestStep("assign");
+                            }}
+                          >
+                            <Send size={14} /> Upload to Students
+                          </button>
                           <button
                             type="button"
                             style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }}
@@ -2053,6 +1982,18 @@ export default function AdminCBT({ adminToken }) {
                     }}
                   >
                     <Layers size={14} /> 2. Pick &amp; Order Questions ({paperItems.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTestStep("assign")}
+                    style={{
+                      ...BTN,
+                      background: testStep === "assign" ? "#ff693d" : "#fff7ed",
+                      color: testStep === "assign" ? "#ffffff" : "#c2410c",
+                      borderColor: testStep === "assign" ? "#ff693d" : "#fed7aa",
+                    }}
+                  >
+                    <Users size={14} /> 3. Select Students &amp; Upload ({assignedStudentIds.length})
                   </button>
                   <button
                     type="button"
@@ -2288,26 +2229,10 @@ export default function AdminCBT({ adminToken }) {
                     <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                       <input
                         type="checkbox"
-                        checked={Boolean(testDetail.test.published_to_mentors)}
-                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, published_to_mentors: e.target.checked } }))}
-                      />
-                      Publish to Mentor Dashboard
-                    </label>
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                      <input
-                        type="checkbox"
                         checked={Boolean(testDetail.test.is_published)}
                         onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, is_published: e.target.checked } }))}
                       />
-                      Publish Directly to Student Dashboard
-                    </label>
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                      <input
-                        type="checkbox"
-                        checked={testDetail.test.require_access_code !== false}
-                        onChange={(e) => setTestDetail((p) => ({ ...p, test: { ...p.test, require_access_code: e.target.checked } }))}
-                      />
-                      Require Access Code to Start
+                      Publish to Assigned Students
                     </label>
                     <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
                       <span style={{ fontSize: 12, color: "#475569" }}>Test Approval:</span>
@@ -2321,139 +2246,6 @@ export default function AdminCBT({ adminToken }) {
                       </select>
                     </div>
                   </div>
-
-                  {/* Quick Inline Mentor Approval & Access Code Generator for This Test */}
-                  {(() => {
-                    const selectedMentor = mentors.find((m) => m.id === inlineCodeForm.mentor_id) || null;
-                    const testCodes = codes.filter((c) => c.test_id === testDetail.test.id);
-                    return (
-                      <div style={{ padding: 14, borderRadius: 9, background: "#f8fafc", border: "1px solid #bfdbfe", display: "flex", flexDirection: "column", gap: 12 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                          <div>
-                            <div style={{ fontWeight: 800, fontSize: 14, color: "#0f2447", display: "flex", alignItems: "center", gap: 7 }}>
-                              <KeyRound size={15} color="#1d4ed8" /> Mentor Approval &amp; Confidential Test Code Release
-                            </div>
-                            <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>
-                              Approve a mentor&apos;s upload permission and generate a test code for that mentor. The mentor picks which students receive the test and shares the code with them to start.
-                            </div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, alignItems: "end" }}>
-                          <div>
-                            <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Select Mentor</label>
-                            <select
-                              style={INPUT}
-                              value={inlineCodeForm.mentor_id}
-                              onChange={(e) => setInlineCodeForm((prev) => ({ ...prev, mentor_id: e.target.value, student_id: "" }))}
-                            >
-                              <option value="">Any Approved Mentor</option>
-                              {mentors.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.name} ({m.cbtUploadApproved ? "Approved ✓" : "Pending"})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          {selectedMentor && (
-                            <div>
-                              <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569", display: "block", marginBottom: 4 }}>
-                                Mentor Upload Permission
-                              </label>
-                              <button
-                                type="button"
-                                style={{
-                                  ...BTN,
-                                  width: "100%",
-                                  background: selectedMentor.cbtUploadApproved ? "#dcfce7" : "#15803d",
-                                  color: selectedMentor.cbtUploadApproved ? "#15803d" : "#ffffff",
-                                  borderColor: selectedMentor.cbtUploadApproved ? "#86efac" : "#15803d",
-                                }}
-                                onClick={() => handleToggleMentorApproval(selectedMentor)}
-                              >
-                                <UserCheck size={14} />
-                                {selectedMentor.cbtUploadApproved ? "Approved (Click to Revoke)" : "Give Mentor Approval"}
-                              </button>
-                            </div>
-                          )}
-
-                          <div>
-                            <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Custom Code (Optional)</label>
-                            <input
-                              style={INPUT}
-                              placeholder="Auto e.g. MN-XXXXXX"
-                              value={inlineCodeForm.code}
-                              onChange={(e) => setInlineCodeForm((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))}
-                            />
-                          </div>
-
-                          <div>
-                            <label style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>Max Uses</label>
-                            <input
-                              type="number"
-                              min={1}
-                              style={INPUT}
-                              value={inlineCodeForm.max_uses}
-                              onChange={(e) => setInlineCodeForm((prev) => ({ ...prev, max_uses: Number(e.target.value) }))}
-                            />
-                          </div>
-
-                          <div>
-                            <button
-                              type="button"
-                              style={{ ...BTN, width: "100%", background: "#1d4ed8", color: "#ffffff", borderColor: "#1d4ed8", padding: "9px 12px" }}
-                              disabled={creatingInlineCode}
-                              onClick={handleCreateInlineTestCode}
-                            >
-                              <KeyRound size={14} /> {creatingInlineCode ? "Generating..." : "Generate Test Code"}
-                            </button>
-                          </div>
-                        </div>
-
-                        {testCodes.length > 0 && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                            {testCodes.map((c) => (
-                              <div
-                                key={c.id}
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 8,
-                                  padding: "6px 10px",
-                                  borderRadius: 8,
-                                  background: "#ffffff",
-                                  border: "1px solid #cbd5e1",
-                                  fontSize: 12,
-                                }}
-                              >
-                                <strong style={{ fontFamily: "monospace", fontSize: 13, color: "#0f2447" }}>{c.code}</strong>
-                                <span style={{ color: "#64748b" }}>
-                                  {c.mentor_name || "Any"} · {c.used_count}/{c.max_uses}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => copyText(c.code)}
-                                  style={{ border: "none", background: "none", cursor: "pointer", color: "#2563eb", padding: 0, display: "inline-flex", alignItems: "center", gap: 3, fontWeight: 700 }}
-                                  title="Copy confidential code"
-                                >
-                                  {copiedCode === c.code ? <Check size={13} /> : <Copy size={13} />}
-                                  <span>{copiedCode === c.code ? "Copied" : "Copy"}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleCodeActive(c)}
-                                  style={{ border: "none", background: "none", cursor: "pointer", color: c.is_active ? "#15803d" : "#dc2626", fontWeight: 700, padding: 0 }}
-                                >
-                                  {c.is_active ? "Active" : "Revoked"}
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
                 </div>
               )}
 
@@ -2693,6 +2485,192 @@ export default function AdminCBT({ adminToken }) {
                   </div>
                 </div>
               )}
+
+              {/* STEP 3: DIRECT ADMIN STUDENT SELECTION & TEST UPLOAD (NO CODES) */}
+              {testStep === "assign" && (() => {
+                const testBatchRaw = String(testDetail.test.batch_plan || "").toLowerCase();
+                const testCanon = testBatchRaw.replace(/-(6m|intl|call)$/, "");
+                const isBatchMatch = (stPlan) => {
+                  if (!testCanon || testCanon === "all") return true;
+                  return String(stPlan || "").toLowerCase().replace(/-(6m|intl|call)$/, "") === testCanon;
+                };
+                const q = assignStudentSearch.trim().toLowerCase();
+                const filteredStudents = eligibleStudents.filter((st) => {
+                  if (!q) return true;
+                  return `${st.name} ${st.studentId} ${st.email} ${st.batchLabel || st.plan || ""} ${(st.mentorNames || []).join(" ")}`
+                    .toLowerCase()
+                    .includes(q);
+                });
+                const matchingActiveIds = eligibleStudents
+                  .filter((st) => st.accessStatus !== "revoked" && isBatchMatch(st.plan))
+                  .map((st) => st.studentId);
+                const allActiveIds = eligibleStudents
+                  .filter((st) => st.accessStatus !== "revoked")
+                  .map((st) => st.studentId);
+
+                return (
+                  <div style={{ ...CARD, display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 15.5, color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
+                          <Send size={16} color="#ff693d" /> Upload &amp; Assign Test Directly to Students
+                        </div>
+                        <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 3 }}>
+                          Select the students who should attend <strong>{testDetail.test.title}</strong>. No access code is required; once uploaded, assigned students see it immediately and their assigned mentors receive the Question Paper PDF automatically.
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {matchingActiveIds.length > 0 && (
+                          <button
+                            type="button"
+                            style={{ ...BTN, padding: "5px 10px", fontSize: 12, background: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }}
+                            onClick={() => setAssignedStudentIds(matchingActiveIds)}
+                          >
+                            Select Test Batch ({matchingActiveIds.length})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          style={{ ...BTN, padding: "5px 10px", fontSize: 12 }}
+                          onClick={() => setAssignedStudentIds(allActiveIds)}
+                        >
+                          Select All Active ({allActiveIds.length})
+                        </button>
+                        <button
+                          type="button"
+                          style={{ ...BTN, padding: "5px 10px", fontSize: 12 }}
+                          onClick={() => setAssignedStudentIds([])}
+                        >
+                          Clear ({assignedStudentIds.length})
+                        </button>
+                      </div>
+                    </div>
+
+                    {paperItems.length === 0 && (
+                      <div style={{ padding: "10px 14px", borderRadius: 8, background: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", fontSize: 12.5, fontWeight: 600 }}>
+                        This test has 0 questions yet. Switch to <strong>2. Pick &amp; Order Questions</strong> and save the paper before uploading to students.
+                      </div>
+                    )}
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                      <input
+                        style={INPUT}
+                        placeholder="Search student by name, CP ID, email, batch, or mentor..."
+                        value={assignStudentSearch}
+                        onChange={(e) => setAssignStudentSearch(e.target.value)}
+                      />
+                      <input
+                        style={INPUT}
+                        placeholder="Optional note/instructions for students..."
+                        value={assignNote}
+                        onChange={(e) => setAssignNote(e.target.value)}
+                      />
+                    </div>
+
+                    {filteredStudents.length === 0 ? (
+                      <div style={{ padding: 24, textAlign: "center", color: "#64748b", fontSize: 13, border: "1px dashed #cbd5e1", borderRadius: 8 }}>
+                        No enrolled students match your filter.
+                      </div>
+                    ) : (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 8, maxHeight: 420, overflowY: "auto", padding: 2 }}>
+                        {filteredStudents.map((st) => {
+                          const isRevoked = st.accessStatus === "revoked";
+                          const batchOk = isBatchMatch(st.plan);
+                          const checked = assignedStudentIds.includes(st.studentId);
+                          const disabled = isRevoked || !batchOk;
+                          return (
+                            <label
+                              key={st.studentId}
+                              title={
+                                isRevoked
+                                  ? "Revoked student cannot be assigned"
+                                  : !batchOk
+                                    ? `Different batch (${st.batchLabel || st.plan}) from test batch (${testDetail.test.batch_plan})`
+                                    : `Assign ${st.name}`
+                              }
+                              style={{
+                                display: "flex",
+                                alignItems: "flex-start",
+                                gap: 9,
+                                padding: "10px 12px",
+                                borderRadius: 9,
+                                border: `1.5px solid ${isRevoked ? "#fecaca" : checked ? "#ff693d" : "#e2e8f0"}`,
+                                background: isRevoked ? "#fffafa" : checked ? "#fff7ed" : "#ffffff",
+                                opacity: disabled && !checked ? 0.65 : 1,
+                                cursor: disabled ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={disabled}
+                                style={{ marginTop: 2 }}
+                                onChange={() => {
+                                  if (disabled) return;
+                                  setAssignedStudentIds((prev) =>
+                                    prev.includes(st.studentId)
+                                      ? prev.filter((x) => x !== st.studentId)
+                                      : [...prev, st.studentId]
+                                  );
+                                }}
+                              />
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                  <strong style={{ fontSize: 13, color: "#0f172a" }}>{st.name}</strong>
+                                  <span style={{ fontSize: 11, fontFamily: "monospace", color: "#475569", background: "#f1f5f9", padding: "1px 6px", borderRadius: 5 }}>
+                                    {st.studentId}
+                                  </span>
+                                  {isRevoked ? (
+                                    <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10, fontWeight: 800, color: "#b91c1c", background: "#fee2e2", padding: "1px 6px", borderRadius: 999 }}>
+                                      <ShieldOff size={10} /> Revoked
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontSize: 10, fontWeight: 800, color: "#15803d", background: "#dcfce7", padding: "1px 6px", borderRadius: 999 }}>
+                                      Active
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 3 }}>
+                                  {st.batchLabel || st.plan}
+                                  {st.mentorNames?.length ? ` · Mentor: ${st.mentorNames.join(", ")}` : " · Unassigned mentor"}
+                                </div>
+                                {!batchOk && !isRevoked && (
+                                  <div style={{ fontSize: 10.5, color: "#b45309", fontWeight: 600, marginTop: 2 }}>
+                                    Different batch from test ({testDetail.test.batch_plan})
+                                  </div>
+                                )}
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, paddingTop: 10, borderTop: "1px solid #e2e8f0" }}>
+                      <span style={{ fontSize: 12.5, color: "#475569", fontWeight: 600 }}>
+                        {assignedStudentIds.length} student{assignedStudentIds.length === 1 ? "" : "s"} selected
+                      </span>
+                      <button
+                        type="button"
+                        disabled={assigningStudents || (assignedStudentIds.length > 0 && paperItems.length === 0)}
+                        onClick={handleAssignAndUploadToStudents}
+                        style={{
+                          ...BTN,
+                          background: "#ff693d",
+                          color: "#ffffff",
+                          borderColor: "#ff693d",
+                          padding: "10px 18px",
+                          fontWeight: 700,
+                          opacity: assigningStudents || (assignedStudentIds.length > 0 && paperItems.length === 0) ? 0.6 : 1,
+                        }}
+                      >
+                        {assigningStudents ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+                        {assigningStudents ? "Uploading Test..." : "Upload Test to Selected Students"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
         </div>
@@ -3035,155 +3013,7 @@ export default function AdminCBT({ adminToken }) {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════
-          TAB 3: MENTOR APPROVAL & SPECIFIC MENTOR/STUDENT ACCESS CODES
-         ══════════════════════════════════════════════════════════════════ */}
-      {subTab === "codes" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={CARD}>
-            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 10, display: "flex", alignItems: "center", gap: 8 }}>
-              <UserCheck size={17} color="#1d4ed8" /> Step 1: Approve Mentors to Upload &amp; Release Tests
-            </div>
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead>
-                  <tr style={{ background: "#f8fafc", textAlign: "left" }}>
-                    <th style={{ padding: 9 }}>Mentor</th>
-                    <th style={{ padding: 9 }}>Email / College</th>
-                    <th style={{ padding: 9 }}>Assigned Students</th>
-                    <th style={{ padding: 9 }}>CBT Upload Permission</th>
-                    <th style={{ padding: 9 }}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {mentors.map((m) => (
-                    <tr key={m.id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                      <td style={{ padding: 9, fontWeight: 700 }}>{m.name}</td>
-                      <td style={{ padding: 9, color: "#475569" }}>{m.email} {m.college ? `(${m.college})` : ""}</td>
-                      <td style={{ padding: 9 }}>{m.studentsCount} students</td>
-                      <td style={{ padding: 9 }}>
-                        <span style={{ padding: "3px 8px", borderRadius: 4, fontSize: 11.5, fontWeight: 700, background: m.cbtUploadApproved ? "#dcfce7" : "#fef3c7", color: m.cbtUploadApproved ? "#15803d" : "#92400e" }}>
-                          {m.cbtUploadApproved ? "APPROVED" : "PENDING APPROVAL"}
-                        </span>
-                      </td>
-                      <td style={{ padding: 9 }}>
-                        <button
-                          type="button"
-                          style={{
-                            ...BTN,
-                            background: m.cbtUploadApproved ? "#fff" : "#15803d",
-                            color: m.cbtUploadApproved ? "#dc2626" : "#fff",
-                            borderColor: m.cbtUploadApproved ? "#fecaca" : "#15803d",
-                          }}
-                          onClick={() => handleToggleMentorApproval(m)}
-                        >
-                          {m.cbtUploadApproved ? "Revoke Permission" : "Approve Mentor"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Step 2: Generate Specific Code for Mentor (Mentor uploads -> shares SAME code with student) */}
-          <form onSubmit={handleCreateCode} style={CARD}>
-            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>
-              Step 2: Generate Specific Mentor / Student Test Code
-            </div>
-            <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "#64748b" }}>
-              Give this code to the approved Mentor. The Mentor enters it in their dashboard to upload the test to their students, and gives the same code to students to unlock the exam.
-            </p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 11.5, fontWeight: 700 }}>Test *</label>
-                <select required style={INPUT} value={codeForm.test_id} onChange={(e) => setCodeForm({ ...codeForm, test_id: e.target.value })}>
-                  <option value="">Select test...</option>
-                  {tests.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={{ fontSize: 11.5, fontWeight: 700 }}>Assign to Mentor</label>
-                <select style={INPUT} value={codeForm.mentor_id} onChange={(e) => setCodeForm({ ...codeForm, mentor_id: e.target.value, student_id: "" })}>
-                  <option value="">Any Approved Mentor</option>
-                  {mentors.map((m) => <option key={m.id} value={m.id}>{m.name} {m.cbtUploadApproved ? "✓" : "(Unapproved)"}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={{ fontSize: 11.5, fontWeight: 700 }}>Custom Code (Optional)</label>
-                <input style={INPUT} placeholder="Auto e.g. MN-XXXXXX" value={codeForm.code} onChange={(e) => setCodeForm({ ...codeForm, code: e.target.value.toUpperCase() })} />
-              </div>
-              <div>
-                <label style={{ fontSize: 11.5, fontWeight: 700 }}>Max Student Uses</label>
-                <input type="number" min={1} style={INPUT} value={codeForm.max_uses} onChange={(e) => setCodeForm({ ...codeForm, max_uses: Number(e.target.value) })} />
-              </div>
-              <div>
-                <label style={{ fontSize: 11.5, fontWeight: 700 }}>Expires (Hours)</label>
-                <input type="number" min={1} style={INPUT} value={codeForm.expires_in_hours} onChange={(e) => setCodeForm({ ...codeForm, expires_in_hours: e.target.value })} />
-              </div>
-            </div>
-            <div style={{ marginTop: 12, display: "flex", justifyContent: "flex-end" }}>
-              <button type="submit" style={{ ...BTN, background: "#1d4ed8", color: "#fff", borderColor: "#1d4ed8" }} disabled={creatingCode}>
-                {creatingCode ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
-                {creatingCode ? "Generating..." : "Generate Test Access Code"}
-              </button>
-            </div>
-          </form>
-
-          {/* Issued Codes Table */}
-          <div style={CARD}>
-            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 10 }}>All Issued Test Access Codes</div>
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
-                <thead>
-                  <tr style={{ background: "#f8fafc", textAlign: "left" }}>
-                    <th style={{ padding: 9 }}>Code</th>
-                    <th style={{ padding: 9 }}>Test</th>
-                    <th style={{ padding: 9 }}>Mentor</th>
-                    <th style={{ padding: 9 }}>Mentor Uploaded?</th>
-                    <th style={{ padding: 9 }}>Student Uses</th>
-                    <th style={{ padding: 9 }}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {codes.map((c) => (
-                    <tr key={c.id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                      <td style={{ padding: 9, fontWeight: 800, fontFamily: "monospace", fontSize: 13.5 }}>
-                        {c.code}{" "}
-                        <button type="button" onClick={() => copyText(c.code)} style={{ border: "none", background: "none", cursor: "pointer", color: "#2563eb" }} title="Copy code">
-                          {copiedCode === c.code ? <Check size={13} /> : <Copy size={13} />}
-                        </button>
-                      </td>
-                      <td style={{ padding: 9 }}>{c.test_title}</td>
-                      <td style={{ padding: 9 }}>{c.mentor_name || (c.created_by_role === "mentor" ? c.created_by_name : "Any")}</td>
-                      <td style={{ padding: 9 }}>
-                        {c.mentor_uploaded_at ? (
-                          <span style={{ color: "#15803d", fontWeight: 700 }}>Uploaded ✓</span>
-                        ) : (
-                          <span style={{ color: "#64748b" }}>Awaiting mentor upload</span>
-                        )}
-                      </td>
-                      <td style={{ padding: 9 }}>{c.used_count} / {c.max_uses} {c.student_id ? `(${c.student_id})` : ""}</td>
-                      <td style={{ padding: 9 }}>
-                        <button
-                          type="button"
-                          style={{ ...BTN, padding: "4px 9px", fontSize: 11.5 }}
-                          onClick={() => handleToggleCodeActive(c)}
-                        >
-                          {c.is_active ? "Active (Revoke)" : "Revoked (Activate)"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ══════════════════════════════════════════════════════════════════
-          TAB 4: LIVE ISSUE REPORTS INBOX (Fix Question + Extra Time)
+          TAB 3: LIVE ISSUE REPORTS INBOX (Fix Question + Extra Time)
          ══════════════════════════════════════════════════════════════════ */}
       {subTab === "reports" && (
         <div style={CARD}>

@@ -298,6 +298,8 @@ export const apiCbtAdminDeleteTest = (adminToken, id) =>
   adminReq(`/api/cbt/admin/tests/${id}`, adminToken, { method: "DELETE" });
 export const apiCbtAdminAssembleTest = (adminToken, id, body) =>
   adminReq(`/api/cbt/admin/tests/${id}/questions`, adminToken, { method: "PUT", body });
+export const apiCbtAdminAssignStudents = (adminToken, id, body) =>
+  adminReq(`/api/cbt/admin/tests/${id}/assign-students`, adminToken, { method: "POST", body });
 export const apiCbtAdminRegradeTest = (adminToken, id) =>
   adminReq(`/api/cbt/admin/tests/${id}/regrade`, adminToken, { method: "POST", body: {} });
 
@@ -329,6 +331,8 @@ export const apiCbtAdminResolveReattemptRequest = (adminToken, requestId, body) 
 // ── CBT Mentor Portal APIs ───────────────────────────────────────────────────
 export const apiCbtMentorStatus = (token) => req("/api/cbt/mentor/status", { token });
 export const apiCbtMentorTests = (token) => req("/api/cbt/mentor/tests", { token });
+export const apiCbtMentorTestPaper = (token, testId, embed = false) =>
+  req(`/api/cbt/mentor/tests/${encodeURIComponent(testId)}/paper${embed ? "?embed=1" : ""}`, { token });
 export const apiCbtMentorCodes = (token) => req("/api/cbt/mentor/codes", { token });
 export const apiCbtMentorUploadTestWithCode = (token, body) =>
   req("/api/cbt/mentor/codes/upload-test", { method: "POST", body, token });
