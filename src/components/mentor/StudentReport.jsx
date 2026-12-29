@@ -1,10 +1,10 @@
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Flame, Clock, ClipboardList, Layers, TrendingUp, TrendingDown,
   ChevronLeft, ChevronRight, AlertTriangle, CheckCircle2, Eye,
-  Plus, Trash2, Save, Loader2, Pencil, Lock, History, UserCheck,
+  Pencil, History, UserCheck,
   Target, Award, Zap, BarChart2, BookOpen, Percent, Search,
   Mail, X, ExternalLink,
 } from "lucide-react";
@@ -777,206 +777,198 @@ function Backlog({ backlog }) {
   );
 }
 
-/* ── Section 4 - the tasks the mentor assigns this student ─────────────────────
-   Editable: add, rename, remove and save. Saving replaces the whole list, which
-   is exactly what the student then sees as their mandatory "From your mentor"
-   fix-list. A local draft is kept until Save so edits never half-apply.
+/* ── Section 4 - completed tasks visible to mentors (read-only) ────────────────
+   Pulls from both the student's live progress blob (`fixDone` for mentor-
+   assigned weekly fix-list completions + `weeklyTasks` where `done === true`)
+   and any `completed` flags on the mentor-assigned task records. Earlier weeks
+   from `fixDone` remain preserved in the completion record below. */
+function CompletedTasks({ tasks, fixDoneThisWeek, curWeek, history, studentTasks }) {
+  const assignedList = Array.isArray(tasks) ? tasks : [];
+  const doneTextsThisWeek = Array.isArray(fixDoneThisWeek) ? fixDoneThisWeek : [];
+  const doneSet = new Set(doneTextsThisWeek.map((x) => String(x || "").trim()).filter(Boolean));
 
-   Completion is authoritative from the student: a task the student has ticked
-   THIS week (completedTexts) shows as done and is LOCKED - the mentor can't
-   rename or remove it, so a finished task can't be quietly changed underneath
-   them. `history` is the record of what was completed in earlier weeks, kept
-   here even though the student's own view resets each week. `studentTasks` is
-   the extra work the student set for themselves. */
-function Tasks({ tasks, onSave, completedTexts, history, studentTasks }) {
-  const done = completedTexts || new Set();
-  const serverText = (tasks || []).map((t) => t.text).join("\n");
-  const [draft, setDraft] = useState(() => (tasks || []).map((t, i) => ({ id: t.id || `mt-${i}`, text: t.text })));
-  const [newTask, setNewTask] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState({ type: "", text: "" });
-
-  // Re-seed when the mentor switches to a different student (or the saved list
-  // changes), unless the mentor has an unsaved draft in progress.
-  useEffect(() => {
-    setDraft((tasks || []).map((t, i) => ({ id: t.id || `mt-${i}`, text: t.text })));
-    setMsg({ type: "", text: "" });
-    setNewTask("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverText]);
-
-  const dirty = draft.map((t) => t.text.trim()).filter(Boolean).join("\n") !== serverText;
-  const doneCount = draft.filter((t) => done.has(t.text)).length;
-
-  const save = async (listToSave) => {
-    if (!onSave) return;
-    setBusy(true); setMsg({ type: "", text: "" });
-    try {
-      const texts = (listToSave || draft).map((t) => t.text.trim()).filter(Boolean);
-      await onSave(texts);
-      setMsg({ type: "ok", text: texts.length ? `Assigned ${texts.length} task${texts.length === 1 ? "" : "s"}.` : "Cleared this student's task list." });
-      setTimeout(() => setMsg({ type: "", text: "" }), 3000);
-    } catch (e) {
-      setMsg({ type: "err", text: e.message || "Could not save. Try again." });
-    } finally { setBusy(false); }
-  };
-
-  const add = async (e) => {
-    e?.preventDefault();
-    const text = newTask.trim();
+  const completedMentorTasks = [];
+  const seenMentor = new Set();
+  assignedList.forEach((t, idx) => {
+    const text = String(t?.text || "").trim();
     if (!text) return;
-    const newDraft = [...draft, { id: `mt-${Date.now()}`, text }];
-    setDraft(newDraft);
-    setNewTask("");
-    await save(newDraft);
-  };
-  // Edits/removes are refused for a completed task - the student already finished it.
-  const edit = (id, text) => setDraft((p) => p.map((t) => (t.id === id && !done.has(t.text) ? { ...t, text } : t)));
-  const remove = async (id) => {
-    const newDraft = draft.filter((t) => t.id !== id || done.has(t.text));
-    setDraft(newDraft);
-    await save(newDraft);
-  };
+    if (doneSet.has(text) || t.completed) {
+      seenMentor.add(text);
+      completedMentorTasks.push({ id: t.id || `mt-${idx}`, text, completedAt: t.completedAt || null });
+    }
+  });
+  doneTextsThisWeek.forEach((raw, idx) => {
+    const text = String(raw || "").trim();
+    if (text && !seenMentor.has(text)) {
+      seenMentor.add(text);
+      completedMentorTasks.push({ id: `fd-${idx}`, text, completedAt: null });
+    }
+  });
 
-  const inputStyle = {
-    flex: 1, minWidth: 0, padding: "10px 12px", borderRadius: 9, fontSize: 13,
-    border: "1px solid var(--line)", background: "#fff", color: "var(--navy)",
-    outline: "none", fontFamily: "inherit",
-  };
+  const pendingCount = assignedList.filter((t) => {
+    const text = String(t?.text || "").trim();
+    return text && !doneSet.has(text) && !t.completed;
+  }).length;
+
+  const allStudentTasks = Array.isArray(studentTasks) ? studentTasks.filter((t) => t && String(t.text || "").trim()) : [];
+  const completedStudentTasks = allStudentTasks.filter((t) => t.done);
+
+  const pastWeeks = Array.isArray(history) ? history : [];
+  const pastTotal = pastWeeks.reduce((sum, w) => sum + (Array.isArray(w.tasks) ? w.tasks.length : 0), 0);
+  const totalCompletedAll = completedMentorTasks.length + completedStudentTasks.length + pastTotal;
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", margin: "0 0 12px" }}>
-        <p style={{ fontSize: 12, color: "var(--muted)", margin: 0, lineHeight: 1.55, flex: 1, minWidth: 200 }}>
-          Set the tasks this student must work through. They appear in their dashboard under
-          <strong style={{ color: "var(--navy)" }}> “From your mentor”</strong> and roll into the weekly parent report.
-        </p>
-        {draft.length > 0 && (
-          <span style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 800, color: "#16a34a", background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 50, padding: "4px 11px" }}>
-            <CheckCircle2 size={12} /> {doneCount}/{draft.length} done this week
-          </span>
-        )}
+      <div className="mentor-stats" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: 18 }}>
+        <Stat
+          icon={CheckCircle2}
+          label="Mentor tasks done"
+          value={assignedList.length ? `${completedMentorTasks.length}/${assignedList.length}` : String(completedMentorTasks.length)}
+          sub={pendingCount ? `${pendingCount} pending this week` : (assignedList.length ? "All assigned done" : `Week ${curWeek}`)}
+          tone="#16a34a"
+        />
+        <Stat
+          icon={UserCheck}
+          label="Self-tasks done"
+          value={allStudentTasks.length ? `${completedStudentTasks.length}/${allStudentTasks.length}` : "0"}
+          sub="Added & completed by student"
+          tone="#6366f1"
+        />
+        <Stat
+          icon={History}
+          label="Earlier weeks"
+          value={pastTotal}
+          sub={pastWeeks.length ? `Across ${pastWeeks.length} past week${pastWeeks.length === 1 ? "" : "s"}` : "No archived weeks yet"}
+          tone={ACCENT}
+        />
       </div>
 
-      {/* add a task */}
-      <form onSubmit={add} style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-        <input
-          value={newTask}
-          onChange={(e) => setNewTask(e.target.value)}
-          placeholder="Add a task - e.g. Finish Rotational Motion PYQs"
-          style={inputStyle}
-          onFocus={(e) => { e.target.style.borderColor = ACCENT; }}
-          onBlur={(e) => { e.target.style.borderColor = "var(--line)"; }}
-        />
-        <button type="submit" disabled={!newTask.trim()}
-          style={{
-            display: "inline-flex", alignItems: "center", gap: 6, border: "none", borderRadius: 9,
-            padding: "0 16px", height: 40, fontFamily: SORA, fontWeight: 700, fontSize: 13,
-            background: newTask.trim() ? ACCENT : `${ACCENT}66`, color: "#fff",
-            cursor: newTask.trim() ? "pointer" : "not-allowed", flexShrink: 0,
-          }}>
-          <Plus size={15} /> Add
-        </button>
-      </form>
-
-      {/* the draft list */}
-      {draft.length ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
-          {draft.map((t, i) => {
-            const isDone = done.has(t.text);
-            return (
-              <div key={t.id} style={{
-                display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 12px",
-                background: isDone ? "#f0fdf4" : "var(--sky)",
-                border: `1px solid ${isDone ? "#bbf7d0" : "var(--line)"}`, borderRadius: 11,
-              }}>
-                <span style={{
-                  width: 20, height: 20, borderRadius: 6, flexShrink: 0, display: "grid", placeItems: "center",
-                  fontSize: 10, fontWeight: 800,
-                  background: isDone ? "#16a34a" : `${ACCENT}18`, color: isDone ? "#fff" : ACCENT,
-                }}>{isDone ? <CheckCircle2 size={13} /> : i + 1}</span>
-                <input value={t.text} onChange={(e) => edit(t.id, e.target.value)} onBlur={() => dirty && save()} readOnly={isDone}
-                  title={isDone ? "Completed by the student - locked" : undefined}
-                  style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 13,
-                    color: isDone ? "#15803d" : "var(--navy)", fontFamily: "inherit", cursor: isDone ? "default" : "text" }} />
-                {isDone ? (
-                  <span title="Completed - locked" aria-label="Completed and locked"
-                    style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, fontSize: 10.5, fontWeight: 800, color: "#16a34a", background: "#dcfce7", border: "1px solid #86efac", borderRadius: 50, padding: "4px 9px" }}>
-                    <Lock size={11} /> Done
-                  </span>
-                ) : (
-                  <button onClick={() => remove(t.id)} title="Remove" aria-label="Remove task"
-                    style={{ width: 30, height: 30, borderRadius: 8, border: "1px solid #fee2e2", background: "#fff5f5", color: "#ef4444", display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
-                    <Trash2 size={13} />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+      {totalCompletedAll === 0 ? (
+        <Empty>
+          No completed tasks yet. Once this student marks mentor-assigned or personal tasks as done, they will appear here.
+        </Empty>
       ) : (
-        <div style={{ padding: "22px 16px", textAlign: "center", color: "var(--muted)", fontSize: 12.5, marginBottom: 16 }}>
-          No tasks set yet - add the first one above.
-        </div>
-      )}
-
-      {msg.text && (
-        <div style={{
-          borderRadius: 9, padding: "9px 12px", marginBottom: 14, fontSize: 12.5, fontWeight: 600, lineHeight: 1.5,
-          background: msg.type === "ok" ? "#f0fdf4" : "#fef2f2",
-          border: `1px solid ${msg.type === "ok" ? "#86efac" : "#fecaca"}`,
-          color: msg.type === "ok" ? "#166534" : "#b91c1c",
-        }}>
-          {msg.text}
-        </div>
-      )}
-
-      {/* student's own tasks - extra work they set themselves (read-only) */}
-      {Array.isArray(studentTasks) && studentTasks.length > 0 && (
-        <div style={{ marginTop: 24, paddingTop: 18, borderTop: "1px solid var(--line)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 10 }}>
-            <UserCheck size={14} color="#6366f1" />
-            <span style={{ fontFamily: SORA, fontWeight: 800, fontSize: 13, color: "var(--navy)" }}>Extra work the student set themselves</span>
-            <span style={{ fontSize: 10.5, fontWeight: 800, color: "#6366f1", background: "#eef2ff", border: "1px solid #c7d2fe", borderRadius: 50, padding: "2px 8px" }}>
-              {studentTasks.filter((t) => t.done).length}/{studentTasks.length}
-            </span>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-            {studentTasks.map((t, i) => (
-              <div key={t.id || i} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 11px", background: "var(--sky)", border: "1px solid var(--line)", borderRadius: 10 }}>
-                <span style={{ width: 16, height: 16, borderRadius: 5, flexShrink: 0, display: "grid", placeItems: "center",
-                  background: t.done ? "#16a34a" : "#fff", border: `1.5px solid ${t.done ? "#16a34a" : "#cbd5e1"}` }}>
-                  {t.done && <CheckCircle2 size={11} color="#fff" />}
+        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+          {/* Completed mentor-assigned tasks this week */}
+          <div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <CheckCircle2 size={14} color="#16a34a" />
+                <span style={{ fontFamily: SORA, fontWeight: 800, fontSize: 13, color: "var(--navy)" }}>
+                  Completed mentor-assigned tasks
                 </span>
-                <span style={{ fontSize: 12.5, color: t.done ? "#15803d" : "var(--navy)", textDecoration: t.done ? "line-through" : "none", lineHeight: 1.45 }}>{t.text}</span>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--muted)" }}>· {curWeek}</span>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+              <span style={{ fontSize: 10.5, fontWeight: 800, color: "#16a34a", background: "#dcfce7", border: "1px solid #86efac", borderRadius: 50, padding: "2px 9px" }}>
+                {completedMentorTasks.length} completed
+              </span>
+            </div>
 
-      {/* completion record - kept even after the student's weekly reset */}
-      {Array.isArray(history) && history.length > 0 && (
-        <div style={{ marginTop: 24, paddingTop: 18, borderTop: "1px solid var(--line)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 10 }}>
-            <History size={14} color="var(--muted)" />
-            <span style={{ fontFamily: SORA, fontWeight: 800, fontSize: 13, color: "var(--navy)" }}>Completion record</span>
-            <span style={{ fontSize: 11, color: "var(--muted)" }}>· earlier weeks (kept for you)</span>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {history.map(({ week, tasks: wkTasks }) => (
-              <div key={week}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 6 }}>{week}</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {wkTasks.map((tx, j) => (
-                    <span key={j} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600, color: "#15803d", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8, padding: "4px 9px" }}>
-                      <CheckCircle2 size={11} /> {tx}
+            {completedMentorTasks.length ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                {completedMentorTasks.map((t, idx) => (
+                  <div
+                    key={t.id || idx}
+                    style={{
+                      display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
+                      background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 11,
+                    }}
+                  >
+                    <span style={{
+                      width: 20, height: 20, borderRadius: 6, flexShrink: 0, display: "grid", placeItems: "center",
+                      background: "#16a34a", color: "#fff",
+                    }}>
+                      <CheckCircle2 size={13} />
                     </span>
-                  ))}
-                </div>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: "#15803d", lineHeight: 1.45 }}>
+                      {t.text}
+                    </span>
+                    <span style={{
+                      flexShrink: 0, fontSize: 10, fontWeight: 800, color: "#16a34a",
+                      background: "#dcfce7", border: "1px solid #86efac", borderRadius: 50, padding: "3px 9px",
+                    }}>
+                      Completed
+                    </span>
+                  </div>
+                ))}
               </div>
-            ))}
+            ) : (
+              <div style={{
+                padding: "14px 16px", borderRadius: 11, background: "var(--sky)", border: "1px solid var(--line)",
+                fontSize: 12, color: "var(--muted)",
+              }}>
+                No mentor-assigned tasks marked completed for {curWeek} yet.
+              </div>
+            )}
           </div>
+
+          {/* Completed student self-tasks */}
+          {completedStudentTasks.length > 0 && (
+            <div style={{ paddingTop: 18, borderTop: "1px solid var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                  <UserCheck size={14} color="#6366f1" />
+                  <span style={{ fontFamily: SORA, fontWeight: 800, fontSize: 13, color: "var(--navy)" }}>
+                    Completed personal tasks (student-added)
+                  </span>
+                </div>
+                <span style={{ fontSize: 10.5, fontWeight: 800, color: "#6366f1", background: "#eef2ff", border: "1px solid #c7d2fe", borderRadius: 50, padding: "2px 8px" }}>
+                  {completedStudentTasks.length}/{allStudentTasks.length}
+                </span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                {completedStudentTasks.map((t, idx) => (
+                  <div
+                    key={t.id || idx}
+                    style={{
+                      display: "flex", alignItems: "center", gap: 9, padding: "9px 12px",
+                      background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10,
+                    }}
+                  >
+                    <span style={{
+                      width: 18, height: 18, borderRadius: 5, flexShrink: 0, display: "grid", placeItems: "center",
+                      background: "#16a34a", color: "#fff",
+                    }}>
+                      <CheckCircle2 size={11} />
+                    </span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, color: "#15803d", lineHeight: 1.45 }}>
+                      {t.text}
+                    </span>
+                    {t.week && (
+                      <span style={{ fontSize: 10, fontWeight: 700, color: "var(--muted)", background: "#fff", border: "1px solid var(--line)", borderRadius: 50, padding: "2px 8px", flexShrink: 0 }}>
+                        {t.week}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Earlier weeks completion record */}
+          {pastWeeks.length > 0 && (
+            <div style={{ paddingTop: 18, borderTop: "1px solid var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 10 }}>
+                <History size={14} color="var(--muted)" />
+                <span style={{ fontFamily: SORA, fontWeight: 800, fontSize: 13, color: "var(--navy)" }}>Completion record</span>
+                <span style={{ fontSize: 11, color: "var(--muted)" }}>· earlier weeks</span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {pastWeeks.map(({ week, tasks: wkTasks }) => (
+                  <div key={week}>
+                    <div style={{ fontSize: 11, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 6 }}>{week}</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {wkTasks.map((tx, j) => (
+                        <span key={j} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600, color: "#15803d", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8, padding: "4px 9px" }}>
+                          <CheckCircle2 size={11} /> {tx}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -985,10 +977,10 @@ function Tasks({ tasks, onSave, completedTexts, history, studentTasks }) {
 
 /* ── The stepper shell - one section at a time ─── */
 const SECTIONS = [
-  { key: "log",     label: "Study log",     icon: Clock,         blurb: "Daily hours, streak and task completion.", readOnly: true },
-  { key: "tests",   label: "Test analysis", icon: TrendingUp,    blurb: "Scores, accuracy and recurring mistakes.", readOnly: true },
-  { key: "backlog", label: "Backlog",       icon: Layers,        blurb: "Pending topics and what's slipping.", readOnly: true },
-  { key: "tasks",   label: "Assign tasks",  icon: ClipboardList, blurb: "The tasks you set this student - their mandatory fix-list." },
+  { key: "log",       label: "Study log",       icon: Clock,        blurb: "Daily hours, streak and task completion.", readOnly: true },
+  { key: "tests",     label: "Test analysis",   icon: TrendingUp,   blurb: "Scores, accuracy and recurring mistakes.", readOnly: true },
+  { key: "backlog",   label: "Backlog",         icon: Layers,       blurb: "Pending topics and what's slipping.", readOnly: true },
+  { key: "completed", label: "Completed tasks", icon: CheckCircle2, blurb: "Mentor-assigned and personal tasks completed by this student.", readOnly: true },
 ];
 
 /* How stale is what the mentor is looking at? The student's dashboard syncs to
@@ -1075,9 +1067,7 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
   // "From your mentor" checkboxes write to, so it's authoritative here.
   const fixDone = (progress && typeof progress.fixDone === "object" && progress.fixDone) || {};
   const curWeek = weekKey();
-  const assignedTexts = new Set((tasks || []).map((t) => t.text));
-  // Currently-assigned tasks the student has completed THIS week (→ lock them).
-  const completedTexts = new Set((fixDone[curWeek] || []).filter((x) => assignedTexts.has(x)));
+  const fixDoneThisWeek = Array.isArray(fixDone[curWeek]) ? fixDone[curWeek] : [];
   // The record: what got completed in earlier weeks, newest week first.
   const history = Object.keys(fixDone)
     .filter((w) => w !== curWeek && Array.isArray(fixDone[w]) && fixDone[w].length)
@@ -1200,11 +1190,11 @@ export default function StudentReport({ progress, tests, tasks, updatedAt, onSav
               exit={{ opacity: 0, x: -12 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
-              {section.key === "log"     && <StudyLog entries={entries} />}
-              {section.key === "tests"   && <TestAnalysis tests={testList} />}
-              {section.key === "backlog" && <Backlog backlog={backlog} />}
-              {section.key === "tasks"   && <Tasks tasks={tasks || []} onSave={onSaveTasks}
-                completedTexts={completedTexts} history={history} studentTasks={studentTasks} />}
+              {section.key === "log"       && <StudyLog entries={entries} />}
+              {section.key === "tests"     && <TestAnalysis tests={testList} />}
+              {section.key === "backlog"   && <Backlog backlog={backlog} />}
+              {section.key === "completed" && <CompletedTasks tasks={tasks || []} fixDoneThisWeek={fixDoneThisWeek}
+                curWeek={curWeek} history={history} studentTasks={studentTasks} />}
             </motion.div>
           </AnimatePresence>
         </div>
