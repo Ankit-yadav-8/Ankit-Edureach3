@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   ArrowDown,
@@ -1750,10 +1751,8 @@ export default function AdminCBT({ adminToken }) {
                         key={t.id}
                         style={{
                           display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          flexWrap: "wrap",
-                          gap: 14,
+                          flexDirection: "column",
+                          gap: 12,
                           padding: "16px 18px",
                           border: "1px solid #e2e8f0",
                           borderRadius: 12,
@@ -1761,14 +1760,15 @@ export default function AdminCBT({ adminToken }) {
                           boxShadow: "0 2px 6px rgba(15, 23, 42, 0.03)",
                         }}
                       >
-                        <div style={{ minWidth: 260, flex: 1 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <strong style={{ fontSize: 15.5, color: "#0f2447", letterSpacing: "-0.01em" }}>{t.title}</strong>
+                        {/* Row 1: Title + Badges + View Attempts Trigger */}
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0, flex: 1 }}>
+                            <strong style={{ fontSize: 16, color: "#0f2447", letterSpacing: "-0.01em" }}>{t.title}</strong>
                             <span
                               style={{
                                 fontSize: 10.5,
                                 fontWeight: 800,
-                                padding: "2px 9px",
+                                padding: "3px 9px",
                                 borderRadius: 999,
                                 background: t.is_published ? "#dcfce7" : "#fef3c7",
                                 color: t.is_published ? "#15803d" : "#92400e",
@@ -1778,69 +1778,62 @@ export default function AdminCBT({ adminToken }) {
                             >
                               {t.is_published ? "● LIVE STUDENTS" : "DRAFT"}
                             </span>
-                            <span style={{ fontSize: 10.5, fontWeight: 800, padding: "2px 9px", borderRadius: 999, background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa", whiteSpace: "nowrap" }}>
+                            <span style={{ fontSize: 10.5, fontWeight: 800, padding: "3px 9px", borderRadius: 999, background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa", whiteSpace: "nowrap" }}>
                               Assigned: {assignedCount} Student{assignedCount === 1 ? "" : "s"}
                             </span>
-                            <span style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 9px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", whiteSpace: "nowrap", textTransform: "uppercase" }}>
+                            <span style={{ fontSize: 10.5, fontWeight: 700, padding: "3px 9px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", whiteSpace: "nowrap", textTransform: "uppercase" }}>
                               {t.category} · {String(t.exam_mode || "jee_main").replace("_", " ")}
                             </span>
                           </div>
 
-                          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12.5, color: "#475569", marginTop: 7 }}>
-                            <span>
-                              Subjects: <strong style={{ color: "#0f172a" }}>{t.subject || "Not set"}</strong>
-                            </span>
-                            <span style={{ color: "#cbd5e1" }}>•</span>
-                            <span style={{ whiteSpace: "nowrap" }}><strong>{t.question_count || 0}</strong> Qs</span>
-                            <span style={{ color: "#cbd5e1" }}>•</span>
-                            <span style={{ whiteSpace: "nowrap" }}><strong>{Number(t.total_marks || 0)}</strong> Marks</span>
-                            <span style={{ color: "#cbd5e1" }}>•</span>
-                            <span style={{ whiteSpace: "nowrap" }}><strong>{t.duration_minutes}</strong> mins</span>
-                            {submittedCount > 0 && topScore != null && (
-                              <>
-                                <span style={{ color: "#cbd5e1" }}>•</span>
-                                <span style={{ fontSize: 11.5, fontWeight: 700, color: "#0f2447", background: "#f8fafc", border: "1px solid #e2e8f0", padding: "1px 8px", borderRadius: 6, whiteSpace: "nowrap" }}>
-                                  Avg: {avgScore ?? 0} · Top: {topScore}/{Number(t.total_marks || 0)}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Live Student Attempt Counter Box + Action Group */}
-                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                           <button
                             type="button"
                             onClick={() => openTestAttemptsModal(t)}
                             title="Click to inspect student names, scores, accuracy & attempt analytics"
                             style={{
-                              minWidth: 152,
-                              padding: "8px 14px",
+                              padding: "7px 14px",
                               borderRadius: 10,
                               border: attemptedStudents > 0 ? "1.5px solid #93c5fd" : "1px solid #e2e8f0",
                               background: attemptedStudents > 0 ? "linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)" : "#f8fafc",
                               cursor: "pointer",
-                              textAlign: "center",
-                              display: "flex",
-                              flexDirection: "column",
+                              display: "inline-flex",
                               alignItems: "center",
-                              justifyContent: "center",
-                              gap: 2,
+                              gap: 10,
+                              whiteSpace: "nowrap",
                               transition: "all 0.15s ease",
                             }}
                           >
-                            <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 10, fontWeight: 800, color: attemptedStudents > 0 ? "#1d4ed8" : "#64748b", textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>
-                              <UserCheck size={12} /> View Attempts &amp; Scores
-                            </div>
-                            <div style={{ fontSize: 19, fontWeight: 800, color: "#0f172a", lineHeight: 1.15 }}>
-                              {attemptedStudents} <span style={{ fontSize: 11.5, fontWeight: 600, color: "#64748b" }}>student{attemptedStudents === 1 ? "" : "s"}</span>
-                            </div>
-                            <div style={{ fontSize: 10.5, color: "#475569", fontWeight: 600, whiteSpace: "nowrap" }}>
-                              {submittedCount > 0 || liveCount > 0
-                                ? `${submittedCount} submitted${liveCount > 0 ? ` · ${liveCount} live` : ""}`
-                                : "No attempts yet"}
-                            </div>
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 800, color: attemptedStudents > 0 ? "#1d4ed8" : "#64748b" }}>
+                              <UserCheck size={14} /> View Attempts &amp; Scores
+                            </span>
+                            <span style={{ fontSize: 12, fontWeight: 800, color: "#0f2447", background: "#ffffff", border: "1px solid #cbd5e1", padding: "2px 8px", borderRadius: 999 }}>
+                              {attemptedStudents} student{attemptedStudents === 1 ? "" : "s"}
+                              {submittedCount > 0 || liveCount > 0 ? ` · ${submittedCount} sub${liveCount > 0 ? `, ${liveCount} live` : ""}` : ""}
+                            </span>
                           </button>
+                        </div>
+
+                        {/* Row 2: Structured Metadata Chips + Action Buttons */}
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, paddingTop: 11, borderTop: "1px dashed #e2e8f0" }}>
+                          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 7, fontSize: 12, color: "#475569" }}>
+                            <span style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 7, padding: "4px 9px" }}>
+                              Subjects: <strong style={{ color: "#0f172a" }}>{t.subject || "Not set"}</strong>
+                            </span>
+                            <span style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 7, padding: "4px 9px", whiteSpace: "nowrap" }}>
+                              <strong style={{ color: "#0f172a" }}>{t.question_count || 0}</strong> Qs
+                            </span>
+                            <span style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 7, padding: "4px 9px", whiteSpace: "nowrap" }}>
+                              <strong style={{ color: "#0f172a" }}>{Number(t.total_marks || 0)}</strong> Marks
+                            </span>
+                            <span style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 7, padding: "4px 9px", whiteSpace: "nowrap" }}>
+                              <strong style={{ color: "#0f172a" }}>{t.duration_minutes}</strong> mins
+                            </span>
+                            {submittedCount > 0 && topScore != null && (
+                              <span style={{ fontWeight: 700, color: "#0f2447", background: "#eff6ff", border: "1px solid #bfdbfe", padding: "4px 9px", borderRadius: 7, whiteSpace: "nowrap" }}>
+                                Avg: {avgScore ?? 0} · Top: {topScore}/{Number(t.total_marks || 0)}
+                              </span>
+                            )}
+                          </div>
 
                           <div style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap" }}>
                             <button
@@ -1890,7 +1883,7 @@ export default function AdminCBT({ adminToken }) {
                 )}
 
                 {/* Modal: Detailed Student Attempts, Scores, Subjects & Accuracy */}
-                {attemptsModal.open && (() => {
+                {attemptsModal.open && typeof document !== "undefined" && (() => {
                   const rawAttempts = attemptsModal.attempts || [];
                   const q = attemptSearch.trim().toLowerCase();
                   const filteredAttempts = rawAttempts
@@ -1923,25 +1916,29 @@ export default function AdminCBT({ adminToken }) {
                     attemptsModal.test?.category === "full" &&
                     (attemptsModal.test?.exam_mode === "jee_main" || attemptsModal.test?.exam_mode === "jee_advanced");
 
-                  return (
+                  return createPortal(
                   <div
                     onClick={() => setAttemptsModal({ open: false, loading: false, test: null, attempts: [], summary: null, regrading: false })}
                     style={{
                       position: "fixed",
                       inset: 0,
+                      width: "100vw",
+                      height: "100vh",
                       background: "rgba(15, 23, 42, 0.58)",
                       backdropFilter: "blur(2px)",
-                      zIndex: 1300,
-                      display: "grid",
-                      placeItems: "center",
-                      padding: 16,
+                      zIndex: 9998,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "20px 16px",
+                      boxSizing: "border-box",
                     }}
                   >
                     <div
                       onClick={(e) => e.stopPropagation()}
                       style={{
-                        width: "min(1060px, 96vw)",
-                        maxHeight: "88vh",
+                        width: "min(1060px, 100%)",
+                        maxHeight: "calc(100vh - 40px)",
                         background: "#ffffff",
                         borderRadius: 16,
                         border: "1px solid #e2e8f0",
@@ -1952,7 +1949,7 @@ export default function AdminCBT({ adminToken }) {
                       }}
                     >
                       {/* Header */}
-                      <div style={{ padding: "15px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, background: "#f8fafc" }}>
+                      <div style={{ flexShrink: 0, padding: "15px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, background: "#f8fafc" }}>
                         <div>
                           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                             <strong style={{ fontSize: 16, color: "#0f2447" }}>
@@ -1987,7 +1984,7 @@ export default function AdminCBT({ adminToken }) {
                         </div>
                       </div>
 
-                      <div style={{ padding: "16px 20px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
+                      <div style={{ flex: "1 1 auto", minHeight: 0, padding: "16px 20px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
                         {attemptsModal.loading ? (
                           <div style={{ textAlign: "center", padding: 36, color: "#64748b", fontSize: 13 }}>
                             <Loader2 size={22} className="animate-spin" style={{ margin: "0 auto 8px" }} /> Loading student scores &amp; details...
@@ -2186,7 +2183,8 @@ export default function AdminCBT({ adminToken }) {
                         )}
                       </div>
                     </div>
-                  </div>
+                  </div>,
+                  document.body
                   );
                 })()}
               </div>
@@ -3507,7 +3505,7 @@ export default function AdminCBT({ adminToken }) {
       )}
 
       {/* Diagram Zoom Lightbox */}
-      {zoomImage?.url && (
+      {zoomImage?.url && typeof document !== "undefined" && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -3551,7 +3549,8 @@ export default function AdminCBT({ adminToken }) {
               style={{ maxWidth: "85vw", maxHeight: "78vh", objectFit: "contain", borderRadius: 6 }}
             />
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
