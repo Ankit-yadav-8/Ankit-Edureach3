@@ -20,27 +20,50 @@ import { requireAuth } from "../middleware/auth.js";
 import { sendMail } from "../utils/mailer.js";
 import { trackStudentActiveSession } from "../utils/studentActivity.js";
 import { purchasePathForPlan } from "../utils/plans.js";
+import { canonicalBatchPlan } from "../cbt/batches.js";
 
 const router = express.Router();
 
+async function findStudentContext(req) {
+  const user = req.authUser || await User.findById(req.user.id).select("email phone lastLogin").lean();
+  const email = String(user?.email || "").toLowerCase().trim();
+  const phone10 = String(user?.phone || "").replace(/\D/g, "").slice(-10);
+  const or = [];
+  if (req.user?.id) or.push({ userId: req.user.id });
+  if (email) or.push({ email });
+  if (phone10.length === 10) or.push({ phone10 });
+  return { user, email, phone10, or };
+}
+
 // Returns a revoked Enrollment if the requested plan (or student's only plans)
 // has been revoked by an admin. Leaving other active plans untouched!
-async function findRevokedPlanForStudent({ userId, email, plan, studentId }) {
+async function findRevokedPlanForStudent({ userId, email, phone10, plan, studentId }) {
   const or = [];
-  if (email) or.push({ email: String(email).toLowerCase() });
+  if (email) or.push({ email: String(email).toLowerCase().trim() });
   if (userId) or.push({ userId });
+  const p10 = String(phone10 || "").replace(/\D/g, "").slice(-10);
+  if (p10.length === 10) or.push({ phone10: p10 });
   if (or.length === 0) return null;
 
   if (plan && plan !== "default" && /^mentor-/.test(plan)) {
-    const enr = await Enrollment.findOne({ status: "paid", plan, $or: or })
+    const enrs = await Enrollment.find({
+      status: "paid",
+      plan: { $gte: "mentor-", $lt: "mentor." },
+      $or: or,
+    })
       .sort({ createdAt: -1 })
       .select("plan accessStatus")
       .lean();
-    return enr && enr.accessStatus === "revoked" ? enr : null;
+    const targetCanonical = canonicalBatchPlan(plan);
+    const siblings = enrs.filter((e) => canonicalBatchPlan(e.plan) === targetCanonical);
+    if (!siblings.length) return null;
+    if (siblings.some((e) => e.accessStatus !== "revoked")) return null;
+    return siblings[0];
   }
 
   if (studentId) {
-    const enr = await Enrollment.findOne({ status: "paid", studentId, $or: or })
+    const sid = String(studentId).trim().toUpperCase();
+    const enr = await Enrollment.findOne({ status: "paid", studentId: sid, $or: or })
       .sort({ createdAt: -1 })
       .select("plan accessStatus")
       .lean();
@@ -594,26 +617,68 @@ router.post("/parent-report", requireAuth, async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 router.get("/my-tasks", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
-    const user = req.authUser || await User.findById(req.user.id).select("email").lean();
-    const email = (user?.email || "").toLowerCase();
-    const studentId = String(req.query.studentId || "").trim().toUpperCase();
-    if (!email || !studentId) return res.json({ tasks: [] });
-    const owns = await Enrollment.findOne({ studentId, email, status: "paid" })
+    const { or } = await findStudentContext(req);
+    const rawSid = String(req.query.studentId || "").trim().toUpperCase();
+    const rawPlan = String(req.query.plan || "").trim();
+    if (!or.length) return res.json({ tasks: [] });
+
+    const myMentorEnrs = await Enrollment.find({
+      status: "paid",
+      plan: { $gte: "mentor-", $lt: "mentor." },
+      $or: or,
+    })
       .sort({ createdAt: -1 })
-      .select("plan accessStatus")
+      .select("studentId plan accessStatus createdAt")
       .lean();
-    if (!owns) return res.json({ tasks: [] });
-    if (owns.accessStatus === "revoked") {
+
+    if (!myMentorEnrs.length) return res.json({ tasks: [] });
+
+    const requestedEnr =
+      (rawSid && myMentorEnrs.find((e) => String(e.studentId || "").trim().toUpperCase() === rawSid)) ||
+      (rawPlan && myMentorEnrs.find((e) => e.plan === rawPlan && e.accessStatus !== "revoked")) ||
+      (rawPlan && myMentorEnrs.find((e) => canonicalBatchPlan(e.plan) === canonicalBatchPlan(rawPlan) && e.accessStatus !== "revoked")) ||
+      (rawPlan && myMentorEnrs.find((e) => canonicalBatchPlan(e.plan) === canonicalBatchPlan(rawPlan))) ||
+      (!rawSid ? (myMentorEnrs.find((e) => e.accessStatus !== "revoked") || myMentorEnrs[0]) : null);
+
+    if (!requestedEnr) return res.json({ tasks: [] });
+
+    const targetCanonical = canonicalBatchPlan(requestedEnr.plan);
+    const sameBatchEnrs = myMentorEnrs.filter(
+      (e) => canonicalBatchPlan(e.plan) === targetCanonical
+    );
+    const activeSameBatch = sameBatchEnrs.filter((e) => e.accessStatus !== "revoked");
+
+    if (!activeSameBatch.length) {
       return res.status(403).json({
         error: "Your plan access has expired. Please purchase the plan again.",
         code: "PLAN_REVOKED",
-        plan: owns.plan,
-        purchasePath: purchasePathForPlan(owns.plan),
+        plan: requestedEnr.plan,
+        purchasePath: purchasePathForPlan(requestedEnr.plan),
       });
     }
-    const doc = await MentorTask.findOne({ studentId }).select("tasks").lean();
-    res.json({ tasks: doc?.tasks || [] });
+
+    const primarySid = String(requestedEnr.studentId || rawSid || "").trim().toUpperCase();
+    const siblingSids = [...new Set(
+      [primarySid, ...sameBatchEnrs.map((e) => String(e.studentId || "").trim().toUpperCase())]
+        .filter(Boolean)
+    )];
+
+    const taskDocs = siblingSids.length
+      ? await MentorTask.find({ studentId: { $in: siblingSids } })
+          .sort({ updatedAt: -1 })
+          .select("studentId tasks updatedAt")
+          .lean()
+      : [];
+
+    const exactDoc = taskDocs.find(
+      (d) => String(d.studentId || "").toUpperCase() === primarySid && Array.isArray(d.tasks) && d.tasks.length > 0
+    );
+    const fallbackDoc = taskDocs.find((d) => Array.isArray(d.tasks) && d.tasks.length > 0) || taskDocs[0] || null;
+    const picked = exactDoc || fallbackDoc;
+
+    res.json({ tasks: Array.isArray(picked?.tasks) ? picked.tasks : [] });
   } catch (e) {
     console.error("[mentorship/my-tasks]", e.message);
     res.status(500).json({ error: "Server error" });
@@ -621,24 +686,36 @@ router.get("/my-tasks", requireAuth, async (req, res) => {
 });
 
 router.get("/my-mentor", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
-    const user = req.authUser || await User.findById(req.user.id).select("email").lean();
-    const email = (user?.email || "").toLowerCase();
-    let studentId = String(req.query.studentId || "").trim().toUpperCase();
-    if (!email) return res.json({ mentor: null });
+    const { or } = await findStudentContext(req);
+    const rawSid = String(req.query.studentId || "").trim().toUpperCase();
+    const rawPlan = String(req.query.plan || "").trim();
+    if (!or.length) return res.json({ mentor: null });
 
-    let enr = null;
-    if (studentId) {
-      enr = await Enrollment.findOne({ studentId, email, status: "paid" }).select("studentId plan accessStatus").lean();
-    }
-    if (!enr) {
-      enr = await Enrollment.findOne({ email, status: "paid", plan: { $gte: "mentor-", $lt: "mentor." } })
-        .sort({ createdAt: -1 })
-        .select("studentId plan accessStatus")
-        .lean();
-    }
+    const myMentorEnrs = await Enrollment.find({
+      status: "paid",
+      plan: { $gte: "mentor-", $lt: "mentor." },
+      $or: or,
+    })
+      .sort({ createdAt: -1 })
+      .select("studentId plan accessStatus createdAt")
+      .lean();
+
+    if (!myMentorEnrs.length) return res.json({ mentor: null });
+
+    const enr =
+      (rawSid && myMentorEnrs.find((e) => String(e.studentId || "").trim().toUpperCase() === rawSid)) ||
+      (rawPlan && myMentorEnrs.find((e) => e.plan === rawPlan && e.accessStatus !== "revoked")) ||
+      (rawPlan && myMentorEnrs.find((e) => canonicalBatchPlan(e.plan) === canonicalBatchPlan(rawPlan) && e.accessStatus !== "revoked")) ||
+      myMentorEnrs.find((e) => e.accessStatus !== "revoked") ||
+      myMentorEnrs[0];
+
     if (!enr) return res.json({ mentor: null });
-    if (enr.accessStatus === "revoked") {
+
+    const targetCanonical = canonicalBatchPlan(enr.plan);
+    const sameBatchEnrs = myMentorEnrs.filter((e) => canonicalBatchPlan(e.plan) === targetCanonical);
+    if (!sameBatchEnrs.some((e) => e.accessStatus !== "revoked")) {
       return res.status(403).json({
         error: "Your plan access has expired. Please purchase the plan again.",
         code: "PLAN_REVOKED",
@@ -646,15 +723,24 @@ router.get("/my-mentor", requireAuth, async (req, res) => {
         purchasePath: purchasePathForPlan(enr.plan),
       });
     }
-    studentId = String(enr.studentId || studentId).trim().toUpperCase();
-    if (!studentId) return res.json({ mentor: null });
 
+    const siblingSids = [...new Set(
+      [rawSid, enr.studentId, ...sameBatchEnrs.map((e) => e.studentId)]
+        .map((s) => String(s || "").trim().toUpperCase())
+        .filter(Boolean)
+    )];
+    if (!siblingSids.length) return res.json({ mentor: null });
+
+    const sidVariants = siblingSids.flatMap((s) => [s, s.toLowerCase()]);
     const [mentorDoc, taskDoc] = await Promise.all([
       Mentor.findOne({
-        students: { $in: [studentId, studentId.toLowerCase()] },
+        students: { $in: sidVariants },
         active: true,
       }).select("name college").lean(),
-      MentorTask.findOne({ studentId }).select("assignedByName").lean(),
+      MentorTask.findOne({ studentId: { $in: siblingSids } })
+        .sort({ updatedAt: -1 })
+        .select("assignedByName")
+        .lean(),
     ]);
 
     let mentor = mentorDoc;
@@ -676,12 +762,11 @@ router.get("/my-mentor", requireAuth, async (req, res) => {
 
 router.get("/progress", requireAuth, async (req, res) => {
   try {
-    const user = req.authUser || await User.findById(req.user.id).select("email lastLogin").lean();
-    const email = (user?.email || "").toLowerCase();
+    const { user, email, phone10 } = await findStudentContext(req);
     const plan = String(req.query.plan || "default").trim();
     if (!email) return res.json({ data: null });
 
-    const revoked = await findRevokedPlanForStudent({ userId: req.user.id, email, plan });
+    const revoked = await findRevokedPlanForStudent({ userId: req.user.id, email, phone10, plan });
     if (revoked) {
       return res.status(403).json({
         error: "Your plan access has expired. Please purchase the plan again.",
@@ -736,12 +821,11 @@ router.get("/progress", requireAuth, async (req, res) => {
 
 router.put("/progress", requireAuth, async (req, res) => {
   try {
-    const user = req.authUser || await User.findById(req.user.id).select("email").lean();
-    const email = (user?.email || "").toLowerCase();
+    const { email, phone10 } = await findStudentContext(req);
     const plan = String(req.query.plan || "default").trim();
     if (!email) return res.status(400).json({ error: "No account email" });
 
-    const revoked = await findRevokedPlanForStudent({ userId: req.user.id, email, plan });
+    const revoked = await findRevokedPlanForStudent({ userId: req.user.id, email, phone10, plan });
     if (revoked) {
       return res.status(403).json({
         error: "Your plan access has expired. Please purchase the plan again.",

@@ -542,9 +542,12 @@ function DashboardBody({ urlPlan = "" }) {
             .filter((e) => e.accessStatus !== "revoked")
             .map((e) => ({ plan: e.plan, label: e.batchLabel || e.planLabel || e.plan }))
         );
+        const canon = (p) => String(p || "").replace(/-(6m|intl|call)$/, "");
         const m =
           (urlPlan ? mentors.find((e) => e.plan === urlPlan && e.accessStatus !== "revoked") : null) ||
+          (urlPlan ? mentors.find((e) => canon(e.plan) === canon(urlPlan) && e.accessStatus !== "revoked") : null) ||
           (urlPlan ? mentors.find((e) => e.plan === urlPlan) : null) ||
+          (urlPlan ? mentors.find((e) => canon(e.plan) === canon(urlPlan)) : null) ||
           mentors.find((e) => e.accessStatus !== "revoked") ||
           mentors[0];
         if (m) {
@@ -590,25 +593,44 @@ function DashboardBody({ urlPlan = "" }) {
     };
   }, [token, syncEnrollments]);
 
-  // Pull the mentor-assigned weekly tasks for this student ID (set by the mentor).
-  useEffect(() => {
-    if (!token || !identity.studentId) { setMentorTasks([]); return; }
-    let alive = true;
-    apiMyMentorTasks(token, identity.studentId)
-      .then((d) => { if (alive) setMentorTasks(Array.isArray(d.tasks) ? d.tasks : []); })
-      .catch(() => { if (alive) setMentorTasks([]); });
-    return () => { alive = false; };
-  }, [token, identity.studentId]);
+  // Pull the mentor-assigned weekly tasks and mentor details, refreshing
+  // whenever the batch changes, on tab focus, or every 30s so new assignments
+  // appear live without needing a manual page reload.
+  const refreshMentorTasksAndInfo = useCallback(() => {
+    if (!token || (!identity.studentId && !selectedPlan)) return;
+    apiMyMentorTasks(token, identity.studentId, selectedPlan)
+      .then((d) => {
+        if (Array.isArray(d?.tasks)) setMentorTasks(d.tasks);
+      })
+      .catch(() => {});
+    apiMyMentor(token, identity.studentId, selectedPlan)
+      .then((d) => {
+        if (d && "mentor" in d) setMentor(d.mentor || null);
+      })
+      .catch(() => {});
+  }, [token, identity.studentId, selectedPlan]);
 
-  // Who's mentoring this student ID - name + college for the tracking header.
   useEffect(() => {
-    if (!token || !identity.studentId) { setMentor(null); return; }
-    let alive = true;
-    apiMyMentor(token, identity.studentId)
-      .then((d) => { if (alive) setMentor(d.mentor || null); })
-      .catch(() => { if (alive) setMentor(null); });
-    return () => { alive = false; };
-  }, [token, identity.studentId]);
+    if (!token || (!identity.studentId && !selectedPlan)) {
+      setMentorTasks([]);
+      setMentor(null);
+      return;
+    }
+    refreshMentorTasksAndInfo();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshMentorTasksAndInfo();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") refreshMentorTasksAndInfo();
+    }, 30000);
+    return () => {
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(interval);
+    };
+  }, [token, identity.studentId, selectedPlan, refreshMentorTasksAndInfo]);
 
   // Cross-device sync - LOAD this batch's saved study data from the server so
   // every device shows the same logs/tests/backlog/tasks. The server copy wins
@@ -1308,6 +1330,13 @@ function DashboardBody({ urlPlan = "" }) {
     const nextTab = validIds.includes(fromUrl) ? fromUrl : "overview";
     setActiveTab(nextTab);
   }, [searchParams]);
+
+  // Refresh mentor-assigned tasks immediately when opening Mentor & Fix-List or Overview
+  useEffect(() => {
+    if (activeTab === "mentor" || activeTab === "overview") {
+      refreshMentorTasksAndInfo();
+    }
+  }, [activeTab, refreshMentorTasksAndInfo]);
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
@@ -3559,11 +3588,12 @@ function DashboardBody({ urlPlan = "" }) {
                     <Brain size={11} /> From your mentor
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    {mentorTasks.map((t) => {
-                      const label = t.text;
+                    {mentorTasks.map((t, idx) => {
+                      const label = typeof t === "string" ? t.trim() : String(t?.text || "").trim();
+                      if (!label) return null;
                       const done = fixDoneSet.includes(label);
                       return (
-                        <button key={t.id || label} onClick={() => toggleFix(label)}
+                        <button key={t?.id || `${label}-${idx}`} onClick={() => toggleFix(label)}
                           style={{ display: "flex", gap: 8, alignItems: "flex-start", textAlign: "left", background: done ? "#fff5f1" : "#fff", border: `1px solid ${done ? "#fecfbf" : "#eef2f7"}`, borderRadius: 9, padding: "8px 10px", cursor: "pointer" }}>
                           <span style={{ width: 17, height: 17, borderRadius: 5, border: `1.5px solid ${done ? "#FF693D" : "#cbd5e1"}`, background: done ? "#FF693D" : "#fff", display: "grid", placeItems: "center", flexShrink: 0, marginTop: 1 }}>
                             {done && <CheckCircle2 size={12} color="#fff" />}

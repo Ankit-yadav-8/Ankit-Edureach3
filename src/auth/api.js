@@ -51,11 +51,21 @@ export const apiVerifyOtp = (b) => req("/api/otp/verify",  { method: "POST", bod
 export const apiMyEnrollments = (token) => req("/api/payment/my-enrollments", { token });
 export const apiSendParentReport = (token, b) => req("/api/mentorship/parent-report", { method: "POST", body: b, token });
 // Mentor-assigned weekly tasks - student fetches the ones set for their batch.
-export const apiMyMentorTasks = (token, studentId) =>
-  req(`/api/mentorship/my-tasks${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ""}`, { token });
+export const apiMyMentorTasks = (token, studentId, plan) => {
+  const qs = new URLSearchParams();
+  if (studentId) qs.set("studentId", studentId);
+  if (plan) qs.set("plan", plan);
+  const suffix = qs.toString();
+  return req(`/api/mentorship/my-tasks${suffix ? `?${suffix}` : ""}`, { token });
+};
 // The mentor assigned to this student ID - name + college, for the tracking header.
-export const apiMyMentor = (token, studentId) =>
-  req(`/api/mentorship/my-mentor${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ""}`, { token });
+export const apiMyMentor = (token, studentId, plan) => {
+  const qs = new URLSearchParams();
+  if (studentId) qs.set("studentId", studentId);
+  if (plan) qs.set("plan", plan);
+  const suffix = qs.toString();
+  return req(`/api/mentorship/my-mentor${suffix ? `?${suffix}` : ""}`, { token });
+};
 // Cross-device dashboard sync - load/save the study-data blob per account + plan.
 export const apiGetProgress = (token, plan) =>
   req(`/api/mentorship/progress${plan ? `?plan=${encodeURIComponent(plan)}` : ""}`, { token });
