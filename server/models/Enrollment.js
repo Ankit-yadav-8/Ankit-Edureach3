@@ -76,6 +76,13 @@ const enrollmentSchema = new mongoose.Schema(
     emailApproved:          { type: Boolean, default: false },
     confirmationEmailSent:  { type: Boolean, default: false },
     approvalToken:          { type: String, default: "", index: true },
+
+    // Per-enrollment plan access control (Admin Active / Revoke toggle).
+    // Paid enrollments default to "active"; revoking one plan only disables
+    // access to that specific enrollment without affecting other purchased plans.
+    accessStatus:    { type: String, enum: ["active", "revoked"], default: "active", index: true },
+    revokedAt:       { type: Date, default: null },
+    accessUpdatedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

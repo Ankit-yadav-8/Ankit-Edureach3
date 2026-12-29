@@ -27,72 +27,72 @@ const PLAN_META = {
     band: "Any rank · State / Private / Deemed + NITs",
   },
 
-  // ── Indian Mentorship (Call & WhatsApp / 6 Months / Till JEE Mains 2027) ──
+  // ── Indian Mentorship ──
   "mentor-jee-2027-call": {
-    amount: 999, old: 2499, kind: "mentorship", targetExam: "JEE 2027",
-    title: "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027 January Attempt)",
-    band: "Indian Students · Till JEE Mains 2027 January Attempt · Call & WhatsApp only",
+    amount: 999, old: 2499, kind: "mentorship", targetExam: "Jee-Mentorship-2027",
+    title: "Jee-Mentorship-2027 (Call & WhatsApp)",
+    band: "Indian Students · Call & WhatsApp support",
     region: "indian", duration: "Till JEE Mains 2027 January Attempt",
   },
   "mentor-jee-2027-6m": {
-    amount: 3499, old: 5999, kind: "mentorship", targetExam: "JEE 2027",
-    title: "JEE 2027 Mentorship (Till JEE Mains 2027)",
-    band: "Indian Students · Till JEE Mains 2027 · 1-on-1 IITian mentor",
-    region: "indian", duration: "Till JEE Mains 2027",
+    amount: 3499, old: 5999, kind: "mentorship", targetExam: "Jee-Mentorship-2027",
+    title: "Jee-Mentorship-2027",
+    band: "Indian Students · 1-on-1 IITian mentor",
+    region: "indian", duration: "",
   },
   "mentor-neet-2027-6m": {
-    amount: 3499, old: 5999, kind: "mentorship", targetExam: "NEET 2027",
-    title: "NEET 2027 Mentorship",
+    amount: 3499, old: 5999, kind: "mentorship", targetExam: "Neet-Mentorship-2027",
+    title: "Neet-Mentorship-2027",
     band: "Indian Students · 1-on-1 doctor mentor",
     region: "indian", duration: "",
   },
   "mentor-jee-2028-6m": {
-    amount: 3499, old: 5999, kind: "mentorship", targetExam: "JEE 2028",
-    title: "JEE 2028 Mentorship",
+    amount: 3499, old: 5999, kind: "mentorship", targetExam: "Jee-Mentorship-2028",
+    title: "Jee-Mentorship-2028",
     band: "Indian Students · Class 11",
     region: "indian", duration: "",
   },
   "mentor-neet-2028-6m": {
-    amount: 3499, old: 5999, kind: "mentorship", targetExam: "NEET 2028",
-    title: "NEET 2028 Mentorship",
+    amount: 3499, old: 5999, kind: "mentorship", targetExam: "Neet-Mentorship-2028",
+    title: "Neet-Mentorship-2028",
     band: "Indian Students · Class 11",
     region: "indian", duration: "",
   },
   "mentor-foundation-6m": {
-    amount: 3499, old: 5999, kind: "mentorship", targetExam: "Foundation (JEE/NEET)",
-    title: "Foundation Mentorship (Class 9–10)",
+    amount: 3499, old: 5999, kind: "mentorship", targetExam: "Foundation-Mentorship (Class 9th -10th)",
+    title: "Foundation-Mentorship (Class 9th -10th)",
     band: "Indian Students · Class 9 & 10",
     region: "indian", duration: "",
   },
 
   // ── International Mentorship · ₹13,999 ──
   "mentor-jee-2027-intl": {
-    amount: 13999, old: 24999, kind: "mentorship", targetExam: "JEE 2027",
-    title: "JEE 2027 Mentorship – International",
+    amount: 13999, old: 24999, kind: "mentorship", targetExam: "Jee-Mentorship-2027",
+    title: "Jee-Mentorship-2027 (International)",
     band: "International Students · 1-on-1 IITian mentor",
     region: "international", duration: "",
   },
   "mentor-neet-2027-intl": {
-    amount: 13999, old: 24999, kind: "mentorship", targetExam: "NEET 2027",
-    title: "NEET 2027 Mentorship – International",
+    amount: 13999, old: 24999, kind: "mentorship", targetExam: "Neet-Mentorship-2027",
+    title: "Neet-Mentorship-2027 (International)",
     band: "International Students · 1-on-1 doctor mentor",
     region: "international", duration: "",
   },
   "mentor-jee-2028-intl": {
-    amount: 13999, old: 24999, kind: "mentorship", targetExam: "JEE 2028",
-    title: "JEE 2028 Mentorship – International",
+    amount: 13999, old: 24999, kind: "mentorship", targetExam: "Jee-Mentorship-2028",
+    title: "Jee-Mentorship-2028 (International)",
     band: "International Students · Class 11",
     region: "international", duration: "",
   },
   "mentor-neet-2028-intl": {
-    amount: 13999, old: 24999, kind: "mentorship", targetExam: "NEET 2028",
-    title: "NEET 2028 Mentorship – International",
+    amount: 13999, old: 24999, kind: "mentorship", targetExam: "Neet-Mentorship-2028",
+    title: "Neet-Mentorship-2028 (International)",
     band: "International Students · Class 11",
     region: "international", duration: "",
   },
   "mentor-foundation-intl": {
-    amount: 13999, old: 24999, kind: "mentorship", targetExam: "Foundation (JEE/NEET)",
-    title: "Foundation Mentorship – International",
+    amount: 13999, old: 24999, kind: "mentorship", targetExam: "Foundation-Mentorship (Class 9th -10th)",
+    title: "Foundation-Mentorship (Class 9th -10th) (International)",
     band: "International Students · Class 9 & 10",
     region: "international", duration: "",
   },
@@ -336,8 +336,8 @@ export default function EnrolModalDialog({ plan, onClose }) {
                           transition: "all 0.2s"
                         }}
                       >
-                        📞 JEE 2027 · ₹999
-                        <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Call & WhatsApp · Jan Attempt</div>
+                        📞 Jee-Mentorship-2027 · ₹999
+                        <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Call & WhatsApp</div>
                       </button>
                     )}
 
@@ -360,8 +360,8 @@ export default function EnrolModalDialog({ plan, onClose }) {
                         transition: "all 0.2s"
                       }}
                     >
-                      🎓 JEE 2027{meta.region !== "international" ? " · ₹3,499" : ""}
-                      <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>{meta.region === "international" ? "Till JEE Mains 2027" : "Full 1-on-1 Mentorship"}</div>
+                      🎓 Jee-Mentorship-2027{meta.region !== "international" ? " · ₹3,499" : ""}
+                      <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Full 1-on-1 Mentorship</div>
                     </button>
 
                     <button
@@ -383,7 +383,7 @@ export default function EnrolModalDialog({ plan, onClose }) {
                         transition: "all 0.2s"
                       }}
                     >
-                      🚀 JEE 2028{meta.region !== "international" ? " · ₹3,499" : ""}
+                      🚀 Jee-Mentorship-2028{meta.region !== "international" ? " · ₹3,499" : ""}
                       <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b", marginTop: 2 }}>Class 11 & 2-Year</div>
                     </button>
                   </div>

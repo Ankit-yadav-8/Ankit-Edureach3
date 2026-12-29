@@ -1,14 +1,17 @@
 import express from "express";
 import crypto from "crypto";
+import jwt from "jsonwebtoken";
 import Razorpay from "razorpay";
 import Enrollment from "../models/Enrollment.js";
 import Coupon from "../models/Coupon.js";
 import User from "../models/User.js";
+import Mentor from "../models/Mentor.js";
 import { requireAdmin } from "../middleware/admin.js";
 import { verifyAdminKey } from "../middleware/admin.js";
 import { requireAuth, optionalAuth } from "../middleware/auth.js";
 import { ensureStudentId, nextStudentId } from "../utils/studentId.js";
-import { batchLabelFor, validUntilFor } from "../utils/plans.js";
+import { batchLabelFor, validUntilFor, purchasePathForPlan, daysSinceEnrollment } from "../utils/plans.js";
+import { emitAccessChange, subscribeAccessEvents } from "../utils/accessEvents.js";
 import { sendPaymentReceiptEmail, sendAdminPaymentApprovalEmail } from "../utils/mailer.js";
 
 const router = express.Router();
@@ -20,20 +23,20 @@ const PLANS = {
   "josaa":         { amount: 299,  label: "JoSAA + CSAB 2026 Counselling" },
   "all-colleges":  { amount: 499,  label: "All Colleges Counselling (Any Rank)" },
 
-  // ── Indian Mentorship (Call & WhatsApp / 6 Months / Till JEE Mains 2027) ──
-  "mentor-jee-2027-call":  { amount: 999,   label: "JEE 2027 Call & WhatsApp Support (Till JEE Mains 2027 January Attempt)" },
-  "mentor-jee-2027-6m":    { amount: 3499,  label: "JEE 2027 Mentorship (Till JEE Mains 2027)" },
-  "mentor-neet-2027-6m":   { amount: 3499,  label: "NEET 2027 Mentorship (6 Months)" },
-  "mentor-jee-2028-6m":    { amount: 3499,  label: "JEE 2028 Mentorship (6 Months)" },
-  "mentor-neet-2028-6m":   { amount: 3499,  label: "NEET 2028 Mentorship (6 Months)" },
-  "mentor-foundation-6m":  { amount: 3499,  label: "Foundation Mentorship 6 Months (Class 9–10)" },
+  // ── Indian Mentorship ──
+  "mentor-jee-2027-call":  { amount: 999,   label: "Jee-Mentorship-2027 (Call & WhatsApp)" },
+  "mentor-jee-2027-6m":    { amount: 3499,  label: "Jee-Mentorship-2027" },
+  "mentor-neet-2027-6m":   { amount: 3499,  label: "Neet-Mentorship-2027" },
+  "mentor-jee-2028-6m":    { amount: 3499,  label: "Jee-Mentorship-2028" },
+  "mentor-neet-2028-6m":   { amount: 3499,  label: "Neet-Mentorship-2028" },
+  "mentor-foundation-6m":  { amount: 3499,  label: "Foundation-Mentorship (Class 9th -10th)" },
 
   // ── International · 1 year (₹13,999) ──
-  "mentor-jee-2027-intl":      { amount: 13999, label: "JEE 2027 Mentorship – International (1 Year)" },
-  "mentor-neet-2027-intl":     { amount: 13999, label: "NEET 2027 Mentorship – International (1 Year)" },
-  "mentor-jee-2028-intl":      { amount: 13999, label: "JEE 2028 Mentorship – International (1 Year)" },
-  "mentor-neet-2028-intl":     { amount: 13999, label: "NEET 2028 Mentorship – International (1 Year)" },
-  "mentor-foundation-intl":    { amount: 13999, label: "Foundation Mentorship – International (1 Year)" },
+  "mentor-jee-2027-intl":      { amount: 13999, label: "Jee-Mentorship-2027 (International)" },
+  "mentor-neet-2027-intl":     { amount: 13999, label: "Neet-Mentorship-2027 (International)" },
+  "mentor-jee-2028-intl":      { amount: 13999, label: "Jee-Mentorship-2028 (International)" },
+  "mentor-neet-2028-intl":     { amount: 13999, label: "Neet-Mentorship-2028 (International)" },
+  "mentor-foundation-intl":    { amount: 13999, label: "Foundation-Mentorship (Class 9th -10th) (International)" },
 };
 
 /* Map any plan key to its "family" (base batch name) for coupon matching.
@@ -303,6 +306,9 @@ router.post("/check-qr", optionalAuth, async (req, res) => {
           razorpayOrderId:   qrId,
           razorpayPaymentId: payment.id,
           status: "paid",
+          accessStatus: "active",
+          revokedAt: null,
+          accessUpdatedAt: new Date(),
           emailApproved: false,
           confirmationEmailSent: false,
           approvalToken,
@@ -321,6 +327,17 @@ router.post("/check-qr", optionalAuth, async (req, res) => {
 
       if (couponCode && discount > 0) {
         await Coupon.updateOne({ code: couponCode }, { $inc: { usageCount: 1 } }).catch(() => {});
+      }
+
+      if (enr) {
+        emitAccessChange({
+          enrollmentId: enr._id,
+          plan: enr.plan,
+          studentId: studentAssignedId,
+          email: enr.email,
+          userId: enr.userId,
+          accessStatus: "active",
+        });
       }
 
       sendAdminPaymentApprovalEmail({
@@ -412,6 +429,12 @@ router.post("/verify", optionalAuth, async (req, res) => {
     // Best-effort: the money has already moved, so a DB hiccup must not fail
     // the response to the customer.
     try {
+      const existingPaid = await Enrollment.findOne({ razorpayOrderId: razorpay_order_id, status: "paid" })
+        .select("_id razorpayPaymentId")
+        .lean();
+      if (existingPaid) {
+        return res.json({ ok: true, paymentId: existingPaid.razorpayPaymentId || razorpay_payment_id });
+      }
       const approvalToken = crypto.randomBytes(32).toString("hex");
       const enr = await Enrollment.findOneAndUpdate(
         { razorpayOrderId: razorpay_order_id },
@@ -439,6 +462,9 @@ router.post("/verify", optionalAuth, async (req, res) => {
           razorpayOrderId:   razorpay_order_id,
           razorpayPaymentId: razorpay_payment_id,
           status: "paid",
+          accessStatus: "active",
+          revokedAt: null,
+          accessUpdatedAt: new Date(),
           emailApproved: false,
           confirmationEmailSent: false,
           approvalToken,
@@ -457,6 +483,17 @@ router.post("/verify", optionalAuth, async (req, res) => {
       // Increment the coupon usage counter after a successful paid enrolment.
       if (couponCode && discount > 0) {
         await Coupon.updateOne({ code: couponCode }, { $inc: { usageCount: 1 } }).catch(() => {});
+      }
+
+      if (enr) {
+        emitAccessChange({
+          enrollmentId: enr._id,
+          plan: enr.plan,
+          studentId: studentAssignedId,
+          email: enr.email,
+          userId: enr.userId,
+          accessStatus: "active",
+        });
       }
 
       // Workflow: Send email to ADMIN first for review & approval before sending user receipt
@@ -546,6 +583,9 @@ async function recordCapturedRazorpayPayment(payment, order = null, { sendAlert 
       razorpayOrderId: orderId || paymentId,
       razorpayPaymentId: paymentId,
       status: "paid",
+      accessStatus: "active",
+      revokedAt: null,
+      accessUpdatedAt: new Date(),
       emailApproved: false,
       confirmationEmailSent: false,
       approvalToken,
@@ -726,10 +766,15 @@ router.get("/my-enrollments", requireAuth, async (req, res) => {
     const enrollments = await Promise.all(items.map(async (e) => {
       const isMentor = /^mentor-/.test(e.plan);
       const studentId = isMentor ? (e.studentId || await ensureStudentId(e._id, e.createdAt)) : null;
+      const accessStatus = e.accessStatus === "revoked" ? "revoked" : "active";
       return {
         ...e,
         studentId,
         planLabel: PLANS[e.plan]?.label || e.plan,
+        accessStatus,
+        revokedAt: e.revokedAt || null,
+        daysSinceEnrollment: daysSinceEnrollment(e.createdAt),
+        purchasePath: purchasePathForPlan(e.plan),
         ...(isMentor ? { batchLabel: batchLabelFor(e.plan), validUntil: validUntilFor(e.plan, e.createdAt) } : {}),
       };
     }));
@@ -746,11 +791,140 @@ router.get("/enrollments", requireAdmin, async (req, res) => {
   try {
     await syncMissingRazorpayPayments({ force: req.query.sync === "1", count: 40 }).catch(() => {});
     const items = await Enrollment.find({ status: "paid" }).sort({ createdAt: -1 }).lean();
-    const enrollments = items.map((e) => ({ ...e, planLabel: PLANS[e.plan]?.label || e.plan }));
+    const enrollments = items.map((e) => ({
+      ...e,
+      planLabel: PLANS[e.plan]?.label || e.plan,
+      paymentStatusLabel: "Successful",
+      accessStatus: e.accessStatus === "revoked" ? "revoked" : "active",
+      revokedAt: e.revokedAt || null,
+      daysSinceEnrollment: daysSinceEnrollment(e.createdAt),
+      purchasePath: purchasePathForPlan(e.plan),
+    }));
     res.json({ total: enrollments.length, enrollments });
   } catch (e) {
     console.error("[payment/enrollments]", e?.message || e);
     res.status(500).json({ error: "Server error" });
+  }
+});
+
+/* ── Admin: Payments & Enrollments section (all statuses + access control) ── */
+router.get("/admin-enrollments", requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  try {
+    if (req.query.sync === "1") {
+      await syncMissingRazorpayPayments({ force: true, count: 40 }).catch(() => {});
+    }
+    const items = await Enrollment.find().sort({ createdAt: -1 }).lean();
+    const enrollments = items.map((e) => {
+      const paymentStatusLabel =
+        e.status === "paid" ? "Successful" : e.status === "failed" ? "Failed" : "Pending";
+      return {
+        ...e,
+        planLabel: PLANS[e.plan]?.label || e.plan,
+        paymentStatusLabel,
+        accessStatus: e.accessStatus === "revoked" ? "revoked" : "active",
+        revokedAt: e.revokedAt || null,
+        daysSinceEnrollment: daysSinceEnrollment(e.createdAt),
+        purchasePath: purchasePathForPlan(e.plan),
+      };
+    });
+    res.json({ total: enrollments.length, enrollments });
+  } catch (e) {
+    console.error("[payment/admin-enrollments]", e?.message || e);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+/* ── Admin: Activate or Revoke access for a single enrollment ────── */
+router.patch("/enrollments/:id/access", requireAdmin, async (req, res) => {
+  try {
+    const nextStatus = String(req.body?.accessStatus || "").toLowerCase().trim();
+    if (!["active", "revoked"].includes(nextStatus)) {
+      return res.status(400).json({ error: "accessStatus must be 'active' or 'revoked'" });
+    }
+
+    const now = new Date();
+    const enr = await Enrollment.findByIdAndUpdate(
+      req.params.id,
+      {
+        $set: {
+          accessStatus: nextStatus,
+          revokedAt: nextStatus === "revoked" ? now : null,
+          accessUpdatedAt: now,
+        },
+      },
+      { new: true }
+    ).lean();
+
+    if (!enr) return res.status(404).json({ error: "Enrollment not found" });
+
+    emitAccessChange({
+      enrollmentId: enr._id,
+      plan: enr.plan,
+      studentId: enr.studentId,
+      email: enr.email,
+      userId: enr.userId,
+      accessStatus: nextStatus,
+    });
+
+    res.json({
+      ok: true,
+      enrollment: {
+        ...enr,
+        planLabel: PLANS[enr.plan]?.label || enr.plan,
+        paymentStatusLabel: enr.status === "paid" ? "Successful" : enr.status === "failed" ? "Failed" : "Pending",
+        accessStatus: enr.accessStatus === "revoked" ? "revoked" : "active",
+        daysSinceEnrollment: daysSinceEnrollment(enr.createdAt),
+        purchasePath: purchasePathForPlan(enr.plan),
+      },
+    });
+  } catch (e) {
+    console.error("[payment/enrollments/:id/access]", e?.message || e);
+    res.status(500).json({ error: "Failed to update access status" });
+  }
+});
+
+/* ── Real-time SSE stream for enrollment access updates ──────────── */
+router.get("/access-events", async (req, res) => {
+  try {
+    const adminToken = String(req.query.adminToken || "").trim();
+    if (adminToken) {
+      const p = jwt.verify(adminToken, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+      if (p?.admin === true && !p?.challenge) {
+        return subscribeAccessEvents(req, res, { role: "admin" });
+      }
+      return res.status(403).end();
+    }
+
+    const mentorToken = String(req.query.mentorToken || "").trim();
+    if (mentorToken) {
+      const p = jwt.verify(mentorToken, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+      if (p?.typ === "mentor" && p.id) {
+        const m = await Mentor.findById(p.id).select("active tokenVersion students").lean();
+        if (!m || !m.active || (m.tokenVersion || 0) !== (p.v || 0)) return res.status(401).end();
+        const studentIds = new Set((m.students || []).map((s) => String(s).toUpperCase()));
+        return subscribeAccessEvents(req, res, { role: "mentor", studentIds });
+      }
+      return res.status(403).end();
+    }
+
+    const studentToken = String(req.query.token || "").trim();
+    if (studentToken) {
+      const p = jwt.verify(studentToken, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+      if (p?.id && p.admin !== true && (p.typ === undefined || p.typ === "student")) {
+        const u = await User.findById(p.id).select("email tokenVersion").lean();
+        if (!u || (u.tokenVersion || 0) !== (p.v || 0)) return res.status(401).end();
+        return subscribeAccessEvents(req, res, {
+          role: "student",
+          userId: String(u._id),
+          email: String(u.email || "").toLowerCase(),
+        });
+      }
+    }
+
+    return res.status(401).end();
+  } catch {
+    return res.status(401).end();
   }
 });
 

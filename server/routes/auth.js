@@ -7,7 +7,7 @@ import Enrollment from "../models/Enrollment.js";
 import Mentor from "../models/Mentor.js";
 import MentorActivityLog from "../models/MentorActivityLog.js";
 import { requireAuth } from "../middleware/auth.js";
-import { signStudentToken } from "../utils/tokens.js";
+import { signStudentToken, getSessionAuthAt, isSessionWithinMaxAge } from "../utils/tokens.js";
 import { hashPassword, needsPasswordUpgrade, verifyPassword } from "../utils/passwords.js";
 import { sendPasswordResetEmail, sendVerificationTokenEmail } from "../utils/mailer.js";
 import { trackStudentActiveSession } from "../utils/studentActivity.js";
@@ -33,6 +33,14 @@ const otpVerifyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10, // max 10 OTP verify attempts per 15 min window
   message: { error: "Too many verification attempts. Please request a new reset link." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30, // cap background/manual session refreshes per IP
+  message: { error: "Too many session refresh attempts. Please sign in again." },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -127,17 +135,18 @@ router.get("/me", requireAuth, async (req, res) => {
   res.json({ user });
 });
 
-// Swap a still-valid token for a fresh one. This is what lets the session TTL be
-// short without logging active people out: the client renews in the background
-// rather than the user being bounced to the login screen mid-task.
-//
-// It is NOT a way to extend a dead or revoked token — requireAuth has already
-// rejected those, so a stolen token that's been revoked cannot renew itself.
-router.post("/refresh", requireAuth, async (req, res) => {
+// Swap a still-valid token for a fresh one ONLY within the bounded session
+// lifetime (authAt + MAX_STUDENT_SESSION_MS). `authAt` is preserved from login
+// so silent background renewal can never extend a stolen token forever.
+router.post("/refresh", refreshLimiter, requireAuth, async (req, res) => {
   try {
+    if (!isSessionWithinMaxAge(req.user)) {
+      return res.status(401).json({ error: "Session lifetime expired, please sign in again" });
+    }
     const user = await User.findById(req.user.id).select("tokenVersion").lean();
     if (!user) return res.status(404).json({ error: "Not found" });
-    res.json({ token: sign(user) });
+    const authAt = getSessionAuthAt(req.user) || Date.now();
+    res.json({ token: sign(user, { authAt }) });
   } catch (e) {
     console.error("[auth/refresh]", e.message);
     res.status(500).json({ error: "Could not refresh session" });
@@ -318,8 +327,8 @@ router.post("/verify-reset-otp", otpVerifyLimiter, async (req, res) => {
     res.json({
       ok: true,
       message: "OTP verified! A verification token has been sent to your email.",
-      // Dev mode only — for local testing without email delivery
-      ...(process.env.OTP_DEV_MODE !== "false" ? { devToken: verificationToken } : {}),
+      // Dev mode only — never return verification tokens in production
+      ...(process.env.NODE_ENV !== "production" && process.env.OTP_DEV_MODE !== "false" ? { devToken: verificationToken } : {}),
     });
   } catch (e) {
     console.error("[auth/verify-reset-otp]", e.message);

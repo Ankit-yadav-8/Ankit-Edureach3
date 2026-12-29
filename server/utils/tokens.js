@@ -1,28 +1,44 @@
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 
 // Student session tokens.
 //
-// Two properties matter here, and the old `{ id }` / 30-day token had neither:
-//
-//  1. TYPE. Admin, mentor and student tokens are all signed with the same
-//     JWT_SECRET, so a valid signature proves only that we issued the token —
-//     not who for. `typ` is what lets requireAuth refuse a mentor token.
-//
-//  2. REVOCATION. A JWT is valid until it expires; there is no way to take one
-//     back. `v` pins the token to User.tokenVersion, so bumping that field
-//     invalidates every token already issued for that account — which is what
-//     makes "log out everywhere" and "password changed" actually mean something.
-//
-// The TTL is deliberately shorter than the old 30 days: a stolen token is a
-// bearer credential, and a month is a long time to hand someone. Active users
-// don't notice, because the client silently swaps a nearly-expired token for a
-// fresh one via POST /api/auth/refresh.
-export const STUDENT_TTL = "7d";
+// Security properties:
+//  1. TYPE (`typ: "student"`). Refuses mentor/admin tokens even though they share
+//     JWT_SECRET.
+//  2. REVOCATION (`v: user.tokenVersion`). Bumping tokenVersion immediately invalidates
+//     every issued token on password reset or "log out everywhere".
+//  3. SHORT ACCESS TTL + BOUNDED SESSION LIFETIME (`authAt` + `MAX_STUDENT_SESSION_MS`).
+//     Each access token expires in 24h, and background /refresh preserves the
+//     original `authAt` timestamp instead of extending sessions infinitely — forcing
+//     re-authentication after 14 days maximum.
+export const STUDENT_TTL = "24h";
+export const MAX_STUDENT_SESSION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days max across refreshes
 
-export function signStudentToken(user) {
+export function getSessionAuthAt(payload) {
+  if (!payload) return null;
+  if (typeof payload.authAt === "number" && Number.isFinite(payload.authAt)) return payload.authAt;
+  if (typeof payload.iat === "number" && Number.isFinite(payload.iat)) return payload.iat * 1000;
+  return null;
+}
+
+export function isSessionWithinMaxAge(payload, now = Date.now()) {
+  const authAt = getSessionAuthAt(payload);
+  if (!authAt || authAt > now + 5 * 60 * 1000) return false;
+  return now - authAt < MAX_STUDENT_SESSION_MS;
+}
+
+export function signStudentToken(user, { authAt } = {}) {
+  const originMs = typeof authAt === "number" && Number.isFinite(authAt) ? authAt : Date.now();
   return jwt.sign(
-    { typ: "student", id: String(user._id), v: user.tokenVersion || 0 },
+    {
+      typ: "student",
+      id: String(user._id),
+      v: user.tokenVersion || 0,
+      authAt: originMs,
+      jti: crypto.randomUUID(),
+    },
     process.env.JWT_SECRET,
-    { expiresIn: STUDENT_TTL }
+    { algorithm: "HS256", expiresIn: STUDENT_TTL }
   );
 }

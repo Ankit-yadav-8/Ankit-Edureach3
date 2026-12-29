@@ -18,6 +18,7 @@ import {
   apiMentorStudentProgress, apiMentorStudentTests, apiMentorStudentTasks,
   apiMentorSetStudentTasks, apiMentorStudentsOverview,
 } from "../auth/api.js";
+import { daysSinceEnrollment, subscribePlanAccessEvents } from "../utils/planAccess.js";
 
 const ACCENT = "#FF693D";
 const SORA = "'Sora', 'Plus Jakarta Sans', system-ui, sans-serif";
@@ -722,24 +723,7 @@ export default function MentorDashboard() {
     };
   }, [token, signOut]);
 
-  // Load assigned students list
-  useEffect(() => {
-    if (!token || !mentor || mentor.mustChangePassword) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const { students: list } = await apiMentorStudents(token);
-        if (cancelled) return;
-        setStudents(list);
-        setActiveId((cur) => cur || list[0]?.studentId || "");
-      } catch (e) {
-        if (!cancelled) setErr(e.message || "Could not load assigned students");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [token, mentor]);
+  // Assigned students list is loaded and kept in real-time sync below via reloadAssignedStudents.
 
   // Load single student data + auto-sync on focus/visibility change
   useEffect(() => {
@@ -815,6 +799,32 @@ export default function MentorDashboard() {
   const [loadingAllTasks, setLoadingAllTasks] = useState(false);
   const [rosterSearch, setRosterSearch] = useState("");
   const [rosterStatusFilter, setRosterStatusFilter] = useState("all");
+  const [accessRefreshTick, setAccessRefreshTick] = useState(0);
+
+  // Load assigned students list & keep real-time sync with Admin access changes
+  const reloadAssignedStudents = useCallback(async () => {
+    if (!token || !mentor || mentor.mustChangePassword) return;
+    try {
+      const { students: list } = await apiMentorStudents(token);
+      setStudents(list || []);
+      setActiveId((cur) => cur || list?.[0]?.studentId || "");
+    } catch (e) {
+      setErr(e.message || "Could not load assigned students");
+    }
+  }, [token, mentor]);
+
+  useEffect(() => {
+    if (!token || !mentor || mentor.mustChangePassword) return undefined;
+    reloadAssignedStudents();
+    return subscribePlanAccessEvents({
+      mentorToken: token,
+      pollMs: 15000,
+      onEvent: () => {
+        reloadAssignedStudents();
+        setAccessRefreshTick((t) => t + 1);
+      },
+    });
+  }, [token, mentor, reloadAssignedStudents]);
 
   const fetchAllMenteesTasks = useCallback(async () => {
     if (!token) return;
@@ -1483,37 +1493,38 @@ export default function MentorDashboard() {
                   {/* Clean Mentee ID hover pill */}
                   {activeStudent && (
                     <div
-                      title={`Student ID: ${activeStudent.studentId} · Plan: ${activeStudent.plan || "Mentee"}`}
+                      title={`Student ID: ${activeStudent.studentId} · Plan: ${activeStudent.planLabel || activeStudent.plan || "Mentee"}`}
                       style={{
                         marginTop: 6,
-                        padding: "4px 8px",
+                        padding: "5px 8px",
                         borderRadius: 6,
-                        background: "#f8fafc",
-                        border: "1px solid #e2e8f0",
+                        background: activeStudent.accessStatus === "revoked" ? "#fff1f2" : "#f8fafc",
+                        border: `1px solid ${activeStudent.accessStatus === "revoked" ? "#fecdd3" : "#e2e8f0"}`,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
+                        gap: 6,
                         fontSize: 11,
                         color: "#64748b",
                         cursor: "pointer",
                         transition: "all .15s ease",
                       }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = "rgba(255,105,61,0.4)";
-                        e.currentTarget.style.background = "#fff7ed";
-                        e.currentTarget.style.color = ACCENT;
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = "#e2e8f0";
-                        e.currentTarget.style.background = "#f8fafc";
-                        e.currentTarget.style.color = "#64748b";
-                      }}
                     >
                       <span style={{ fontFamily: "monospace", fontSize: 10.5, fontWeight: 700 }}>
                         {activeStudent.studentId}
                       </span>
-                      <span style={{ fontSize: 10, fontWeight: 700, textTransform: "capitalize" }}>
-                        {activeStudent.plan?.replace("mentor-", "") || "Mentee"}
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 800,
+                          color: activeStudent.accessStatus === "revoked" ? "#b91c1c" : "#15803d",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                        }}
+                      >
+                        <span style={{ width: 6, height: 6, borderRadius: "50%", background: activeStudent.accessStatus === "revoked" ? "#dc2626" : "#16a34a" }} />
+                        {activeStudent.accessStatus === "revoked" ? "Revoked" : "Active"}
                       </span>
                     </div>
                   )}
@@ -1816,12 +1827,30 @@ export default function MentorDashboard() {
                               </span>
                               {activeStudent.plan && (
                                 <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#f1f5f9", color: "#475569", textTransform: "uppercase" }}>
-                                  {activeStudent.plan.replace(/^mentor-|-6m$|-intl$/g, "")}
+                                  {activeStudent.planLabel || activeStudent.plan.replace(/^mentor-|-6m$|-intl$/g, "")}
                                 </span>
                               )}
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 800,
+                                  padding: "2px 9px",
+                                  borderRadius: 999,
+                                  background: activeStudent.accessStatus === "revoked" ? "#fee2e2" : "#dcfce7",
+                                  border: `1px solid ${activeStudent.accessStatus === "revoked" ? "#fecaca" : "#bbf7d0"}`,
+                                  color: activeStudent.accessStatus === "revoked" ? "#b91c1c" : "#15803d",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 5,
+                                }}
+                              >
+                                <span style={{ width: 7, height: 7, borderRadius: "50%", background: activeStudent.accessStatus === "revoked" ? "#dc2626" : "#16a34a" }} />
+                                {activeStudent.accessStatus === "revoked" ? "Revoked" : "Active"}
+                              </span>
                             </div>
                             <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
-                              {activeStudent.email || "Mentee workspace"} · Active 1-on-1 tracking
+                              {activeStudent.email || "Mentee workspace"}
+                              {activeStudent.since ? ` · Enrolled ${new Date(activeStudent.since).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })} (${activeStudent.daysSinceEnrollment ?? daysSinceEnrollment(activeStudent.since)} days)` : ""}
                             </div>
                           </div>
                         </div>
@@ -2367,6 +2396,7 @@ export default function MentorDashboard() {
             {activeTab === "matrix" && (
               <AllMenteesMatrix
                 token={token}
+                refreshSignal={accessRefreshTick}
                 onSelectStudent={(sid) => {
                   setActiveId(sid);
                   setActiveTab("workspace");

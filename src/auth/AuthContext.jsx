@@ -26,18 +26,22 @@ function clearCache() {
   localStorage.removeItem("cp:plans");
 }
 
-// Sessions are deliberately short-lived (see server/utils/tokens.js), so an
-// active user's token is renewed in the background before it lapses rather than
-// bouncing them to the login screen mid-task.
-const RENEW_WHEN_UNDER_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
+// Access tokens expire in 24h; an active user's token is silently refreshed when
+// <6h remain, bounded by the server's 14-day max session cap (`authAt`).
+const RENEW_WHEN_UNDER_MS = 6 * 60 * 60 * 1000; // 6 hours
+const MAX_SESSION_MS      = 14 * 24 * 60 * 60 * 1000; // 14 days cap
 
-/* Reads `exp` out of the JWT body. This is a scheduling hint only - nothing is
-   trusted from it, the server verifies every token on every request. */
-function msUntilExpiry(token) {
+/* Reads `exp` & `authAt` out of the JWT body as scheduling hints only — the
+   server verifies signature, tokenVersion, and max age on every request. */
+function readTokenTiming(token) {
   try {
     const body = JSON.parse(atob(token.split(".")[1]));
-    return typeof body.exp === "number" ? body.exp * 1000 - Date.now() : null;
-  } catch { return null; }
+    const now = Date.now();
+    const msLeft = typeof body.exp === "number" ? body.exp * 1000 - now : null;
+    const authAt = typeof body.authAt === "number" ? body.authAt : (typeof body.iat === "number" ? body.iat * 1000 : null);
+    const maxLeft = authAt ? (authAt + MAX_SESSION_MS) - now : null;
+    return { msLeft, maxLeft };
+  } catch { return { msLeft: null, maxLeft: null }; }
 }
 
 // ── provider ──────────────────────────────────────────────────
@@ -57,24 +61,48 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!token) { setUser(null); return; }
     let cancelled = false;
+    let renewTimer = null;
+
+    const tryRefresh = async () => {
+      try {
+        const { token: fresh } = await apiRefresh(token);
+        if (cancelled || !fresh) return;
+        localStorage.setItem(TOKEN_KEY, fresh);
+        setToken(fresh); // re-runs this effect once with the new token
+      } catch (err) {
+        if (cancelled) return;
+        if (err?.status === 401 || err?.status === 403) {
+          clearCache();
+          setToken("");
+          setUser(null);
+        }
+      }
+    };
 
     // Background verify - update user silently; clear if the token is stale.
     // This is also where a REVOKED session lands: the server now rejects a token
-    // whose version no longer matches the account (password reset, log-out-
-    // everywhere), and that 401 signs this device out for real.
+    // whose version no longer matches or whose 14-day lifetime elapsed.
     apiMe(token)
       .then(async ({ user }) => {
         if (cancelled) return;
         setUser(user); writeCache(user);
 
-        const left = msUntilExpiry(token);
-        if (left !== null && left < RENEW_WHEN_UNDER_MS) {
-          try {
-            const { token: fresh } = await apiRefresh(token);
-            if (cancelled || !fresh) return;
-            localStorage.setItem(TOKEN_KEY, fresh);
-            setToken(fresh); // re-runs this effect once with the new token
-          } catch { /* keep the current token; it's still valid until it isn't */ }
+        const { msLeft, maxLeft } = readTokenTiming(token);
+        if (maxLeft !== null && maxLeft <= 0) {
+          clearCache(); setToken(""); setUser(null);
+          return;
+        }
+        if (msLeft !== null) {
+          if (msLeft < RENEW_WHEN_UNDER_MS) {
+            await tryRefresh();
+          } else {
+            // Schedule renewal right before the 24h access window drops under 6h,
+            // keeping active exam/study tabs alive seamlessly within the 14d cap.
+            const waitMs = Math.max(5000, msLeft - RENEW_WHEN_UNDER_MS);
+            if (waitMs < 24 * 60 * 60 * 1000) {
+              renewTimer = setTimeout(() => { if (!cancelled) tryRefresh(); }, waitMs);
+            }
+          }
         }
       })
       .catch((err) => {
@@ -89,7 +117,10 @@ export function AuthProvider({ children }) {
         }
       });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (renewTimer) clearTimeout(renewTimer);
+    };
   }, [token]);
 
   const save = ({ token, user }) => {

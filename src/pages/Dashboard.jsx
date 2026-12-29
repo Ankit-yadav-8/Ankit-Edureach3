@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, ShieldCheck, X, Pencil, LogOut, ShieldOff, Bot, User, Bookmark, Layers, Trophy, GraduationCap, ArrowRightLeft, Map, Building, Users } from "lucide-react";
+import { Loader2, ShieldCheck, X, Pencil, LogOut, ShieldOff, Bot, User, Bookmark, Layers, Trophy, GraduationCap, ArrowRightLeft, Map, Building, Users, Lock } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { apiMyEnrollments, apiUpdateProfile } from "../auth/api.js";
+import PlanExpiredModal from "../components/PlanExpiredModal.jsx";
+import { daysSinceEnrollment, purchasePathForPlan, subscribePlanAccessEvents } from "../utils/planAccess.js";
 
 /* ── Palette ──────────────────────────────────────────────────────── */
 const DISPLAY = '"Space Grotesk", "Sora", sans-serif';
@@ -179,6 +181,7 @@ export default function Dashboard() {
   const [allBusy, setAllBusy] = useState(false);
   const [allMsg, setAllMsg] = useState("");
   const [editOpen, setEditOpen] = useState(false);
+  const [revokedModal, setRevokedModal] = useState(null);
 
   async function signOutEverywhere() {
     setAllBusy(true); setAllMsg("");
@@ -203,17 +206,32 @@ export default function Dashboard() {
     const cached = readCachedPlans();
     if (cached) { setPlans(cached); setLoading(false); }
 
-    apiMyEnrollments(token)
-      .then((d) => {
-        if (!alive) return;
-        const fresh = d.enrollments || [];
-        setPlans(fresh);
-        writeCachedPlans(fresh);
-      })
-      .catch(() => { if (alive && !cached) setPlans([]); })
-      .finally(() => { if (alive) setLoading(false); });
+    const syncPlans = () => {
+      apiMyEnrollments(token)
+        .then((d) => {
+          if (!alive) return;
+          const fresh = d.enrollments || [];
+          setPlans(fresh);
+          writeCachedPlans(fresh);
+        })
+        .catch(() => { if (alive && !cached) setPlans([]); })
+        .finally(() => { if (alive) setLoading(false); });
+    };
 
-    return () => { alive = false; };
+    syncPlans();
+
+    const unsub = subscribePlanAccessEvents({
+      token,
+      pollMs: 15000,
+      onEvent: () => {
+        if (alive) syncPlans();
+      },
+    });
+
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, [token]);
 
   if (!isLoggedIn) {
@@ -362,7 +380,11 @@ export default function Dashboard() {
                   <span style={{ fontFamily: INTER, fontWeight: 700, fontSize: 16, color: "var(--text)" }}>My plans</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  {!loading && plans.length > 0 && <span style={{ fontSize: 12, color: "var(--text-soft)", fontWeight: 500 }}>{plans.length} active</span>}
+                  {!loading && plans.length > 0 && (
+                    <span style={{ fontSize: 12, color: "var(--text-soft)", fontWeight: 500 }}>
+                      {plans.filter((p) => p.accessStatus !== "revoked").length} active
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -372,26 +394,104 @@ export default function Dashboard() {
                 </div>
               ) : plans.length > 0 ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                  {plans.map((p, i) => (
-                    <div key={p._id} className="raised-sm" style={{ display: "flex", alignItems: "center", gap: 16, padding: "16px 20px", borderRadius: 16, background: "var(--base)", flexWrap: "wrap" }}>
-                      <div style={{ width: 44, height: 44, borderRadius: 14, background: "rgba(16,185,129,0.1)", flexShrink: 0, display: "grid", placeItems: "center", boxShadow: "0 4px 12px rgba(16,185,129,0.15)" }}>
-                        <Layers size={18} color="#10b981" />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 150 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <span style={{ fontFamily: INTER, fontWeight: 700, fontSize: 14, color: "var(--text)" }}>{p.planLabel || p.plan}</span>
-                          <span className="raised-sm" style={{ fontSize: 9, fontWeight: 800, padding: "4px 8px", borderRadius: 6, color: "#10B981", background: "#fff" }}>ACTIVE</span>
+                  {plans.map((p) => {
+                    const isRevoked = p.accessStatus === "revoked";
+                    const days = p.daysSinceEnrollment ?? daysSinceEnrollment(p.createdAt);
+                    const handleOpenPlan = () => {
+                      if (isRevoked) {
+                        setRevokedModal({
+                          plan: p.plan,
+                          planLabel: p.planLabel || p.plan,
+                          purchasePath: p.purchasePath || purchasePathForPlan(p.plan),
+                        });
+                        return;
+                      }
+                      if (isMentorshipPlan(p.plan)) {
+                        navigate(`/mentorship-dashboard?plan=${encodeURIComponent(p.plan)}`);
+                      } else {
+                        navigate(p.purchasePath || purchasePathForPlan(p.plan));
+                      }
+                    };
+                    return (
+                      <div
+                        key={p._id}
+                        className="raised-sm"
+                        onClick={handleOpenPlan}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 16,
+                          padding: "16px 20px",
+                          borderRadius: 16,
+                          background: isRevoked ? "#fff8f8" : "var(--base)",
+                          border: isRevoked ? "1px solid #fecdd3" : "none",
+                          flexWrap: "wrap",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 44,
+                            height: 44,
+                            borderRadius: 14,
+                            background: isRevoked ? "rgba(225,29,72,0.1)" : "rgba(16,185,129,0.1)",
+                            flexShrink: 0,
+                            display: "grid",
+                            placeItems: "center",
+                            boxShadow: isRevoked ? "0 4px 12px rgba(225,29,72,0.14)" : "0 4px 12px rgba(16,185,129,0.15)",
+                          }}
+                        >
+                          {isRevoked ? <Lock size={18} color="#e11d48" /> : <Layers size={18} color="#10b981" />}
                         </div>
-                        <div style={{ fontSize: 11.5, color: "var(--text-soft)", marginTop: 4, fontWeight: 500 }}>{fmtDate(p.createdAt)}{p.razorpayPaymentId ? ` · ${p.razorpayPaymentId}` : ""}</div>
-                      </div>
-                      {isMentorshipPlan(p.plan) && (
-                        <button onClick={() => navigate(`/mentorship-dashboard?plan=${encodeURIComponent(p.plan)}`)} className="raised-sm"
-                          style={{ padding: "8px 20px", borderRadius: 12, border: "none", background: "#FF5A36", color: "#fff", fontFamily: INTER, fontWeight: 600, fontSize: 12, cursor: "pointer", flexShrink: 0 }}>
-                          Open
+                        <div style={{ flex: 1, minWidth: 150 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                            <span style={{ fontFamily: INTER, fontWeight: 700, fontSize: 14, color: "var(--text)" }}>
+                              {p.planLabel || p.plan}
+                            </span>
+                            <span
+                              className="raised-sm"
+                              style={{
+                                fontSize: 9.5,
+                                fontWeight: 800,
+                                padding: "4px 8px",
+                                borderRadius: 6,
+                                color: isRevoked ? "#be123c" : "#10B981",
+                                background: isRevoked ? "#ffe4e6" : "#fff",
+                              }}
+                            >
+                              {isRevoked ? "REVOKED" : "ACTIVE"}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11.5, color: "var(--text-soft)", marginTop: 4, fontWeight: 500 }}>
+                            Enrolled {fmtDate(p.createdAt)} ({days} {days === 1 ? "day" : "days"} ago)
+                            {p.razorpayPaymentId ? ` · ${p.razorpayPaymentId}` : ""}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenPlan();
+                          }}
+                          className="raised-sm"
+                          style={{
+                            padding: "8px 20px",
+                            borderRadius: 12,
+                            border: "none",
+                            background: isRevoked ? "#e11d48" : "#FF5A36",
+                            color: "#fff",
+                            fontFamily: INTER,
+                            fontWeight: 600,
+                            fontSize: 12,
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {isRevoked ? "Expired · Details" : "Open"}
                         </button>
-                      )}
-                    </div>
-                  ))}
+                      </div>
+                    );
+                  })}
                   
                   <button onClick={() => navigate("/mentorship")} style={{ background: "transparent", border: "none", color: "#FF5A36", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: INTER, padding: "16px 0 0", width: "100%", textAlign: "center", display: "block" }}>
                     Explore all plans
@@ -444,6 +544,17 @@ export default function Dashboard() {
       {/* Edit info modal */}
       {editOpen && (
         <EditInfoModal user={user} token={token} onClose={() => setEditOpen(false)} onSaved={(u) => updateUser?.(u)} />
+      )}
+
+      {/* Revoked Plan Expired Modal */}
+      {revokedModal && (
+        <PlanExpiredModal
+          open={Boolean(revokedModal)}
+          plan={revokedModal.plan}
+          planLabel={revokedModal.planLabel}
+          purchasePath={revokedModal.purchasePath}
+          onClose={() => setRevokedModal(null)}
+        />
       )}
 
       {/* Logout confirmation */}

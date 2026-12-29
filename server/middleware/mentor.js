@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import Mentor from "../models/Mentor.js";
 import Enrollment from "../models/Enrollment.js";
@@ -10,13 +11,12 @@ import User from "../models/User.js";
 // act as a student.
 export const MENTOR_TYP = "mentor";
 
-// Short TTL: this token reads other people's study data, so it should not be a
-// long-lived bearer credential the way the 30-day student token is.
+// Short TTL: reads student data, so cap at 8h with explicit HS256 + unique jti.
 export function signMentorToken(mentor) {
   return jwt.sign(
-    { typ: MENTOR_TYP, id: String(mentor._id), v: mentor.tokenVersion || 0 },
+    { typ: MENTOR_TYP, id: String(mentor._id), v: mentor.tokenVersion || 0, jti: crypto.randomUUID() },
     process.env.JWT_SECRET,
-    { expiresIn: "12h" }
+    { algorithm: "HS256", expiresIn: "8h" }
   );
 }
 
@@ -29,7 +29,7 @@ export async function requireMentor(req, res, next) {
   if (!token) return res.status(401).json({ error: "Not authenticated" });
 
   let payload;
-  try { payload = jwt.verify(token, process.env.JWT_SECRET); }
+  try { payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] }); }
   catch { return res.status(401).json({ error: "Invalid or expired token" }); }
 
   if (payload?.typ !== MENTOR_TYP || !payload.id) {
@@ -132,7 +132,7 @@ export async function resolveAssignedStudent(mentor, rawStudentId) {
   if (!assigned.includes(studentId)) return null;
 
   const enr = await Enrollment.findOne({ studentId, status: "paid" })
-    .select("studentId userId name email parentEmail phone phone10 plan createdAt")
+    .select("studentId userId name email parentEmail phone phone10 plan accessStatus revokedAt createdAt")
     .lean();
   if (!enr) return null;
 

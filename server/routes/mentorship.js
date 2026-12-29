@@ -19,8 +19,53 @@ import Mentor from "../models/Mentor.js";
 import { requireAuth } from "../middleware/auth.js";
 import { sendMail } from "../utils/mailer.js";
 import { trackStudentActiveSession } from "../utils/studentActivity.js";
+import { purchasePathForPlan } from "../utils/plans.js";
 
 const router = express.Router();
+
+// Returns a revoked Enrollment if the requested plan (or student's only plans)
+// has been revoked by an admin. Leaving other active plans untouched!
+async function findRevokedPlanForStudent({ userId, email, plan, studentId }) {
+  const or = [];
+  if (email) or.push({ email: String(email).toLowerCase() });
+  if (userId) or.push({ userId });
+  if (or.length === 0) return null;
+
+  if (plan && plan !== "default" && /^mentor-/.test(plan)) {
+    const enr = await Enrollment.findOne({ status: "paid", plan, $or: or })
+      .sort({ createdAt: -1 })
+      .select("plan accessStatus")
+      .lean();
+    return enr && enr.accessStatus === "revoked" ? enr : null;
+  }
+
+  if (studentId) {
+    const enr = await Enrollment.findOne({ status: "paid", studentId, $or: or })
+      .sort({ createdAt: -1 })
+      .select("plan accessStatus")
+      .lean();
+    return enr && enr.accessStatus === "revoked" ? enr : null;
+  }
+
+  // Fallback ("default"): blocked only if student has revoked plan(s) and zero active ones.
+  const active = await Enrollment.exists({
+    status: "paid",
+    plan: { $gte: "mentor-", $lt: "mentor." },
+    accessStatus: { $ne: "revoked" },
+    $or: or,
+  });
+  if (active) return null;
+
+  return Enrollment.findOne({
+    status: "paid",
+    plan: { $gte: "mentor-", $lt: "mentor." },
+    accessStatus: "revoked",
+    $or: or,
+  })
+    .sort({ createdAt: -1 })
+    .select("plan accessStatus")
+    .lean();
+}
 
 const esc = (s) => String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
 const cap = (arr, n = 40) => (Array.isArray(arr) ? arr.slice(0, n) : []);
@@ -491,6 +536,14 @@ router.post("/parent-report", requireAuth, async (req, res) => {
     }
 
     if (!enr) return res.status(404).json({ error: "No active mentorship enrolment found." });
+    if (enr.accessStatus === "revoked") {
+      return res.status(403).json({
+        error: "Your plan access has expired. Please purchase the plan again.",
+        code: "PLAN_REVOKED",
+        plan: enr.plan,
+        purchasePath: purchasePathForPlan(enr.plan),
+      });
+    }
     if (!enr.parentEmail) return res.status(400).json({ error: "No parent email is on file for your enrolment yet — please contact us to add one." });
 
     // ── SERVER-SIDE DEDUPLICATION REMOVED ──
@@ -546,8 +599,19 @@ router.get("/my-tasks", requireAuth, async (req, res) => {
     const email = (user?.email || "").toLowerCase();
     const studentId = String(req.query.studentId || "").trim().toUpperCase();
     if (!email || !studentId) return res.json({ tasks: [] });
-    const owns = await Enrollment.exists({ studentId, email, status: "paid" });
+    const owns = await Enrollment.findOne({ studentId, email, status: "paid" })
+      .sort({ createdAt: -1 })
+      .select("plan accessStatus")
+      .lean();
     if (!owns) return res.json({ tasks: [] });
+    if (owns.accessStatus === "revoked") {
+      return res.status(403).json({
+        error: "Your plan access has expired. Please purchase the plan again.",
+        code: "PLAN_REVOKED",
+        plan: owns.plan,
+        purchasePath: purchasePathForPlan(owns.plan),
+      });
+    }
     const doc = await MentorTask.findOne({ studentId }).select("tasks").lean();
     res.json({ tasks: doc?.tasks || [] });
   } catch (e) {
@@ -565,15 +629,23 @@ router.get("/my-mentor", requireAuth, async (req, res) => {
 
     let enr = null;
     if (studentId) {
-      enr = await Enrollment.findOne({ studentId, email, status: "paid" }).select("studentId").lean();
+      enr = await Enrollment.findOne({ studentId, email, status: "paid" }).select("studentId plan accessStatus").lean();
     }
     if (!enr) {
       enr = await Enrollment.findOne({ email, status: "paid", plan: { $gte: "mentor-", $lt: "mentor." } })
         .sort({ createdAt: -1 })
-        .select("studentId")
+        .select("studentId plan accessStatus")
         .lean();
     }
     if (!enr) return res.json({ mentor: null });
+    if (enr.accessStatus === "revoked") {
+      return res.status(403).json({
+        error: "Your plan access has expired. Please purchase the plan again.",
+        code: "PLAN_REVOKED",
+        plan: enr.plan,
+        purchasePath: purchasePathForPlan(enr.plan),
+      });
+    }
     studentId = String(enr.studentId || studentId).trim().toUpperCase();
     if (!studentId) return res.json({ mentor: null });
 
@@ -609,6 +681,16 @@ router.get("/progress", requireAuth, async (req, res) => {
     const plan = String(req.query.plan || "default").trim();
     if (!email) return res.json({ data: null });
 
+    const revoked = await findRevokedPlanForStudent({ userId: req.user.id, email, plan });
+    if (revoked) {
+      return res.status(403).json({
+        error: "Your plan access has expired. Please purchase the plan again.",
+        code: "PLAN_REVOKED",
+        plan: revoked.plan,
+        purchasePath: purchasePathForPlan(revoked.plan),
+      });
+    }
+
     // Periodically touch user last active if last login was over 15 min ago
     if (!user.lastLogin || (Date.now() - new Date(user.lastLogin).getTime() > 15 * 60 * 1000)) {
       trackStudentActiveSession({
@@ -634,6 +716,16 @@ router.put("/progress", requireAuth, async (req, res) => {
     const email = (user?.email || "").toLowerCase();
     const plan = String(req.query.plan || "default").trim();
     if (!email) return res.status(400).json({ error: "No account email" });
+
+    const revoked = await findRevokedPlanForStudent({ userId: req.user.id, email, plan });
+    if (revoked) {
+      return res.status(403).json({
+        error: "Your plan access has expired. Please purchase the plan again.",
+        code: "PLAN_REVOKED",
+        plan: revoked.plan,
+        purchasePath: purchasePathForPlan(revoked.plan),
+      });
+    }
     const data = req.body?.data;
     if (data == null || typeof data !== "object") return res.status(400).json({ error: "Invalid data" });
     const doc = await MentorProgress.findOneAndUpdate(

@@ -387,15 +387,15 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                 >
                   Clear
                 </button>
-                {Array.from(new Set(students.map((s) => s.batchLabel || s.plan).filter(Boolean))).length > 1 &&
-                  Array.from(new Set(students.map((s) => s.batchLabel || s.plan).filter(Boolean))).map((bLabel) => (
+                {Array.from(new Set(students.map((s) => s.planLabel || s.batchLabel || s.plan).filter(Boolean))).length > 1 &&
+                  Array.from(new Set(students.map((s) => s.planLabel || s.batchLabel || s.plan).filter(Boolean))).map((bLabel) => (
                     <button
                       key={bLabel}
                       type="button"
                       style={{ ...BTN, padding: "4px 10px", fontSize: 11.5, borderColor: "#fed7aa", color: CORAL, background: "#fff7ed" }}
                       onClick={() =>
                         setSelectedSids(
-                          students.filter((s) => (s.batchLabel || s.plan) === bLabel).map((s) => s.studentId)
+                          students.filter((s) => (s.planLabel || s.batchLabel || s.plan) === bLabel).map((s) => s.studentId)
                         )
                       }
                     >
@@ -427,6 +427,7 @@ export default function MentorCBT({ token, students = [], activeStudentId = "" }
                 .map((st) => {
                   const checked = selectedSids.includes(st.studentId);
                   const batchTag =
+                    st.planLabel ||
                     st.batchLabel ||
                     (st.plan ? String(st.plan).replace(/^mentor-|-6m$|-intl$/g, "").toUpperCase() : "");
                   return (

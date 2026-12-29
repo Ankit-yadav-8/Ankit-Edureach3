@@ -34,10 +34,10 @@ export const MENTOR_PLANS = {
 
 /* ── Quick summary used by navbar + hero card ───────────────────── */
 export const MENTOR_LINKS = [
-  { slug: "jee-2027", label: "JEE 2027", to: "/mentorship/jee-2027", price: 3499, tag: "Class 12 / Droppers · Till JEE Mains 2027" },
-  { slug: "jee-2028", label: "JEE 2028", to: "/mentorship/jee-2028", price: 3499, tag: "Class 11 · 2-Year Plan" },
-  { slug: "neet",     label: "NEET",     to: "/mentorship/neet",     price: 3499, tag: "Medical Aspirants" },
-  { slug: "foundation", label: "Foundation", to: "/mentorship/foundation", price: 3499, tag: "Class 9 & 10" },
+  { slug: "jee-2027", label: "Jee-Mentorship-2027", to: "/mentorship/jee-2027", price: 3499, tag: "Class 12 / Droppers" },
+  { slug: "jee-2028", label: "Jee-Mentorship-2028", to: "/mentorship/jee-2028", price: 3499, tag: "Class 11" },
+  { slug: "neet",     label: "Neet-Mentorship-2027", to: "/mentorship/neet",     price: 3499, tag: "Medical Aspirants" },
+  { slug: "foundation", label: "Foundation-Mentorship (Class 9th -10th)", to: "/mentorship/foundation", price: 3499, tag: "Class 9 & 10" },
 ];
 
 /* ════════════════════════════════════════════════════════════════
@@ -47,7 +47,7 @@ export const MENTORSHIP = {
   /* ─────────────────────────── JEE 2027 ─────────────────── */
   "jee-2027": {
     slug: "jee-2027",
-    eyebrow: "JEE 2027 Mentorship",
+    eyebrow: "Jee-Mentorship-2027",
     tagline: "Know Your Path. Own Your Future.",
     badge: "🔥 Limited spots · Serious aspirants only",
     title: ["Right Guidance.", "Real Results.", ""],
@@ -165,14 +165,14 @@ export const MENTORSHIP = {
     ],
 
     tracks: [
-      { plan: "mentor-jee-2027-6m",  exam: "JEE 2027",  accent: "#FF693D", line: "IITian mentors · backlog + rank push" },
+      { plan: "mentor-jee-2027-6m",  exam: "Jee-Mentorship-2027",  accent: "#FF693D", line: "IITian mentors · backlog + rank push" },
     ],
   },
 
   /* ─────────────────────────── JEE 2028 ─────────────────── */
   "jee-2028": {
     slug: "jee-2028",
-    eyebrow: "JEE 2028 Mentorship",
+    eyebrow: "Jee-Mentorship-2028",
     tagline: "Know Your Path. Own Your Future.",
     badge: "🐦 Early Bird Batch - Limited Seats",
     title: ["You're Early.", "That's Your Edge.", ""],
@@ -296,14 +296,14 @@ export const MENTORSHIP = {
     ],
 
     tracks: [
-      { plan: "mentor-jee-2028-6m",  exam: "JEE 2028",  accent: "#FF693D", line: "6-Month IITian mentorship · concept-first" },
+      { plan: "mentor-jee-2028-6m",  exam: "Jee-Mentorship-2028",  accent: "#FF693D", line: "1-on-1 IITian mentorship · concept-first" },
     ],
   },
 
   /* ─────────────────────────── NEET ─────────────────── */
   "neet": {
     slug: "neet",
-    eyebrow: "NEET Mentorship (2027 & 2028)",
+    eyebrow: "Neet-Mentorship-2027 & Neet-Mentorship-2028",
     tagline: "Know Your Path. Own Your Future.",
     badge: "⚕️ Doctor Mentors · Limited Seats",
     title: ["Biology First.", "Rank Guaranteed.", ""],
@@ -420,15 +420,15 @@ export const MENTORSHIP = {
     ],
 
     tracks: [
-      { plan: "mentor-neet-2027-6m", exam: "NEET 2027", accent: "#22c55e", line: "Doctor mentorship · score push" },
-      { plan: "mentor-neet-2028-6m", exam: "NEET 2028", accent: "#0ea5a4", line: "Doctor mentorship · concept-first" },
+      { plan: "mentor-neet-2027-6m", exam: "Neet-Mentorship-2027", accent: "#22c55e", line: "Doctor mentorship · score push" },
+      { plan: "mentor-neet-2028-6m", exam: "Neet-Mentorship-2028", accent: "#0ea5a4", line: "Doctor mentorship · concept-first" },
     ],
   },
 
   /* ─────────────────────────── Foundation ─────────────────── */
   "foundation": {
     slug: "foundation",
-    eyebrow: "Foundation Mentorship",
+    eyebrow: "Foundation-Mentorship (Class 9th -10th)",
     tagline: "Start Right. Build Deep.",
     badge: "🚀 Class 9 & 10 Aspirants",
     title: ["Start Early.", "Stay Ahead.", ""],
@@ -547,7 +547,7 @@ export const MENTORSHIP = {
       { q: "What if I don't see improvement?", a: "We track your progress at a granular level. If your mock scores aren't improving, your mentor will instantly pivot your strategy-whether that means changing study material, adjusting time allocation, or focusing entirely on weak areas." },
     ],
     tracks: [
-      { plan: "mentor-foundation-6m",  exam: "Foundation",  accent: "#FF693D", line: "IITian mentors · Class 9 & 10" },
+      { plan: "mentor-foundation-6m",  exam: "Foundation-Mentorship (Class 9th -10th)",  accent: "#FF693D", line: "IITian mentors · Class 9 & 10" },
     ],
   },
 

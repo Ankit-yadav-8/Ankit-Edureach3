@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { isSessionWithinMaxAge } from "../utils/tokens.js";
 
 // Admin, mentor and student tokens are all signed with the same JWT_SECRET, so
 // verifying the signature proves only that WE issued the token — not who for.
@@ -18,12 +19,14 @@ function bearer(req) {
   return h.startsWith("Bearer ") ? h.slice(7) : null;
 }
 
-/* Verify signature + shape. Returns the payload or null. */
+/* Verify signature + shape + absolute max session age. Returns payload or null. */
 function readToken(token) {
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    return isStudentToken(payload) ? payload : null;
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+    if (!isStudentToken(payload)) return null;
+    if (!isSessionWithinMaxAge(payload)) return null;
+    return payload;
   } catch { return null; }
 }
 
@@ -55,7 +58,10 @@ export async function requireAuth(req, res, next) {
     if (!raw) return res.status(401).json({ error: "Not authenticated" });
     // Signature-valid but wrong audience (admin/mentor) vs. simply bad/expired.
     try {
-      jwt.verify(raw, process.env.JWT_SECRET);
+      const verified = jwt.verify(raw, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+      if (isStudentToken(verified) && !isSessionWithinMaxAge(verified)) {
+        return res.status(401).json({ error: "Session lifetime expired, please sign in again" });
+      }
       return res.status(403).json({ error: "Not a student session" });
     } catch {
       return res.status(401).json({ error: "Invalid or expired token" });

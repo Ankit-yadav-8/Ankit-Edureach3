@@ -6,6 +6,7 @@ import {
   Flame, Award, BookOpen, Mail,
 } from "lucide-react";
 import { apiMentorStudentsOverview } from "../../auth/api.js";
+import { daysSinceEnrollment } from "../../utils/planAccess.js";
 
 const ACCENT = "#FF693D";
 const SORA = "'Sora', 'Plus Jakarta Sans', system-ui, sans-serif";
@@ -22,7 +23,7 @@ function timeAgo(iso) {
   return `${days}d ago`;
 }
 
-export default function AllMenteesMatrix({ token, onSelectStudent, onOpenEmail }) {
+export default function AllMenteesMatrix({ token, refreshSignal = 0, onSelectStudent, onOpenEmail }) {
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -46,7 +47,7 @@ export default function AllMenteesMatrix({ token, onSelectStudent, onOpenEmail }
 
   useEffect(() => {
     fetchOverview();
-  }, [token]);
+  }, [token, refreshSignal]);
 
   const filtered = useMemo(() => {
     let list = [...students];
@@ -467,6 +468,8 @@ export default function AllMenteesMatrix({ token, onSelectStudent, onOpenEmail }
                 }}
               >
                 <th style={{ padding: "10px 12px" }}>Student &amp; CP ID</th>
+                <th style={{ padding: "10px 12px" }}>Enrolled Plan &amp; Date</th>
+                <th style={{ padding: "10px 12px", textAlign: "center" }}>Access Status</th>
                 <th style={{ padding: "10px 12px" }}>Latest Test Score</th>
                 <th style={{ padding: "10px 12px", textAlign: "center" }}>Average Score</th>
                 <th style={{ padding: "10px 12px", textAlign: "center" }}>Tests Taken</th>
@@ -480,7 +483,7 @@ export default function AllMenteesMatrix({ token, onSelectStudent, onOpenEmail }
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={10}
                     style={{
                       padding: "36px 12px",
                       textAlign: "center",
@@ -499,6 +502,8 @@ export default function AllMenteesMatrix({ token, onSelectStudent, onOpenEmail }
                   const taskAssigned = s.taskStats?.assigned || 0;
                   const taskDone = s.taskStats?.completed || 0;
                   const taskPct = taskAssigned ? Math.round((taskDone / taskAssigned) * 100) : 0;
+                  const isRevoked = s.accessStatus === "revoked";
+                  const days = s.daysSinceEnrollment ?? daysSinceEnrollment(s.enrolledSince);
 
                   return (
                     <tr
@@ -506,9 +511,10 @@ export default function AllMenteesMatrix({ token, onSelectStudent, onOpenEmail }
                       style={{
                         borderBottom: "1px solid #f1f5f9",
                         transition: "background .15s",
+                        background: isRevoked ? "#fffafa" : "transparent",
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.background = "#f8fafc")}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = isRevoked ? "#fffafa" : "transparent")}
                     >
                       {/* Name & ID */}
                       <td style={{ padding: "12px" }}>
@@ -524,8 +530,47 @@ export default function AllMenteesMatrix({ token, onSelectStudent, onOpenEmail }
                           )}
                         </div>
                         <div style={{ fontSize: 11, color: "#64748b" }}>
-                          {s.studentId} · <span style={{ textTransform: "capitalize" }}>{s.plan?.replace("mentor-", "")}</span>
+                          {s.studentId}
                         </div>
+                      </td>
+
+                      {/* Enrolled Plan, Date & Days */}
+                      <td style={{ padding: "12px" }}>
+                        <div style={{ fontWeight: 700, color: "#0f172a", fontSize: 12 }}>
+                          {s.planLabel || s.plan?.replace(/^mentor-/, "")}
+                        </div>
+                        <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
+                          {s.enrolledSince ? new Date(s.enrolledSince).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"}
+                          {s.enrolledSince ? ` · ${days} ${days === 1 ? "day" : "days"}` : ""}
+                        </div>
+                      </td>
+
+                      {/* Read-only Access Status */}
+                      <td style={{ padding: "12px", textAlign: "center", whiteSpace: "nowrap" }}>
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            fontSize: 11,
+                            fontWeight: 800,
+                            padding: "3px 10px",
+                            borderRadius: 999,
+                            background: isRevoked ? "#fee2e2" : "#dcfce7",
+                            border: `1px solid ${isRevoked ? "#fecaca" : "#bbf7d0"}`,
+                            color: isRevoked ? "#b91c1c" : "#15803d",
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: "50%",
+                              background: isRevoked ? "#dc2626" : "#16a34a",
+                            }}
+                          />
+                          {isRevoked ? "Revoked" : "Active"}
+                        </span>
                       </td>
 
                       {/* Complete Latest Test Score */}

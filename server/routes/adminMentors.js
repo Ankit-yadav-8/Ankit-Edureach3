@@ -10,6 +10,7 @@ import MentorAccessLog from "../models/MentorAccessLog.js";
 import MentorActivityLog from "../models/MentorActivityLog.js";
 import { requireAdmin } from "../middleware/admin.js";
 import { parseDateRange, MENTOR_PALETTE } from "./adminAnalytics.js";
+import { planLabel } from "../utils/plans.js";
 
 // Admin-only management of mentor accounts. Every route here sits behind
 // requireAdmin (the OTP-issued session token), mounted under /api/admin/mentors.
@@ -567,6 +568,7 @@ router.get("/eligible-students", async (_req, res) => {
           targetExam: e.targetExam || "",
           studentGroup: e.studentGroup || "",
           plan: e.plan || "",
+          planLabel: e.plan ? planLabel(e.plan) : "",
           assignedMentor: mentorByStudent.get(sid) || null,
           createdAt: e.createdAt,
         };

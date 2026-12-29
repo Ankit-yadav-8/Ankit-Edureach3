@@ -74,10 +74,10 @@ const RESOURCES_NAV = [
 // ── Mentorship dropdown: 1-on-1 JEE & NEET mentorship pages ───────────────────
 const MENTORSHIP_NAV = [
   { label: "JEE Mentorship Hub", to: "/jee-mentorship", icon: Sparkles, tag: "All Mentorship Tracks & Features" },
-  { label: "JEE 2027 Mentorship", to: "/mentorship/jee-2027", icon: Trophy, tag: "Class 12 / Droppers · Till Mains 2027" },
-  { label: "JEE 2028 Mentorship", to: "/mentorship/jee-2028", icon: Award, tag: "Class 11 · 2-Year Plan" },
-  { label: "NEET 2027 Mentorship", to: "/mentorship/neet", icon: Activity, tag: "Medical Aspirants · Top MBBS Mentors" },
-  { label: "Foundation Mentorship", to: "/mentorship/foundation", icon: BookOpen, tag: "Class 9 & 10 · Early Edge" },
+  { label: "Jee-Mentorship-2027", to: "/mentorship/jee-2027", icon: Trophy, tag: "Class 12 / Droppers" },
+  { label: "Jee-Mentorship-2028", to: "/mentorship/jee-2028", icon: Award, tag: "Class 11" },
+  { label: "Neet-Mentorship-2027", to: "/mentorship/neet", icon: Activity, tag: "Medical Aspirants · Top MBBS Mentors" },
+  { label: "Foundation-Mentorship (Class 9th -10th)", to: "/mentorship/foundation", icon: BookOpen, tag: "Class 9 & 10 · Early Edge" },
 ];
 
 const COLLEGES = [

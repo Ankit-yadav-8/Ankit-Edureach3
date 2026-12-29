@@ -10,6 +10,7 @@ import User from "../models/User.js";
 import { normalizeTestScore } from "../utils/testScoring.js";
 import { sendMail } from "../utils/mailer.js";
 import { canonicalBatchPlan } from "../cbt/batches.js";
+import { planLabel, daysSinceEnrollment } from "../utils/plans.js";
 import {
   signMentorToken, requireMentor, requirePasswordChanged, resolveAssignedStudent, buildStudentIdentityMaps,
 } from "../middleware/mentor.js";
@@ -240,6 +241,10 @@ router.get("/students", requireMentor, requirePasswordChanged, async (req, res) 
         parentEmail: enr.parentEmail || "",
         phone: enr.phone || "",
         plan: enr.plan,
+        planLabel: planLabel(enr.plan),
+        accessStatus: enr.accessStatus === "revoked" ? "revoked" : "active",
+        revokedAt: enr.revokedAt || null,
+        daysSinceEnrollment: daysSinceEnrollment(enr.createdAt),
         since: enr.createdAt,
       }));
     res.json({ students: out });
@@ -624,7 +629,7 @@ router.get("/students-overview", requireMentor, requirePasswordChanged, async (r
     const enrollments = await Enrollment.find({
       studentId: { $in: assignedIds },
       status: "paid",
-    }).select("studentId userId name email phone phone10 plan studentGroup createdAt").lean();
+    }).select("studentId userId name email phone phone10 plan studentGroup accessStatus revokedAt createdAt").lean();
 
     const enrMap = new Map(enrollments.map((e) => [e.studentId.toUpperCase(), e]));
     const { allEmails, emailsBySid, userBySid } = await buildStudentIdentityMaps(enrollments);
@@ -686,6 +691,10 @@ router.get("/students-overview", requireMentor, requirePasswordChanged, async (r
         email: enr.email,
         phone: enr.phone || "",
         plan: enr.plan,
+        planLabel: planLabel(enr.plan),
+        accessStatus: enr.accessStatus === "revoked" ? "revoked" : "active",
+        revokedAt: enr.revokedAt || null,
+        daysSinceEnrollment: daysSinceEnrollment(enr.createdAt),
         studentGroup: enr.studentGroup || "Campus-Point-1",
         enrolledSince: enr.createdAt,
         lastLogin: (() => {

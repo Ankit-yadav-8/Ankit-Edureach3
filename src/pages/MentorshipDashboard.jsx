@@ -16,6 +16,8 @@ import {
 } from "../auth/api.js";
 import { Trend, Gauge, CenterDonut, DonutLegend, Bars } from "../components/Charts.jsx";
 import { predictRank, maxPerSubject, maxTotal } from "../utils/rankPredictor.js";
+import PlanExpiredModal from "../components/PlanExpiredModal.jsx";
+import { purchasePathForPlan, subscribePlanAccessEvents } from "../utils/planAccess.js";
 
 const ORANGE = "#FF693D";
 const ACCENT = "#FF693D";
@@ -506,45 +508,84 @@ function DashboardBody({ urlPlan = "" }) {
   const [mentorTasks, setMentorTasks] = useState([]);
   // The mentor assigned to this student ID - { name, college } - for the header.
   const [mentor, setMentor] = useState(null);
+  const [revokedPlanInfo, setRevokedPlanInfo] = useState(() =>
+    initialMatched && initialMatched.accessStatus === "revoked"
+      ? {
+          plan: initialMatched.plan,
+          planLabel: initialMatched.planLabel || initialMatched.plan,
+          purchasePath: initialMatched.purchasePath || purchasePathForPlan(initialMatched.plan),
+        }
+      : null
+  );
   // True once this batch's data has been pulled from the server, so the save
   // effect won't overwrite the server with local seed data before it loads.
   const [progressLoaded, setProgressLoaded] = useState(false);
 
-  // Resolve the real plan for THIS dashboard. A student can own several
-  // mentorship batches - pick the one named in ?plan= (if they own it),
-  // otherwise their most recent one. Also collect the full list for the switcher.
+  // Resolve the real plan for THIS dashboard + subscribe to real-time access changes.
   useEffect(() => {
     if (!token) return;
     let alive = true;
-    apiMyEnrollments(token)
-      .then((d) => {
-        if (!alive) return;
-        const allEnr = d.enrollments || [];
-        try {
-          const me = (user?.email || "").toLowerCase();
-          if (me) localStorage.setItem("cp:plans", JSON.stringify({ email: me, plans: allEnr }));
-        } catch {}
-        const mentors = allEnr.filter((e) => String(e.plan).startsWith("mentor-"));
-        setMyBatches(mentors.map((e) => ({ plan: e.plan, label: e.batchLabel || e.planLabel || e.plan })));
-        // Honour the requested batch only if the student actually owns it.
-        const m = mentors.find((e) => e.plan === urlPlan) || mentors[0];
-        if (m) {
-          setSelectedPlan(m.plan);
-          setPlanLabel(m.planLabel || m.plan);
-          setPlanExam(m.targetExam || (String(m.plan).includes("neet") ? "NEET" : String(m.plan).includes("foundation") ? "Foundation" : "JEE"));
-          setParentEmail(m.parentEmail || "");
-          setIdentity({
-            studentId: m.studentId || "",
-            batchLabel: m.batchLabel || m.planLabel || m.plan,
-            enrolledOn: m.createdAt || null,
-            validUntil: m.validUntil || null,
-            status: (m.validUntil && new Date(m.validUntil) < new Date()) ? "expired" : "active",
-          });
-        }
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [token, urlPlan]);
+
+    const syncEnrollments = () => {
+      apiMyEnrollments(token)
+        .then((d) => {
+          if (!alive) return;
+          const allEnr = d.enrollments || [];
+          try {
+            const me = (user?.email || "").toLowerCase();
+            if (me) localStorage.setItem("cp:plans", JSON.stringify({ email: me, plans: allEnr }));
+          } catch {}
+          const mentors = allEnr.filter((e) => String(e.plan).startsWith("mentor-"));
+          setMyBatches(
+            mentors
+              .filter((e) => e.accessStatus !== "revoked")
+              .map((e) => ({ plan: e.plan, label: e.batchLabel || e.planLabel || e.plan }))
+          );
+          const m =
+            (urlPlan ? mentors.find((e) => e.plan === urlPlan) : null) ||
+            mentors.find((e) => e.accessStatus !== "revoked") ||
+            mentors[0];
+          if (m) {
+            if (m.accessStatus === "revoked") {
+              setRevokedPlanInfo({
+                plan: m.plan,
+                planLabel: m.planLabel || m.plan,
+                purchasePath: m.purchasePath || purchasePathForPlan(m.plan),
+              });
+              return;
+            }
+            setRevokedPlanInfo(null);
+            setSelectedPlan(m.plan);
+            setPlanLabel(m.planLabel || m.plan);
+            setPlanExam(m.targetExam || (String(m.plan).includes("neet") ? "NEET" : String(m.plan).includes("foundation") ? "Foundation" : "JEE"));
+            setParentEmail(m.parentEmail || "");
+            setIdentity({
+              studentId: m.studentId || "",
+              batchLabel: m.batchLabel || m.planLabel || m.plan,
+              enrolledOn: m.createdAt || null,
+              validUntil: m.validUntil || null,
+              status: (m.validUntil && new Date(m.validUntil) < new Date()) ? "expired" : "active",
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncEnrollments();
+
+    const unsub = subscribePlanAccessEvents({
+      token,
+      pollMs: 15000,
+      onEvent: () => {
+        if (alive) syncEnrollments();
+      },
+    });
+
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [token, urlPlan, user?.email]);
 
   // Pull the mentor-assigned weekly tasks for this student ID (set by the mentor).
   useEffect(() => {
@@ -590,7 +631,18 @@ function DashboardBody({ urlPlan = "" }) {
         }
         setProgressLoaded(true);
       })
-      .catch(() => { if (alive) setProgressLoaded(true); });
+      .catch((err) => {
+        if (!alive) return;
+        if (err?.data?.code === "PLAN_REVOKED") {
+          setRevokedPlanInfo({
+            plan: err.data.plan || selectedPlan,
+            planLabel,
+            purchasePath: err.data.purchasePath || purchasePathForPlan(selectedPlan),
+          });
+          return;
+        }
+        setProgressLoaded(true);
+      });
     return () => { alive = false; };
   }, [token, selectedPlan]);
 
@@ -1318,6 +1370,20 @@ function DashboardBody({ urlPlan = "" }) {
     { id: "cbt", label: "CBT Test Portal", icon: Award, desc: "Attend NTA mock tests, Mistake Notebook & analytics", route: "/cbt" },
   ];
   const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
+
+  if (revokedPlanInfo) {
+    return (
+      <PlanExpiredModal
+        open={true}
+        blocking={true}
+        plan={revokedPlanInfo.plan}
+        planLabel={revokedPlanInfo.planLabel}
+        purchasePath={revokedPlanInfo.purchasePath}
+        secondaryLabel="Back to Dashboard"
+        onSecondary={() => navigate("/dashboard")}
+      />
+    );
+  }
 
   return (
     <div

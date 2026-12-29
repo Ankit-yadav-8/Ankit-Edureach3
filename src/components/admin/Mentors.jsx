@@ -1027,9 +1027,9 @@ export default function Mentors({ token }) {
                       <span style={{
                         fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999,
                         background: "#fff7ed", color: "#ea580c", border: "1px solid #fed7aa",
-                        whiteSpace: "nowrap", textTransform: "capitalize",
+                        whiteSpace: "nowrap",
                       }}>
-                        {st.plan || "Mentorship"}
+                        {st.planLabel || st.plan || "Mentorship"}
                       </span>
                     </div>
 

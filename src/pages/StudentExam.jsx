@@ -62,6 +62,8 @@ import ExamAnalysis from "../components/CBT/ExamAnalysis.jsx";
 import PostSubmitOverview from "../components/CBT/PostSubmitOverview.jsx";
 import IssueReportModal from "../components/CBT/IssueReportModal.jsx";
 import MathText from "../components/CBT/MathText.jsx";
+import PlanExpiredModal from "../components/PlanExpiredModal.jsx";
+import { purchasePathForPlan, subscribePlanAccessEvents } from "../utils/planAccess.js";
 import { lazyRetry } from "../utils/lazyRetry.js";
 import "../styles/exam.css";
 
@@ -160,6 +162,7 @@ export default function StudentExam() {
   const [masteringId, setMasteringId] = useState("");
   const [testSearch, setTestSearch] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [revokedPlan, setRevokedPlan] = useState(null);
   const photoInputRef = useRef(null);
 
   // Instructions State
@@ -256,6 +259,7 @@ export default function StudentExam() {
       setTests(tData.tests || []);
       setAssignments(tData.assignments || []);
       setAttempts(attData.attempts || []);
+      setRevokedPlan(null);
       writeCbtDashCache(user?.email || "", urlPlan, {
         profile: tData.profile || null,
         tests: tData.tests || [],
@@ -277,6 +281,14 @@ export default function StudentExam() {
         }
       }
     } catch (e) {
+      if (e?.data?.code === "PLAN_REVOKED") {
+        setRevokedPlan({
+          plan: e.data.plan || urlPlan,
+          purchasePath: e.data.purchasePath || purchasePathForPlan(urlPlan),
+        });
+        setLoadingDash(false);
+        return;
+      }
       if (!cached) setDashError(e?.message || "Could not load CBT Test Portal");
     } finally {
       setLoadingDash(false);
@@ -286,6 +298,18 @@ export default function StudentExam() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  // Real-time access sync so revoking / restoring access reflects immediately
+  useEffect(() => {
+    if (!token) return undefined;
+    return subscribePlanAccessEvents({
+      token,
+      pollMs: 15000,
+      onEvent: () => {
+        if (view !== "exam") loadDashboard();
+      },
+    });
+  }, [token, view, loadDashboard]);
 
   // Merge batch tests + mentor assignments into ONE unified Available Tests list
   const mergedTests = useMemo(() => {
@@ -1137,6 +1161,19 @@ export default function StudentExam() {
     );
   }
 
+  if (revokedPlan && view !== "exam") {
+    return (
+      <PlanExpiredModal
+        open={true}
+        blocking={true}
+        plan={revokedPlan.plan}
+        purchasePath={revokedPlan.purchasePath}
+        secondaryLabel="Back to Dashboard"
+        onSecondary={() => navigate("/dashboard")}
+      />
+    );
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // VIEW 1: EXAM PORTAL (Full NTA Screen — Screenshot 3)
   // ══════════════════════════════════════════════════════════════════════════
@@ -1640,14 +1677,14 @@ export default function StudentExam() {
             <div style={{ fontSize: 12.5, color: "#64748b", lineHeight: 1.45, marginBottom: 8 }}>
               Consistent mock practice with Campus Point builds rank confidence.
             </div>
-            <span style={{ display: "inline-block", padding: "4px 12px", borderRadius: 6, background: "#ff693d", color: "#fff", fontSize: 11.5, fontWeight: 800, letterSpacing: "0.02em" }}>
-              {String(profile?.plan || urlPlan || "JEE 2027").toLowerCase().includes("neet")
-                ? (String(profile?.plan || urlPlan).includes("2028") ? "NEET 2028" : "NEET 2027")
+            <span style={{ display: "inline-block", padding: "4px 12px", borderRadius: 6, background: "#ff693d", color: "#fff", fontSize: 11, fontWeight: 800, letterSpacing: "0.01em" }}>
+              {String(profile?.plan || urlPlan || "").toLowerCase().includes("neet")
+                ? (String(profile?.plan || urlPlan).includes("2028") ? "Neet-Mentorship-2028" : "Neet-Mentorship-2027")
                 : String(profile?.plan || urlPlan || "").toLowerCase().includes("foundation")
-                  ? "FOUNDATION"
+                  ? "Foundation-Mentorship (Class 9th -10th)"
                   : String(profile?.plan || urlPlan || "").includes("2028")
-                    ? "JEE 2028"
-                    : "JEE 2027"}
+                    ? "Jee-Mentorship-2028"
+                    : "Jee-Mentorship-2027"}
             </span>
           </div>
 

@@ -207,7 +207,7 @@ router.post("/request-otp", adminKeyLimiter, async (req, res) => {
     }
     console.log(`[ADMIN OTP₁] sent to ${ADMIN_EMAIL} | dev=${r.dev}`);
 
-    const step1Proof = signChallengeToken("step1", "10m");
+    const step1Proof = signChallengeToken("step1", "5m");
     res.json({
       sent: true,
       step1Proof,
@@ -271,7 +271,7 @@ router.post("/verify-otp", adminOtpLimiter, async (req, res) => {
     console.log(`[ADMIN STEP 2] ✅ OTP₁ verified from IP: ${ip} — issuing phase1 challenge`);
 
     // Issue a short-lived challenge token that proves Step 1+2 are done
-    res.json({ challengeToken: signChallengeToken("phase1", "5m"), nextStep: "secondary" });
+    res.json({ challengeToken: signChallengeToken("phase1", "3m"), nextStep: "secondary" });
   } catch (e) {
     console.error("[admin/verify-otp]", e.message);
     res.status(500).json({ error: "Could not verify the code. Please try again." });

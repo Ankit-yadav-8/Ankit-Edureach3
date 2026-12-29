@@ -14,13 +14,14 @@ import CouponManager from "../components/admin/CouponManager.jsx";
 import AdminOverview from "../components/admin/AdminOverview.jsx";
 import MentorTracking from "../components/admin/MentorTracking.jsx";
 import PaymentTracker from "../components/admin/PaymentTracker.jsx";
+import PaymentsEnrollmentsManager from "../components/admin/PaymentsEnrollmentsManager.jsx";
 import AdminCBT from "../components/AdminCBT.jsx";
 
 const TOKEN_STORAGE = "edureach:adminToken";
 const ORANGE = "#FF693D";
 
 // Tabs that render one self-contained component and own their whole surface:
-const SELF_CONTAINED_TABS = new Set(["overview", "mentor-tracking", "payment-tracker", "community", "mentors", "coupons", "cbt"]);
+const SELF_CONTAINED_TABS = new Set(["overview", "mentor-tracking", "payment-tracker", "payments-enrollments", "community", "mentors", "coupons", "cbt"]);
 
 const fmtDate = (iso) => {
   if (!iso) return "-";
@@ -814,6 +815,7 @@ export default function Admin() {
         { k: "mentors", label: "Mentors", icon: GraduationCap },
         { k: "users", label: "Students", icon: Users, count: total },
         { k: "payments", label: "Payments", icon: CreditCard, count: payTotal },
+        { k: "payments-enrollments", label: "Payments & Enrollments", icon: ShieldCheck, badge: "Access" },
         { k: "payment-tracker", label: "Payment Tracker", icon: NotebookPen, badge: "Notes" },
       ],
     },
@@ -833,6 +835,7 @@ export default function Admin() {
     "mentors": "Mentor Accounts & Students",
     "users": "Student User Directory",
     "payments": "Payments & Approvals",
+    "payments-enrollments": "Payments & Enrollments",
     "payment-tracker": "Payment Distribution & Expense Notepad",
     "cbt": "CBT Question Bank, Tests & Mentor Codes",
     "community": "Community Moderation",
@@ -1599,6 +1602,8 @@ export default function Admin() {
               <Mentors token={token} />
             ) : tab === "coupons" ? (
               <CouponManager token={token} />
+            ) : tab === "payments-enrollments" ? (
+              <PaymentsEnrollmentsManager adminToken={token} />
             ) : tab === "payment-tracker" ? (
               <PaymentTracker adminToken={token} />
             ) : tab === "users" ? (
