@@ -92,6 +92,41 @@ const num = (v) => {
 // Strip HTML tags and cap length to prevent stored XSS or oversized payload attacks
 const clean = (val, maxLen = 200) => String(val ?? "").replace(/<[^>]*>?/gm, "").trim().slice(0, maxLen);
 
+async function assignStudentIdForRenewalOrNew(enr, yearHint) {
+  if (!enr || !/^mentor-/.test(enr.plan)) return null;
+  if (enr.studentId) return enr.studentId;
+
+  const ownerOr = [];
+  if (enr.userId) ownerOr.push({ userId: enr.userId });
+  if (enr.email) ownerOr.push({ email: String(enr.email).toLowerCase().trim() });
+  const p10 = String(enr.phone10 || enr.phone || "").replace(/\D/g, "").slice(-10);
+  if (p10.length === 10) ownerOr.push({ phone10: p10 });
+
+  let existingId = null;
+  if (ownerOr.length > 0) {
+    const basePlan = enr.plan.replace(/-(6m|intl|call)$/, "");
+    const prior = await Enrollment.findOne({
+      _id: { $ne: enr._id },
+      status: "paid",
+      studentId: { $nin: [null, ""] },
+      plan: { $regex: new RegExp(`^${basePlan.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(-(6m|intl|call))?$`) },
+      $or: ownerOr,
+    })
+      .sort({ createdAt: -1 })
+      .select("studentId")
+      .lean();
+    if (prior?.studentId) existingId = prior.studentId;
+  }
+
+  const yr = yearHint || new Date(enr.createdAt || Date.now()).getFullYear();
+  const studentAssignedId = existingId || (await nextStudentId(yr));
+  await Enrollment.updateOne(
+    { _id: enr._id, $or: [{ studentId: null }, { studentId: "" }, { studentId: { $exists: false } }] },
+    { $set: { studentId: studentAssignedId } }
+  );
+  return studentAssignedId;
+}
+
 /* ── Create an order ──────────────────────────────────────────────
    Body: { plan, name, email, phone, homeState, couponCode?, ... }
    Returns: { orderId, amount, currency, keyId, planLabel,
@@ -318,11 +353,7 @@ router.post("/check-qr", optionalAuth, async (req, res) => {
 
       let studentAssignedId = enr?.studentId || null;
       if (enr && /^mentor-/.test(enr.plan) && !enr.studentId) {
-        studentAssignedId = await nextStudentId(new Date(enr.createdAt || Date.now()).getFullYear());
-        await Enrollment.updateOne(
-          { _id: enr._id, $or: [{ studentId: null }, { studentId: "" }, { studentId: { $exists: false } }] },
-          { $set: { studentId: studentAssignedId } }
-        );
+        studentAssignedId = await assignStudentIdForRenewalOrNew(enr);
       }
 
       if (couponCode && discount > 0) {
@@ -474,11 +505,7 @@ router.post("/verify", optionalAuth, async (req, res) => {
       // Mentorship students get a clean global ID (CP-2026-00042) on enrolment.
       let studentAssignedId = enr?.studentId || null;
       if (enr && /^mentor-/.test(enr.plan) && !enr.studentId) {
-        studentAssignedId = await nextStudentId(new Date(enr.createdAt || Date.now()).getFullYear());
-        await Enrollment.updateOne(
-          { _id: enr._id, $or: [{ studentId: null }, { studentId: "" }, { studentId: { $exists: false } }] },
-          { $set: { studentId: studentAssignedId } }
-        );
+        studentAssignedId = await assignStudentIdForRenewalOrNew(enr);
       }
       // Increment the coupon usage counter after a successful paid enrolment.
       if (couponCode && discount > 0) {
@@ -606,15 +633,22 @@ async function recordCapturedRazorpayPayment(payment, order = null, { sendAlert 
     const yr = payment?.created_at
       ? new Date(Number(payment.created_at) * 1000).getFullYear()
       : new Date(enr.createdAt || Date.now()).getFullYear();
-    studentAssignedId = await nextStudentId(yr);
-    await Enrollment.updateOne(
-      { _id: enr._id, $or: [{ studentId: null }, { studentId: "" }, { studentId: { $exists: false } }] },
-      { $set: { studentId: studentAssignedId } }
-    );
+    studentAssignedId = await assignStudentIdForRenewalOrNew(enr, yr);
   }
 
   if (couponCode && discount > 0) {
     await Coupon.updateOne({ code: couponCode }, { $inc: { usageCount: 1 } }).catch(() => {});
+  }
+
+  if (enr) {
+    emitAccessChange({
+      enrollmentId: enr._id,
+      plan: enr.plan,
+      studentId: studentAssignedId,
+      email: enr.email,
+      userId: enr.userId,
+      accessStatus: "active",
+    });
   }
 
   if (sendAlert && enr) {
@@ -761,18 +795,32 @@ router.get("/my-enrollments", requireAuth, async (req, res) => {
         if (!e.userId) e.userId = req.user.id;
       });
     }
+    // Compute the earliest original enrollment date per canonical batch so a Buy Again
+    // renewal preserves the full prior study history instead of pruning older entries.
+    const earliestByCanonical = new Map();
+    for (const e of items) {
+      const ck = String(e.plan || "").replace(/-(6m|intl|call)$/, "").toLowerCase();
+      if (!e.createdAt) continue;
+      const cur = earliestByCanonical.get(ck);
+      if (!cur || new Date(e.createdAt).getTime() < new Date(cur).getTime()) {
+        earliestByCanonical.set(ck, e.createdAt);
+      }
+    }
+
     // Mentorship enrolments carry a student ID, a batch label and a validity
     // window — back-fill the ID here so older students get one on first open.
     const enrollments = await Promise.all(items.map(async (e) => {
       const isMentor = /^mentor-/.test(e.plan);
       const studentId = isMentor ? (e.studentId || await ensureStudentId(e._id, e.createdAt)) : null;
       const accessStatus = e.accessStatus === "revoked" ? "revoked" : "active";
+      const ck = String(e.plan || "").replace(/-(6m|intl|call)$/, "").toLowerCase();
       return {
         ...e,
         studentId,
         planLabel: PLANS[e.plan]?.label || e.plan,
         accessStatus,
         revokedAt: e.revokedAt || null,
+        firstEnrolledAt: earliestByCanonical.get(ck) || e.createdAt,
         daysSinceEnrollment: daysSinceEnrollment(e.createdAt),
         purchasePath: purchasePathForPlan(e.plan),
         ...(isMentor ? { batchLabel: batchLabelFor(e.plan), validUntil: validUntilFor(e.plan, e.createdAt) } : {}),

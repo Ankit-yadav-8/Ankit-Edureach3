@@ -428,12 +428,17 @@ function DashboardBody({ urlPlan = "" }) {
   const TREM_KEY = `mdash:testremind:${emailKey}:${planNs}`; // day the test nudge was dismissed
   const CHAP_KEY = `mdash:chapters:${emailKey}:${planNs}`; // mentor chapter-strength + weekly coverage
 
-  // One-time migration: older single-plan students stored data without the batch
-  // suffix. Inherit it into this batch's slot the first time it's opened so no
-  // logged history is lost. `legacy` is the pre-multi-batch key.
+  // One-time migration & canonical batch fallback: preserves study history across
+  // legacy slots and Buy Again renewals (e.g. mentor-neet-2027 <-> mentor-neet-2027-6m).
+  const canonicalNs = planNs.replace(/-(6m|intl|call)$/, "");
   const loadScoped = (scopedKey, legacyKey, fallback) => {
     const scoped = load(scopedKey, null);
     if (scoped != null) return scoped;
+    if (canonicalNs && canonicalNs !== planNs) {
+      const siblingKey = scopedKey.replace(`:${planNs}`, `:${canonicalNs}`);
+      const sibling = load(siblingKey, null);
+      if (sibling != null) { save(scopedKey, sibling); return sibling; }
+    }
     const legacy = load(legacyKey, null);
     if (legacy != null) { save(scopedKey, legacy); return legacy; }
     return fallback;
@@ -464,7 +469,7 @@ function DashboardBody({ urlPlan = "" }) {
       ? {
           studentId: initialMatched.studentId || "",
           batchLabel: initialMatched.batchLabel || initialMatched.planLabel || initialMatched.plan,
-          enrolledOn: initialMatched.createdAt || null,
+          enrolledOn: initialMatched.firstEnrolledAt || initialMatched.createdAt || null,
           validUntil: initialMatched.validUntil || null,
           status: (initialMatched.validUntil && new Date(initialMatched.validUntil) < new Date()) ? "expired" : "active",
         }
@@ -522,70 +527,68 @@ function DashboardBody({ urlPlan = "" }) {
   const [progressLoaded, setProgressLoaded] = useState(false);
 
   // Resolve the real plan for THIS dashboard + subscribe to real-time access changes.
+  const syncEnrollments = useCallback(() => {
+    if (!token) return;
+    apiMyEnrollments(token)
+      .then((d) => {
+        const allEnr = d.enrollments || [];
+        try {
+          const me = (user?.email || "").toLowerCase();
+          if (me) localStorage.setItem("cp:plans", JSON.stringify({ email: me, plans: allEnr }));
+        } catch {}
+        const mentors = allEnr.filter((e) => String(e.plan).startsWith("mentor-"));
+        setMyBatches(
+          mentors
+            .filter((e) => e.accessStatus !== "revoked")
+            .map((e) => ({ plan: e.plan, label: e.batchLabel || e.planLabel || e.plan }))
+        );
+        const m =
+          (urlPlan ? mentors.find((e) => e.plan === urlPlan && e.accessStatus !== "revoked") : null) ||
+          (urlPlan ? mentors.find((e) => e.plan === urlPlan) : null) ||
+          mentors.find((e) => e.accessStatus !== "revoked") ||
+          mentors[0];
+        if (m) {
+          if (m.accessStatus === "revoked") {
+            setRevokedPlanInfo({
+              plan: m.plan,
+              planLabel: m.planLabel || m.plan,
+              enrollment: m,
+            });
+            return;
+          }
+          setRevokedPlanInfo(null);
+          setSelectedPlan(m.plan);
+          setPlanLabel(m.planLabel || m.plan);
+          setPlanExam(m.targetExam || (String(m.plan).includes("neet") ? "NEET" : String(m.plan).includes("foundation") ? "Foundation" : "JEE"));
+          setParentEmail(m.parentEmail || "");
+          setIdentity({
+            studentId: m.studentId || "",
+            batchLabel: m.batchLabel || m.planLabel || m.plan,
+            enrolledOn: m.firstEnrolledAt || m.createdAt || null,
+            validUntil: m.validUntil || null,
+            status: (m.validUntil && new Date(m.validUntil) < new Date()) ? "expired" : "active",
+          });
+        }
+      })
+      .catch(() => {});
+  }, [token, urlPlan, user?.email]);
+
   useEffect(() => {
     if (!token) return;
-    let alive = true;
-
-    const syncEnrollments = () => {
-      apiMyEnrollments(token)
-        .then((d) => {
-          if (!alive) return;
-          const allEnr = d.enrollments || [];
-          try {
-            const me = (user?.email || "").toLowerCase();
-            if (me) localStorage.setItem("cp:plans", JSON.stringify({ email: me, plans: allEnr }));
-          } catch {}
-          const mentors = allEnr.filter((e) => String(e.plan).startsWith("mentor-"));
-          setMyBatches(
-            mentors
-              .filter((e) => e.accessStatus !== "revoked")
-              .map((e) => ({ plan: e.plan, label: e.batchLabel || e.planLabel || e.plan }))
-          );
-          const m =
-            (urlPlan ? mentors.find((e) => e.plan === urlPlan) : null) ||
-            mentors.find((e) => e.accessStatus !== "revoked") ||
-            mentors[0];
-          if (m) {
-            if (m.accessStatus === "revoked") {
-              setRevokedPlanInfo({
-                plan: m.plan,
-                planLabel: m.planLabel || m.plan,
-                purchasePath: m.purchasePath || purchasePathForPlan(m.plan),
-              });
-              return;
-            }
-            setRevokedPlanInfo(null);
-            setSelectedPlan(m.plan);
-            setPlanLabel(m.planLabel || m.plan);
-            setPlanExam(m.targetExam || (String(m.plan).includes("neet") ? "NEET" : String(m.plan).includes("foundation") ? "Foundation" : "JEE"));
-            setParentEmail(m.parentEmail || "");
-            setIdentity({
-              studentId: m.studentId || "",
-              batchLabel: m.batchLabel || m.planLabel || m.plan,
-              enrolledOn: m.createdAt || null,
-              validUntil: m.validUntil || null,
-              status: (m.validUntil && new Date(m.validUntil) < new Date()) ? "expired" : "active",
-            });
-          }
-        })
-        .catch(() => {});
-    };
-
     syncEnrollments();
 
     const unsub = subscribePlanAccessEvents({
       token,
       pollMs: 15000,
       onEvent: () => {
-        if (alive) syncEnrollments();
+        syncEnrollments();
       },
     });
 
     return () => {
-      alive = false;
       unsub();
     };
-  }, [token, urlPlan, user?.email]);
+  }, [token, syncEnrollments]);
 
   // Pull the mentor-assigned weekly tasks for this student ID (set by the mentor).
   useEffect(() => {
@@ -1378,7 +1381,8 @@ function DashboardBody({ urlPlan = "" }) {
         blocking={true}
         plan={revokedPlanInfo.plan}
         planLabel={revokedPlanInfo.planLabel}
-        purchasePath={revokedPlanInfo.purchasePath}
+        enrollment={revokedPlanInfo.enrollment}
+        onReactivated={syncEnrollments}
         secondaryLabel="Back to Dashboard"
         onSecondary={() => navigate("/dashboard")}
       />

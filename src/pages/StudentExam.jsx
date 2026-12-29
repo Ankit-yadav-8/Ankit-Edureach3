@@ -1167,7 +1167,10 @@ export default function StudentExam() {
         open={true}
         blocking={true}
         plan={revokedPlan.plan}
-        purchasePath={revokedPlan.purchasePath}
+        onReactivated={() => {
+          setRevokedPlan(null);
+          loadDashboard();
+        }}
         secondaryLabel="Back to Dashboard"
         onSecondary={() => navigate("/dashboard")}
       />

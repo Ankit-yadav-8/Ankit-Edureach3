@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -6,7 +6,7 @@ import { Loader2, ShieldCheck, X, Pencil, LogOut, ShieldOff, Bot, User, Bookmark
 import { useAuth } from "../auth/AuthContext.jsx";
 import { apiMyEnrollments, apiUpdateProfile } from "../auth/api.js";
 import PlanExpiredModal from "../components/PlanExpiredModal.jsx";
-import { daysSinceEnrollment, purchasePathForPlan, subscribePlanAccessEvents } from "../utils/planAccess.js";
+import { canonicalPlanKey, daysSinceEnrollment, displayPlanName, purchasePathForPlan, subscribePlanAccessEvents } from "../utils/planAccess.js";
 
 /* ── Palette ──────────────────────────────────────────────────────── */
 const DISPLAY = '"Space Grotesk", "Sora", sans-serif';
@@ -199,6 +199,18 @@ export default function Dashboard() {
     return () => { document.title = prev; };
   }, []);
 
+  const refreshPlans = useCallback(async () => {
+    if (!token) return;
+    try {
+      const d = await apiMyEnrollments(token);
+      const fresh = d.enrollments || [];
+      setPlans(fresh);
+      writeCachedPlans(fresh);
+    } catch {
+      // Keep existing list on transient blip
+    }
+  }, [token]);
+
   useEffect(() => {
     if (!token) { setLoading(false); return; }
     let alive = true;
@@ -233,6 +245,16 @@ export default function Dashboard() {
       unsub();
     };
   }, [token]);
+
+  // Collapse older superseded revoked rows when a newer active enrollment exists for the same batch
+  const visiblePlans = useMemo(() => {
+    const activeCanonicals = new Set(
+      plans.filter((p) => p.accessStatus !== "revoked").map((p) => canonicalPlanKey(p.plan))
+    );
+    return plans.filter(
+      (p) => p.accessStatus !== "revoked" || !activeCanonicals.has(canonicalPlanKey(p.plan))
+    );
+  }, [plans]);
 
   if (!isLoggedIn) {
     return (
@@ -380,9 +402,9 @@ export default function Dashboard() {
                   <span style={{ fontFamily: INTER, fontWeight: 700, fontSize: 16, color: "var(--text)" }}>My plans</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  {!loading && plans.length > 0 && (
+                  {!loading && visiblePlans.length > 0 && (
                     <span style={{ fontSize: 12, color: "var(--text-soft)", fontWeight: 500 }}>
-                      {plans.filter((p) => p.accessStatus !== "revoked").length} active
+                      {visiblePlans.filter((p) => p.accessStatus !== "revoked").length} active
                     </span>
                   )}
                 </div>
@@ -392,17 +414,18 @@ export default function Dashboard() {
                 <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text-soft)", padding: "22px 0", justifyContent: "center", fontSize: 13 }}>
                   <Loader2 size={16} className="dash-spin" /> Loading your plans...
                 </div>
-              ) : plans.length > 0 ? (
+              ) : visiblePlans.length > 0 ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                  {plans.map((p) => {
+                  {visiblePlans.map((p) => {
                     const isRevoked = p.accessStatus === "revoked";
+                    const labelText = displayPlanName(p.plan, p.planLabel);
                     const days = p.daysSinceEnrollment ?? daysSinceEnrollment(p.createdAt);
                     const handleOpenPlan = () => {
                       if (isRevoked) {
                         setRevokedModal({
                           plan: p.plan,
-                          planLabel: p.planLabel || p.plan,
-                          purchasePath: p.purchasePath || purchasePathForPlan(p.plan),
+                          planLabel: labelText,
+                          enrollment: p,
                         });
                         return;
                       }
@@ -446,7 +469,7 @@ export default function Dashboard() {
                         <div style={{ flex: 1, minWidth: 150 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                             <span style={{ fontFamily: INTER, fontWeight: 700, fontSize: 14, color: "var(--text)" }}>
-                              {p.planLabel || p.plan}
+                              {labelText}
                             </span>
                             <span
                               className="raised-sm"
@@ -552,7 +575,8 @@ export default function Dashboard() {
           open={Boolean(revokedModal)}
           plan={revokedModal.plan}
           planLabel={revokedModal.planLabel}
-          purchasePath={revokedModal.purchasePath}
+          enrollment={revokedModal.enrollment}
+          onReactivated={refreshPlans}
           onClose={() => setRevokedModal(null)}
         />
       )}

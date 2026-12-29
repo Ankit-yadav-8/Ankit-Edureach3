@@ -1,5 +1,59 @@
 import { API_BASE } from "../auth/api.js";
 
+export function canonicalPlanKey(plan) {
+  const p = String(plan || "").trim().toLowerCase();
+  if (!p) return "";
+  return p.replace(/-(6m|intl)$/i, "");
+}
+
+export function resolveCheckoutPlanKey(plan) {
+  const p = String(plan || "").trim();
+  if (!p) return "mentor-jee-2027-6m";
+  const validExact = new Set([
+    "josaa",
+    "all-colleges",
+    "mentor-jee-2027-call",
+    "mentor-jee-2027-6m",
+    "mentor-neet-2027-6m",
+    "mentor-jee-2028-6m",
+    "mentor-neet-2028-6m",
+    "mentor-foundation-6m",
+    "mentor-jee-2027-intl",
+    "mentor-neet-2027-intl",
+    "mentor-jee-2028-intl",
+    "mentor-neet-2028-intl",
+    "mentor-foundation-intl",
+  ]);
+  if (validExact.has(p)) return p;
+  if (validExact.has(`${p}-6m`)) return `${p}-6m`;
+  const lower = p.toLowerCase();
+  if (lower.includes("neet") && lower.includes("2028")) return "mentor-neet-2028-6m";
+  if (lower.includes("neet")) return "mentor-neet-2027-6m";
+  if (lower.includes("jee") && lower.includes("2028")) return "mentor-jee-2028-6m";
+  if (lower.includes("foundation")) return "mentor-foundation-6m";
+  return "mentor-jee-2027-6m";
+}
+
+export function displayPlanName(plan, rawLabel = "") {
+  const cleanLabel = String(rawLabel || "").trim();
+  if (cleanLabel && !/^mentor-/i.test(cleanLabel)) return cleanLabel;
+  const p = String(plan || "").toLowerCase();
+  const isIntl = p.endsWith("-intl");
+  const isCall = p.endsWith("-call");
+  let base = "";
+  if (p === "josaa") base = "JoSAA + CSAB 2026 Counselling";
+  else if (p === "all-colleges") base = "All Colleges Counselling (Any Rank)";
+  else if (p.includes("jee-2027")) base = "Jee-Mentorship-2027";
+  else if (p.includes("jee-2028")) base = "Jee-Mentorship-2028";
+  else if (p.includes("neet-2027")) base = "Neet-Mentorship-2027";
+  else if (p.includes("neet-2028")) base = "Neet-Mentorship-2028";
+  else if (p.includes("foundation")) base = "Foundation-Mentorship (Class 9th -10th)";
+  if (!base) return cleanLabel || plan || "";
+  if (isCall) return `${base} (Call & WhatsApp)`;
+  if (isIntl) return `${base} (International)`;
+  return base;
+}
+
 export function purchasePathForPlan(plan) {
   const p = String(plan || "").toLowerCase();
   if (p === "josaa") return "/josaa-2026";

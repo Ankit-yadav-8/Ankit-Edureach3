@@ -702,8 +702,32 @@ router.get("/progress", requireAuth, async (req, res) => {
       }).catch(() => {});
     }
 
-    const doc = await MentorProgress.findOne({ email, plan }).lean();
-    res.json({ data: doc?.data ?? null, updatedAt: doc?.updatedAt || null });
+    // Look up exact plan first, falling back to canonical siblings (e.g.
+    // mentor-neet-2027 <-> mentor-neet-2027-6m) so renewing/buying again never loses
+    // study logs, mock tests, or backlog saved before revocation.
+    const basePlan = plan.replace(/-(6m|intl|call)$/, "");
+    const candidatePlans = [...new Set([plan, basePlan, `${basePlan}-6m`, `${basePlan}-intl`, `${basePlan}-call`, "default"])].filter(Boolean);
+    const docs = await MentorProgress.find({ email, plan: { $in: candidatePlans } }).lean();
+
+    const hasContent = (d) =>
+      d?.data &&
+      typeof d.data === "object" &&
+      ((Array.isArray(d.data.entries) && d.data.entries.length > 0) ||
+        (Array.isArray(d.data.tests) && d.data.tests.length > 0) ||
+        (Array.isArray(d.data.backlog) && d.data.backlog.length > 0) ||
+        (Array.isArray(d.data.weeklyTasks) && d.data.weeklyTasks.length > 0) ||
+        (Array.isArray(d.data.chapterLog) && d.data.chapterLog.length > 0));
+
+    const exact = docs.find((d) => d.plan === plan);
+    const picked =
+      (exact && hasContent(exact) ? exact : null) ||
+      docs.find((d) => d.plan !== "default" && hasContent(d)) ||
+      exact ||
+      docs.find((d) => d.plan !== "default") ||
+      docs[0] ||
+      null;
+
+    res.json({ data: picked?.data ?? null, updatedAt: picked?.updatedAt || null });
   } catch (e) {
     console.error("[mentorship/progress GET]", e.message);
     res.status(500).json({ error: "Server error" });

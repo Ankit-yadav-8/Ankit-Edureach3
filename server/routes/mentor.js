@@ -629,9 +629,16 @@ router.get("/students-overview", requireMentor, requirePasswordChanged, async (r
     const enrollments = await Enrollment.find({
       studentId: { $in: assignedIds },
       status: "paid",
-    }).select("studentId userId name email phone phone10 plan studentGroup accessStatus revokedAt createdAt").lean();
+    })
+      .sort({ createdAt: -1 })
+      .select("studentId userId name email phone phone10 plan studentGroup accessStatus revokedAt createdAt")
+      .lean();
 
-    const enrMap = new Map(enrollments.map((e) => [e.studentId.toUpperCase(), e]));
+    const enrMap = new Map();
+    for (const e of enrollments) {
+      const k = String(e.studentId || "").toUpperCase();
+      if (k && !enrMap.has(k)) enrMap.set(k, e);
+    }
     const { allEmails, emailsBySid, userBySid } = await buildStudentIdentityMaps(enrollments);
 
     // Fetch progress docs and task docs in parallel (Subject & Test Analysis strictly separate from CBT Portal)

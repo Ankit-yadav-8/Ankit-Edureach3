@@ -132,6 +132,7 @@ export async function resolveAssignedStudent(mentor, rawStudentId) {
   if (!assigned.includes(studentId)) return null;
 
   const enr = await Enrollment.findOne({ studentId, status: "paid" })
+    .sort({ createdAt: -1 })
     .select("studentId userId name email parentEmail phone phone10 plan accessStatus revokedAt createdAt")
     .lean();
   if (!enr) return null;
