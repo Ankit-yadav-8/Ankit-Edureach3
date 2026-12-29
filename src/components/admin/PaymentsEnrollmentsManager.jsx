@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Clock,
@@ -37,9 +37,12 @@ export default function PaymentsEnrollmentsManager({ adminToken }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all"); // all | active | revoked | paid | pending | failed
   const [busyId, setBusyId] = useState("");
+  const fetchSeqRef = useRef(0);
+  const mutatingIdsRef = useRef(new Set());
 
   const fetchRows = useCallback(async (silent = false) => {
     if (!adminToken) return;
+    const seq = ++fetchSeqRef.current;
     if (!silent) setLoading(true);
     setErr("");
     try {
@@ -49,7 +52,13 @@ export default function PaymentsEnrollmentsManager({ adminToken }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Server error (${res.status})`);
-      setRows(data.enrollments || []);
+      if (seq !== fetchSeqRef.current) return; // Discard stale overlapping fetch
+      setRows((prev) => {
+        const fetched = data.enrollments || [];
+        if (mutatingIdsRef.current.size === 0) return fetched;
+        const prevMap = new Map(prev.map((r) => [r._id, r]));
+        return fetched.map((r) => (mutatingIdsRef.current.has(r._id) && prevMap.has(r._id) ? prevMap.get(r._id) : r));
+      });
     } catch (e) {
       if (!silent) setErr(e?.message || "Could not load enrollments");
     } finally {
@@ -67,17 +76,20 @@ export default function PaymentsEnrollmentsManager({ adminToken }) {
     return subscribePlanAccessEvents({
       adminToken,
       pollMs: 25000,
-      onEvent: () => {
+      onEvent: (ev) => {
+        if (ev?.enrollmentId && mutatingIdsRef.current.has(ev.enrollmentId)) return;
         fetchRows(true);
       },
     });
   }, [adminToken, fetchRows]);
 
   const handleSetAccess = async (row, nextStatus) => {
-    if (!row?._id || busyId === row._id) return;
+    if (!row?._id || mutatingIdsRef.current.has(row._id)) return;
     const currentStatus = row.accessStatus === "revoked" ? "revoked" : "active";
     if (currentStatus === nextStatus) return;
 
+    fetchSeqRef.current += 1; // Invalidate any in-flight poll/SSE fetch so it never reverts this change
+    mutatingIdsRef.current.add(row._id);
     setBusyId(row._id);
     setErr("");
     const prevRows = rows;
@@ -96,6 +108,7 @@ export default function PaymentsEnrollmentsManager({ adminToken }) {
     try {
       const res = await fetch(`${API_BASE}/api/payment/enrollments/${row._id}/access`, {
         method: "PATCH",
+        cache: "no-store",
         headers: {
           "Content-Type": "application/json",
           "x-admin-token": adminToken,
@@ -104,13 +117,25 @@ export default function PaymentsEnrollmentsManager({ adminToken }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not update plan access");
-      if (data.enrollment) {
-        setRows((list) => list.map((r) => (r._id === row._id ? data.enrollment : r)));
-      }
+      const updatedSet = new Set(Array.isArray(data.updatedIds) ? data.updatedIds : [row._id]);
+      setRows((list) =>
+        list.map((r) => {
+          if (r._id === row._id && data.enrollment) return data.enrollment;
+          if (updatedSet.has(r._id)) {
+            return {
+              ...r,
+              accessStatus: nextStatus,
+              revokedAt: nextStatus === "revoked" ? new Date().toISOString() : null,
+            };
+          }
+          return r;
+        })
+      );
     } catch (e) {
       setRows(prevRows);
       setErr(e?.message || "Failed to update access status");
     } finally {
+      mutatingIdsRef.current.delete(row._id);
       setBusyId("");
     }
   };

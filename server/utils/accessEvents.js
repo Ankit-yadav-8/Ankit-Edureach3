@@ -12,6 +12,7 @@ export function emitAccessChange(payload = {}) {
     plan: payload.plan || null,
     studentId: payload.studentId || null,
     email: payload.email ? String(payload.email).toLowerCase() : null,
+    phone10: payload.phone10 ? String(payload.phone10).replace(/\D/g, "").slice(-10) : null,
     userId: payload.userId ? String(payload.userId) : null,
     accessStatus: payload.accessStatus === "revoked" ? "revoked" : "active",
     ts: Date.now(),
@@ -30,7 +31,8 @@ export function emitAccessChange(payload = {}) {
       } else if (client.role === "student") {
         const matchUser = event.userId && client.userId && event.userId === client.userId;
         const matchEmail = event.email && client.email && event.email === client.email;
-        if (matchUser || matchEmail) {
+        const matchPhone = event.phone10 && client.phone10 && event.phone10 === client.phone10;
+        if (matchUser || matchEmail || matchPhone) {
           client.res.write(line);
         }
       }

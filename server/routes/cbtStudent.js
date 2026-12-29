@@ -24,6 +24,10 @@ import {
 import { predictCbtPercentileAndRank } from "../cbt/rankPredictor.js";
 
 const router = express.Router();
+router.use((_req, res, next) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  next();
+});
 router.use(requireAuth, requireBatch);
 
 const startCodeLimiter = rateLimit({

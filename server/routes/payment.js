@@ -883,40 +883,67 @@ router.get("/admin-enrollments", requireAdmin, async (req, res) => {
   }
 });
 
-/* ── Admin: Activate or Revoke access for a single enrollment ────── */
+/* ── Admin: Activate or Revoke access for a single plan (and same-batch renewals) ── */
 router.patch("/enrollments/:id/access", requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const nextStatus = String(req.body?.accessStatus || "").toLowerCase().trim();
     if (!["active", "revoked"].includes(nextStatus)) {
       return res.status(400).json({ error: "accessStatus must be 'active' or 'revoked'" });
     }
 
-    const now = new Date();
-    const enr = await Enrollment.findByIdAndUpdate(
-      req.params.id,
-      {
-        $set: {
-          accessStatus: nextStatus,
-          revokedAt: nextStatus === "revoked" ? now : null,
-          accessUpdatedAt: now,
-        },
-      },
-      { new: true }
-    ).lean();
+    const target = await Enrollment.findById(req.params.id).lean();
+    if (!target) return res.status(404).json({ error: "Enrollment not found" });
 
-    if (!enr) return res.status(404).json({ error: "Enrollment not found" });
+    const now = new Date();
+    const patch = {
+      accessStatus: nextStatus,
+      revokedAt: nextStatus === "revoked" ? now : null,
+      accessUpdatedAt: now,
+    };
+
+    // Sync across any sibling renewals by THIS SAME student for THIS SAME canonical plan
+    // so revoking a plan blocks access completely even after prior Buy Again renewals,
+    // while keeping other distinct plans owned by the student completely untouched.
+    const ownerOr = [];
+    if (target.userId) ownerOr.push({ userId: target.userId });
+    if (target.email) ownerOr.push({ email: String(target.email).toLowerCase().trim() });
+    const p10 = String(target.phone10 || target.phone || "").replace(/\D/g, "").slice(-10);
+    if (p10.length === 10) ownerOr.push({ phone10: p10 });
+    if (target.studentId) ownerOr.push({ studentId: target.studentId });
+
+    const basePlan = String(target.plan || "").replace(/-(6m|intl|call)$/, "");
+    const siblingPlans = [...new Set([target.plan, basePlan, `${basePlan}-6m`, `${basePlan}-intl`, `${basePlan}-call`])].filter(Boolean);
+
+    let updatedIds = [String(target._id)];
+    if (target.status === "paid" && ownerOr.length > 0 && siblingPlans.length > 0) {
+      const siblingFilter = {
+        status: "paid",
+        plan: { $in: siblingPlans },
+        $or: ownerOr,
+      };
+      const siblings = await Enrollment.find(siblingFilter).select("_id").lean();
+      updatedIds = [...new Set([...updatedIds, ...siblings.map((s) => String(s._id))])];
+      await Enrollment.updateMany({ _id: { $in: updatedIds } }, { $set: patch });
+    } else {
+      await Enrollment.updateOne({ _id: target._id }, { $set: patch });
+    }
+
+    const enr = await Enrollment.findById(target._id).lean();
 
     emitAccessChange({
       enrollmentId: enr._id,
       plan: enr.plan,
       studentId: enr.studentId,
       email: enr.email,
+      phone10: p10 || enr.phone10 || "",
       userId: enr.userId,
       accessStatus: nextStatus,
     });
 
     res.json({
       ok: true,
+      updatedIds,
       enrollment: {
         ...enr,
         planLabel: PLANS[enr.plan]?.label || enr.plan,
@@ -960,12 +987,14 @@ router.get("/access-events", async (req, res) => {
     if (studentToken) {
       const p = jwt.verify(studentToken, process.env.JWT_SECRET, { algorithms: ["HS256"] });
       if (p?.id && p.admin !== true && (p.typ === undefined || p.typ === "student")) {
-        const u = await User.findById(p.id).select("email tokenVersion").lean();
+        const u = await User.findById(p.id).select("email phone tokenVersion").lean();
         if (!u || (u.tokenVersion || 0) !== (p.v || 0)) return res.status(401).end();
+        const phone10 = String(u.phone || "").replace(/\D/g, "").slice(-10);
         return subscribeAccessEvents(req, res, {
           role: "student",
           userId: String(u._id),
           email: String(u.email || "").toLowerCase(),
+          phone10,
         });
       }
     }

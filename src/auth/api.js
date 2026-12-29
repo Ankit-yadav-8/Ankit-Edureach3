@@ -7,6 +7,7 @@ async function req(path, { method = "GET", body, token, keepalive = false } = {}
   try {
     const res = await fetch(API_BASE + path, {
       method,
+      cache: "no-store",
       signal: controller.signal,
       keepalive,
       headers: {
