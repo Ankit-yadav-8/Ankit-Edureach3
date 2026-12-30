@@ -119,8 +119,8 @@ export default function Hero({ onSearch }) {
 
   return (
     <>
-      {/* ── 2-Column Split Hero (Editorial Hub Layout - Ice Silver #DDE3E8 Check) ── */}
-      <section className="mj-hero-seo" style={{ background: "#DDE3E8" }}>
+      {/* ── 2-Column Split Hero (Editorial Hub Layout - Pure White Background) ── */}
+      <section className="mj-hero-seo">
         <div className="mj-wrap">
           <div className="mj-hero-seo-grid">
             {/* Left Column: Headline, Pill, Actions, Reassurance */}
