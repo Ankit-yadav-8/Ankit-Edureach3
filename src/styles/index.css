@@ -3792,18 +3792,19 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
 .cp-home-hero-wrap {
   position: relative;
   z-index: 4;
-  max-width: 1220px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 clamp(24px, 4.2vw, 56px);
 }
 .cp-home-hero-grid {
   display: grid;
-  grid-template-columns: 0.94fr 1.14fr;
+  grid-template-columns: 0.96fr 1.08fr;
   align-items: center;
-  gap: clamp(28px, 4vw, 54px);
+  gap: clamp(36px, 5vw, 72px);
 }
 .cp-home-hero-copy {
   text-align: left;
+  padding-left: clamp(0px, 1vw, 12px);
 }
 .cp-home-hero-badge {
   display: inline-flex;
@@ -3831,7 +3832,7 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
   line-height: 1.1;
   letter-spacing: -0.03em;
   color: #1B1B1B;
-  margin: 0 0 18px;
+  margin: 0 0 22px;
 }
 .cp-home-hero-line1 {
   display: block;
@@ -3887,11 +3888,11 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
   white-space: nowrap;
 }
 .cp-home-hero-sub {
-  margin: 0 0 24px;
+  margin: 0 0 28px;
   max-width: 490px;
   font-family: 'DM Sans', 'Inter', sans-serif;
   font-size: clamp(0.97rem, 1.3vw, 1.08rem);
-  line-height: 1.62;
+  line-height: 1.65;
   color: #3E3A47;
   font-weight: 500;
 }
@@ -3900,20 +3901,20 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
 }
 
 /* Right Column: 4-Slide Interactive Showcase */
 .cp-home-hero-visual-col {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   width: 100%;
 }
 .cp-home-showcase-wrap {
   width: 100%;
-  max-width: 610px;
-  margin: 0 auto;
+  max-width: 600px;
+  margin: 0 0 0 auto;
 }
 .cp-home-slide-tabs {
   display: grid;
@@ -4208,6 +4209,13 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
   }
   .cp-home-hero-copy {
     text-align: center;
+    padding-left: 0;
+  }
+  .cp-home-hero-visual-col {
+    justify-content: center;
+  }
+  .cp-home-showcase-wrap {
+    margin: 0 auto;
   }
   .cp-home-hero-line2 {
     align-items: center;

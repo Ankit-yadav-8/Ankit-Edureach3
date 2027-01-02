@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   Pause,
   Play,
-  Sparkles,
 } from "lucide-react";
 
 /* ════════════════════════════════════════════════
@@ -358,11 +357,6 @@ export default function Hero({ onSearch }) {
           <div className="cp-home-hero-grid">
             {/* Left Column: Consistent Brand Identity, Headline, CTAs & WhatsApp */}
             <div className="cp-home-hero-copy">
-              <div className="cp-home-hero-badge">
-                <Sparkles size={13} />
-                <span>Campus Point · JEE 2027 Mentorship Ecosystem</span>
-              </div>
-
               <h1 className="cp-home-hero-h1">
                 <span className="cp-home-hero-line1">
                   <span className="cp-home-hero-word-break">Your Personal</span>
