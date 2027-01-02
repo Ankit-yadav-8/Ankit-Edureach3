@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -15,13 +15,12 @@ import {
   Play,
   Sparkles,
 } from "lucide-react";
-import HeroBackground from "./HeroBackground.jsx";
 
 /* ════════════════════════════════════════════════
-   HOME HERO - Cinematic Informative Video + Particle Network + 4-Slide Showcase
+   HOME HERO - Clean White Editorial Layout + 4-Slide Showcase
    - Left column: consistent brand headline, positioning, CTAs & WhatsApp link
    - Right column: 4-slide interactive mentorship ecosystem carousel (6s autoplay, pause on hover)
-   - Background: continuous looping HTML5 video + 3D-depth particle network + telemetry overlays
+   - Background: pure white (#FFFFFF)
    - Below hero: 3-step journey (Mentorship → Rank → Dream College)
 ════════════════════════════════════════════════ */
 
@@ -54,10 +53,6 @@ const HERO_SLIDES = [
       "Weekly mentor check-ins",
       "Goal setting & accountability",
     ],
-    floatingCards: [
-      { label: "IITian Mentor Assigned", meta: "1-on-1 Guidance", pos: "bottom-left" },
-      { label: "Weekly Mentor Check-in", meta: "Accountability", pos: "bottom-right" },
-    ],
   },
   {
     id: "planning",
@@ -75,11 +70,6 @@ const HERO_SLIDES = [
       "Chapter-wise syllabus tracking",
       "Backlog-clearing sprints",
       "Study streaks & consistency",
-    ],
-    floatingCards: [
-      { label: "Today's Study Goals", meta: "Daily Targets", pos: "top-left" },
-      { label: "Backlog Sprints", meta: "Structured Catch-up", pos: "top-right" },
-      { label: "Study Consistency", meta: "Streak Tracked", pos: "bottom-left" },
     ],
   },
   {
@@ -99,10 +89,6 @@ const HERO_SLIDES = [
       "Weak chapter identification",
       "Rank predictor & score trend",
     ],
-    floatingCards: [
-      { label: "Test Performance", meta: "Score & Accuracy", pos: "bottom-left" },
-      { label: "Weak Topics Identified", meta: "Targeted Fix Plan", pos: "bottom-right" },
-    ],
   },
   {
     id: "support",
@@ -120,11 +106,6 @@ const HERO_SLIDES = [
       "Student progress dashboard",
       "Mentor progress monitoring",
       "Weekly parent progress reports",
-    ],
-    floatingCards: [
-      { label: "Parent Progress Report", meta: "Weekly Updates", pos: "top-left" },
-      { label: "Mentor Feedback", meta: "Personal Review", pos: "top-right" },
-      { label: "Doubt Support", meta: "Direct WhatsApp", pos: "bottom-left" },
     ],
   },
 ];
@@ -198,40 +179,6 @@ function HeroShowcaseCarousel({ activeSlide, setActiveSlide, isPaused, setIsPaus
                   decoding="async"
                 />
               </picture>
-
-              {/* Subtle gradient scrim for floating badges */}
-              <div className="cp-home-showcase-scrim" aria-hidden="true" />
-
-              {/* Floating frosted-glass feature cards */}
-              {slide.floatingCards.map((card, i) => (
-                <motion.div
-                  key={`${slide.id}-${card.label}`}
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-                  animate={
-                    prefersReducedMotion
-                      ? { opacity: 1 }
-                      : {
-                          opacity: 1,
-                          y: [0, i % 2 === 0 ? -5 : 5, 0],
-                        }
-                  }
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0.2 }
-                      : {
-                          opacity: { duration: 0.35, delay: 0.1 + i * 0.08 },
-                          y: { duration: 4.2 + i * 0.6, repeat: Infinity, ease: "easeInOut", delay: i * 0.35 },
-                        }
-                  }
-                  className={`cp-home-float-card cp-home-float-card--${card.pos}`}
-                >
-                  <span className="cp-home-float-dot" />
-                  <div>
-                    <div className="cp-home-float-title">{card.label}</div>
-                    <div className="cp-home-float-meta">{card.meta}</div>
-                  </div>
-                </motion.div>
-              ))}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -388,7 +335,6 @@ function HeroSteps({ isMobile }) {
 
 export default function Hero({ onSearch }) {
   const { isMobile } = useBreakpoint();
-  const heroRef = useRef(null);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const prefersReducedMotion = useReducedMotion();
@@ -406,10 +352,8 @@ export default function Hero({ onSearch }) {
 
   return (
     <>
-      {/* ── Home Hero: Informative Video Background + Particle Network + 4-Slide Showcase ── */}
-      <section ref={heroRef} className="cp-home-hero">
-        <HeroBackground activeSlide={activeSlide} containerRef={heroRef} />
-
+      {/* ── Home Hero: Pure White Editorial Layout + 4-Slide Showcase ── */}
+      <section className="cp-home-hero">
         <div className="cp-home-hero-wrap">
           <div className="cp-home-hero-grid">
             {/* Left Column: Consistent Brand Identity, Headline, CTAs & WhatsApp */}
