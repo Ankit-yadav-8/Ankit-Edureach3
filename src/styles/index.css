@@ -3653,7 +3653,7 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
 /* ── Home Hero: Pure White Background + 4-Slide Showcase ── */
 .cp-home-hero {
   position: relative;
-  padding: clamp(148px, 13vw, 178px) 0 clamp(48px, 5vw, 72px);
+  padding: clamp(128px, 10.5vw, 150px) 0 clamp(40px, 4.5vw, 60px);
   overflow: hidden;
   background: #FFFFFF;
   border-bottom: 1px solid #E2E8F0;
@@ -3913,29 +3913,29 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
 }
 .cp-home-showcase-wrap {
   width: 100%;
-  max-width: 600px;
+  max-width: 545px;
   margin: 0 0 0 auto;
 }
 .cp-home-slide-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 6px;
+  margin-bottom: 9px;
 }
 .cp-home-slide-tab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 11px;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 10px;
   border: 1.5px solid rgba(27, 27, 27, 0.14);
   background: rgba(255, 255, 255, 0.76);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: #4A4652;
   font-family: 'Sora', sans-serif;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -3980,7 +3980,7 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
 .cp-home-showcase-media {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 16 / 8.5;
   overflow: hidden;
   background: #FFF4EC;
   border-bottom: 1.5px solid rgba(27, 27, 27, 0.1);
@@ -3996,7 +3996,7 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center top;
+  object-position: center 20%;
 }
 .cp-home-showcase-scrim {
   position: absolute;
@@ -4058,7 +4058,7 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
   line-height: 1.2;
 }
 .cp-home-showcase-body {
-  padding: 16px 20px 16px;
+  padding: 12px 16px 12px;
 }
 .cp-home-showcase-eyebrow {
   display: inline-flex;
@@ -4066,44 +4066,44 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
   gap: 6px;
   color: #D8512A;
   font-family: 'Sora', sans-serif;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  margin-bottom: 5px;
+  margin-bottom: 3px;
 }
 .cp-home-showcase-title {
   font-family: 'Sora', sans-serif;
-  font-size: clamp(1.05rem, 1.45vw, 1.24rem);
+  font-size: clamp(1rem, 1.3vw, 1.15rem);
   font-weight: 800;
   color: #1B1B1B;
-  line-height: 1.25;
-  margin: 0 0 5px;
+  line-height: 1.22;
+  margin: 0 0 4px;
   letter-spacing: -0.02em;
 }
 .cp-home-showcase-desc {
   font-family: 'DM Sans', 'Inter', sans-serif;
-  font-size: 13.2px;
-  line-height: 1.5;
+  font-size: 12.6px;
+  line-height: 1.42;
   color: #54505C;
-  margin: 0 0 12px;
+  margin: 0 0 9px;
 }
 .cp-home-showcase-chips {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px 10px;
-  margin-bottom: 14px;
+  gap: 5px 8px;
+  margin-bottom: 10px;
 }
 .cp-home-showcase-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 9px;
-  border-radius: 9px;
+  padding: 4px 8px;
+  border-radius: 8px;
   background: rgba(255, 245, 239, 0.9);
   border: 1px solid rgba(255, 105, 61, 0.18);
   font-family: 'DM Sans', sans-serif;
-  font-size: 11.8px;
+  font-size: 11.3px;
   font-weight: 600;
   color: #211D2E;
   line-height: 1.25;
@@ -4116,8 +4116,8 @@ h3          { font-size:clamp(17px,2vw,26px);  line-height:1.25; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding-top: 12px;
+  gap: 10px;
+  padding-top: 9px;
   border-top: 1px solid rgba(27, 27, 27, 0.08);
 }
 .cp-home-indicators {
